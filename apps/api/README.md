@@ -1,0 +1,110 @@
+# @contrate-me/api
+
+The backend for Contrate-me. It is a Fastify 5 server backed by SQLite (`better-sqlite3` + Drizzle ORM). It owns persistence, job-posting extraction, DeepSeek orchestration, and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
+
+For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) and [docs/DOMAIN.md](../../docs/DOMAIN.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
+
+## Running
+
+Run from the repository root (Node 24 via `mise`, or Node >= 22):
+
+```bash
+npm run dev:api     # build shared contracts, then start with tsx watch
+```
+
+The server listens on `127.0.0.1:3001` by default. It uses `soffice` from LibreOffice Writer for PDF export, `pdfinfo` for the optional page count, and a DeepSeek key for AI features.
+
+Workspace scripts (use `-w @contrate-me/api` from the root):
+
+| Script      | Description                                    |
+| :---------- | :--------------------------------------------- |
+| `dev`       | `tsx watch src/index.ts`                       |
+| `build`     | Compile to `dist/` with `tsconfig.build.json`  |
+| `start`     | Run the compiled server (`node dist/index.js`) |
+| `typecheck` | `tsc --noEmit`                                 |
+| `test`      | Run Vitest once                                |
+
+Run `npm run build:shared` first if `packages/shared` has not been built or has changed.
+
+### LinkedIn job descriptions
+
+Public LinkedIn job URLs are parsed in-process with `cheerio` (`src/services/scraper/linkedin.ts`), with no external Python dependency. For logged-in LinkedIn views and other dynamic/authenticated job boards, use the browser extension in [`apps/extension`](../extension/README.md), which sends the rendered description directly to `POST /api/applications`.
+
+## Configuration
+
+Settings are read from the repository-root `.env` (see [`.env.example`](../../.env.example)). Relative paths resolve against the repository root.
+
+| Variable                 | Default                    | Purpose                                |
+| :----------------------- | :------------------------- | :------------------------------------- |
+| `PORT`                   | `3001`                     | HTTP port                              |
+| `HOST`                   | `127.0.0.1`                | Bind address                           |
+| `DATABASE_PATH`          | `./data/contrate-me.db`    | SQLite file (`:memory:` is supported)  |
+| `ARTIFACTS_DIR`          | `./data/artifacts`         | Generated Word and PDF storage         |
+| `DEEPSEEK_API_KEY`       | _(empty)_                  | DeepSeek key; can also be set in-app   |
+| `DEEPSEEK_BASE_URL`      | `https://api.deepseek.com` | OpenAI-compatible endpoint             |
+| `DEEPSEEK_DEFAULT_MODEL` | `deepseek-chat`            | `deepseek-chat` or `deepseek-reasoner` |
+
+`GET /api/settings` never returns the key itself, only whether it is present, where it came from, and a masked value.
+
+## Source layout
+
+```text
+src/
+├── index.ts            # Entry point: load config, open DB, listen
+├── app.ts              # Fastify app factory, wiring of routes and services
+├── config.ts           # Environment loading
+├── routes/             # Thin HTTP/SSE handlers: validate with shared Zod schemas, call services
+├── services/
+│   ├── application-service.ts  # Workflow orchestration (scrape → analyze → propose → refine → generate)
+│   ├── ai/                     # DeepSeek client, prompts, evidence guard, plan patcher, requirement scoring
+│   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
+│   ├── documents/              # DOCX rendering, text extraction, and PDF export
+│   ├── resume-builder.ts       # Approved plan + profile → tailored resume data
+│   └── artifact-storage.ts
+├── repositories/       # SQLite queries and row mapping
+├── db/                 # Drizzle schema, migrations, seed data
+├── lib/                # HTTP errors, SSE helpers
+└── __tests__/          # Vitest suites
+```
+
+Layering: routes call services, services call repositories. Services do not touch Fastify request/reply objects.
+
+## HTTP API
+
+All endpoints are under `/api`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
+
+| Method           | Path                                  | Description                                             |
+| :--------------- | :------------------------------------ | :------------------------------------------------------ |
+| `GET`            | `/api/health`                         | API, database, and PDF exporter availability            |
+| `GET` / `PUT`    | `/api/settings`                       | Read or update settings (key is masked)                 |
+| `GET` / `PUT`    | `/api/profile`                        | Read or update the basic Master Profile                 |
+| `POST`           | `/api/profile/{section}`              | Create an item                                          |
+| `PUT` / `DELETE` | `/api/profile/{section}/:id`          | Update or delete an item                                |
+| `GET` / `POST`   | `/api/applications`                   | List or create applications                             |
+| `GET` / `DELETE` | `/api/applications/:id`               | Fetch or delete one application                         |
+| `POST`           | `/api/applications/:id/propose`       | Generate tailoring proposal with DeepSeek               |
+| `PATCH`          | `/api/applications/:id/plan`          | Save review decisions                                   |
+| `POST`           | `/api/applications/:id/refine`        | Refine the proposal from a natural-language instruction |
+| `POST`           | `/api/applications/:id/generate`      | Generate DOCX and optionally PDF (SSE progress)         |
+| `GET`            | `/api/applications/:id/download/docx` | Download the Word document                              |
+| `GET`            | `/api/applications/:id/docx-text`     | Read the text extracted from the Word document          |
+| `GET`            | `/api/applications/:id/download/pdf`  | Download or inline-view the PDF (`?inline=`)            |
+
+`{section}` is one of `experiences`, `projects`, `educations`, `skills`, `certifications`, `languages`.
+
+## Invariants
+
+- **Truthfulness**: AI output keeps the profile's original language and every rewrite points at existing profile record IDs. Nothing is invented. The evidence guard and plan patcher in `services/ai/` enforce this.
+- **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
+- **Secrets**: the DeepSeek key never appears in API responses.
+
+## Testing
+
+Tests use in-memory SQLite and test doubles for DeepSeek, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`.
+
+```bash
+npm run typecheck -w @contrate-me/api
+npm run test -w @contrate-me/api
+```
+
+When changing AI behavior, add a regression test for the affected guard or patcher.

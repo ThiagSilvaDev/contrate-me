@@ -1,0 +1,110 @@
+import {
+  FitAssessmentSchema,
+  JobAnalysisSchema,
+  TailoringPlanSchema,
+  normalizeLookupKey,
+  normalizeSearchText,
+  type ApplicationAnalytics,
+  type RequirementAssessment
+} from '@contrate-me/shared';
+import {
+  listAssessmentArtifacts,
+  listSummaries,
+  parseJsonOrNull
+} from '../repositories/application-repository.js';
+import type { AppDatabase } from '../db/client.js';
+
+const SenioritySchema = JobAnalysisSchema.pick({ seniority: true });
+const AssessmentsSchema = TailoringPlanSchema.pick({ requirementAssessments: true });
+const FitRequirementsSchema = FitAssessmentSchema.pick({ requirements: true });
+
+const SENIORITY_LABELS: Record<string, string> = {
+  estagio: 'Estágio',
+  estagiario: 'Estágio',
+  intern: 'Estágio',
+  internship: 'Estágio',
+  junior: 'Júnior',
+  jr: 'Júnior',
+  pleno: 'Pleno',
+  mid: 'Pleno',
+  'mid-level': 'Pleno',
+  senior: 'Sênior',
+  sr: 'Sênior'
+};
+
+const EVIDENCE_RANK = { missing: 0, partial: 1, supported: 2 };
+
+function distinctRequirements(assessments: RequirementAssessment[]) {
+  const byText = new Map<string, RequirementAssessment>();
+  for (const item of assessments) {
+    const key = normalizeSearchText(item.requirement);
+    if (!key) continue;
+
+    const previous = byText.get(key);
+    if (
+      !previous ||
+      (item.priority === 'required' && previous.priority !== 'required') ||
+      (item.priority === previous.priority &&
+        EVIDENCE_RANK[item.status] > EVIDENCE_RANK[previous.status])
+    ) {
+      byText.set(key, item);
+    }
+  }
+  return byText;
+}
+
+export function applicationAnalytics(db: AppDatabase): ApplicationAnalytics {
+  const requirements = new Map<string, ApplicationAnalytics['requirements'][number]>();
+  const seniorities = new Map<string, { label: string; scored: number; total: number }>();
+  let assessedApplications = 0;
+
+  for (const row of listAssessmentArtifacts(db)) {
+    if (row.matchScore !== null) {
+      const analysis = SenioritySchema.safeParse(parseJsonOrNull(row.jobAnalysisJson));
+      const raw = analysis.data?.seniority.trim();
+      const normalized = normalizeSearchText(raw ?? '').replace(/\.$/, '');
+      const label = Object.hasOwn(SENIORITY_LABELS, normalized)
+        ? SENIORITY_LABELS[normalized]
+        : raw || 'Não informada';
+      const key = normalizeLookupKey(label);
+      const group = seniorities.get(key) ?? { label, scored: 0, total: 0 };
+      group.scored++;
+      group.total += row.matchScore;
+      seniorities.set(key, group);
+    }
+
+    // The diagnosis is the latest assessment; older applications only have the plan's copy.
+    const fit = FitRequirementsSchema.safeParse(parseJsonOrNull(row.fitAssessmentJson));
+    const plan = AssessmentsSchema.safeParse(parseJsonOrNull(row.tailoringPlanJson));
+    const distinct = distinctRequirements(
+      fit.data?.requirements ?? plan.data?.requirementAssessments ?? []
+    );
+    if (distinct.size > 0) assessedApplications++;
+
+    for (const [key, item] of distinct) {
+      const group = requirements.get(key) ?? {
+        label: item.requirement.trim(),
+        evaluated: 0,
+        required: 0,
+        missing: 0,
+        partial: 0
+      };
+      group.evaluated++;
+      if (item.priority === 'required') {
+        group.required++;
+        if (item.status === 'missing') group.missing++;
+      }
+      if (item.status === 'partial') group.partial++;
+      requirements.set(key, group);
+    }
+  }
+
+  return {
+    applications: listSummaries(db),
+    assessedApplications,
+    requirements: [...requirements.values()].filter(({ missing, partial }) => missing || partial),
+    seniorities: [...seniorities.values()]
+      .map(({ label, scored, total }) => ({ label, scored, average: Math.round(total / scored) }))
+      .sort((a, b) => b.scored - a.scored || a.label.localeCompare(b.label, 'pt-BR'))
+  };
+}

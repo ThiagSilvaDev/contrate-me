@@ -1,0 +1,107 @@
+import type {
+  ApplicationAnalytics,
+  ApplicationDetail,
+  ApplicationSummary,
+  ApplicationTracking,
+  ApplicationTrackingStatus,
+  DeepSeekModel,
+  DensityPreset,
+  GenerateProgressEvent,
+  RequirementFocus,
+  TailoringPlan
+} from '@contrate-me/shared';
+import { parseJsonOrNull, patchJson, postJson, request, toApiError } from './http.js';
+import { readSseStream } from './sse.js';
+
+export function getDocxDownloadUrl(id: string): string {
+  return `/api/applications/${encodeURIComponent(id)}/download/docx`;
+}
+
+export function getPdfDownloadUrl(
+  id: string,
+  options?: { inline?: boolean; version?: string }
+): string {
+  const base = `/api/applications/${encodeURIComponent(id)}/download/pdf`;
+  const params = new URLSearchParams();
+  if (options?.inline) {
+    params.set('inline', '1');
+  }
+  if (options?.version) {
+    params.set('v', options.version);
+  }
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
+export const applicationsApi = {
+  getDocxDownloadUrl,
+  getDocxText: (id: string) =>
+    request<{ text: string }>(`/api/applications/${encodeURIComponent(id)}/docx-text`),
+  getPdfDownloadUrl,
+
+  listApplications: () => request<ApplicationSummary[]>('/api/applications'),
+  getApplicationAnalytics: () => request<ApplicationAnalytics>('/api/applications/analytics'),
+  updateApplicationTracking: (id: string, status: ApplicationTrackingStatus) =>
+    patchJson<ApplicationTracking>(`/api/applications/${encodeURIComponent(id)}/tracking`, {
+      status
+    }),
+  getApplication: (id: string) => request<ApplicationDetail>(`/api/applications/${id}`),
+  deleteApplication: (id: string) =>
+    request<{ ok: boolean }>(`/api/applications/${id}`, { method: 'DELETE' }),
+
+  createApplication: (payload: { jobUrl?: string; rawJobText?: string; model?: DeepSeekModel }) =>
+    postJson<ApplicationDetail>('/api/applications', payload),
+
+  assessFit: (id: string, model?: DeepSeekModel) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/assess`, { model }),
+
+  saveFitFocus: (id: string, focus: Record<string, RequirementFocus>) =>
+    patchJson<ApplicationDetail>(`/api/applications/${id}/fit`, { focus }),
+
+  proposeTailoring: (id: string, model?: DeepSeekModel) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/propose`, { model }),
+
+  saveTailoringPlan: (id: string, plan: TailoringPlan) =>
+    patchJson<ApplicationDetail>(`/api/applications/${id}/plan`, plan),
+
+  refineTailoring: (
+    id: string,
+    instruction: string,
+    model?: DeepSeekModel,
+    requirementIds?: string[]
+  ) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/refine`, {
+      instruction,
+      model,
+      ...(requirementIds?.length ? { requirementIds } : {})
+    }),
+
+  async generateStream(
+    id: string,
+    payload: { model?: DeepSeekModel; densityPreset?: DensityPreset },
+    onEvent: (event: GenerateProgressEvent) => void
+  ): Promise<ApplicationDetail | null> {
+    const res = await fetch(`/api/applications/${id}/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok || !res.body) {
+      throw toApiError(res.status, parseJsonOrNull(await res.text()));
+    }
+
+    let finalApp: ApplicationDetail | null = null;
+    await readSseStream<GenerateProgressEvent>(res, (evt) => {
+      onEvent(evt);
+      if (evt.application) {
+        finalApp = evt.application;
+      }
+    });
+
+    return finalApp;
+  }
+};

@@ -1,0 +1,310 @@
+# Contrate-me — Domain Model & Business Rules
+
+This document describes **what the system means**: the vocabulary, the entities, the lifecycle of a job application, and the invariants that must hold. For **how** it is built (components, deployment, security boundaries) see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+The source of truth for every contract below is `packages/shared/src/` (Zod schemas + pure domain helpers). If this document and the schemas disagree, the schemas win — update this file.
+
+---
+
+## 1. Ubiquitous Language
+
+| Term                           | Meaning                                                                                                                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one. |
+| **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                           |
+| **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                       |
+| **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                          |
+| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                              |
+| **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, keywords, responsibilities.                     |
+| **Requirement**                | A single must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis, given a stable id `requirement-N`.                               |
+| **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                       |
+| **Proposal**                   | One rewritable text in the plan (summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`.                                                |
+| **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                 |
+| **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                |
+| **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                      |
+| **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                             |
+| **Refinement**                 | A natural-language instruction from the user that patches the existing plan. Recorded in `refinementHistory`.                                                              |
+| **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                      |
+| **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                               |
+| **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                            |
+| **Section Order**              | Ordered list of resume sections; default is global (settings), overridable per plan.                                                                                       |
+| **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                 |
+
+---
+
+## 2. Entities
+
+### 2.1 Master Profile (persisted relationally)
+
+```mermaid
+classDiagram
+    Profile "1" --> "*" Experience
+    Experience "1" --> "*" ExperienceBullet
+    Profile "1" --> "*" Project
+    Project "1" --> "*" ProjectBullet
+    Profile "1" --> "*" Education
+    Profile "1" --> "*" SkillCategory
+    Profile "1" --> "*" Certification
+    Profile "1" --> "*" Language
+    class Profile {
+      fullName required
+      headline
+      email
+      phone
+      location
+      linkedinUrl
+      githubUrl
+      portfolioUrl
+      summary max 3000
+    }
+    class Experience {
+      company required
+      role required
+      location
+      startDate required
+      endDate
+      isCurrent
+      sortOrder
+    }
+    class ExperienceBullet {
+      content required, max 800
+      sortOrder
+    }
+    class Project {
+      name required
+      roleOrContext
+      url
+      repoUrl
+      techStack list
+      startDate
+      endDate
+      isCurrent
+      sortOrder
+    }
+    class ProjectBullet {
+      content required, max 800
+      sortOrder
+    }
+    class Education {
+      institution required
+      degree required
+      fieldOfStudy
+      startDate
+      endDate
+      sortOrder
+    }
+    class SkillCategory {
+      name required
+      skills list, max 80 chars each
+    }
+    class Certification {
+      name required
+      issuer
+      issueDate
+      url
+    }
+    class Language {
+      name required
+      proficiency required
+    }
+```
+
+Fields marked _required_ must be non-empty. All ids are opaque strings; **every AI-proposed change must reference one of these ids**.
+
+Rules:
+
+- Dates are free-form short strings (≤ 40 chars) formatted by `formatPeriod(start, end, { isCurrent })`; `isCurrent` overrides `endDate`.
+- Ordering inside a collection is controlled by `sortOrder`.
+- Skill categories without skills are dropped from AI input and from rendered output.
+- There is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`. Multi-user is out of scope.
+
+### 2.2 Application (aggregate root of the tailoring workflow)
+
+An **Application** is one attempt to apply to one job. It aggregates, as JSON columns, the artifacts of each pipeline stage:
+
+| Field                                  | Produced by                                       | Type                 |
+| -------------------------------------- | ------------------------------------------------- | -------------------- |
+| `rawJobText`, `jobUrl`                 | user / scraper                                    | text                 |
+| `jobAnalysisJson`                      | `analyzeJob`                                      | `JobAnalysis`        |
+| `tailoringPlanJson`                    | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`      |
+| `tailoredDataJson`                     | `buildResumeDataFromPlan`                         | `TailoredResumeData` |
+| `docxPath`, `pdfPath`, `pageCount`     | Document export                                   | disk / ints / text   |
+| `modelUsed`, `densityPreset`, `status` | workflow                                          | enums                |
+
+### 2.3 Tailoring Plan
+
+```text
+TailoringPlan
+├─ matchScore (0–100, app-computed)
+├─ requirementAssessments[] { requirement, priority, status, evidenceIds }
+├─ strengths[], gaps[]            ← derived from assessments
+├─ strategySummary, reasoningContent
+├─ summary                        { included, original, proposed, finalText, decision, reason }
+├─ experiences[]  { id, company, role, period, included, reason, bullets[Proposal] }
+├─ projects[]     { id, name, techStack, period, included, reason, bullets[Proposal] }
+├─ skillCategories[] { id, name, originalSkills, proposedSkills, finalSkills?, included }
+├─ selectedEducationIds[], selectedCertificationIds[], selectedLanguageIds[]
+├─ sectionOrder?                  ← overrides the global default
+└─ refinementHistory[] { instruction, appliedAt, note }
+```
+
+#### Text resolution (`resolveProposalText`)
+
+The text that ends up in the resume for any Proposal is, in order:
+
+1. `decision === 'original'` → `original`
+2. otherwise the first non-empty of `finalText` → `proposed` → `original`
+
+Skills resolve through `resolveSkillSelection`: `finalSkills` ▸ `proposedSkills` (if non-empty) ▸ `originalSkills` ▸ profile skills.
+
+#### Initial (base) plan
+
+Before the AI speaks, `basePlan(profile)` yields a plan where **everything is included, every text is its original with `decision: 'approved'`, and all education/certifications/languages are selected**. The AI only ever _patches_ this base — omitted items stay as they are.
+
+---
+
+## 3. Application Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> analyzed: POST /applications<br/>(scrape + analyzeJob)
+    analyzed --> reviewing: POST /propose
+    reviewing --> reviewing: PATCH /plan (user edits)<br/>POST /refine (AI patch)<br/>POST /propose (re-propose)
+    reviewing --> generated: POST /generate ✓
+    reviewing --> failed: POST /generate ✗
+    generated --> generated: POST /generate ✓
+    failed --> generated: POST /generate ✓
+    failed --> failed: POST /generate ✗
+```
+
+`draft` exists in `ApplicationStatus` but is not entered by the current flow (applications are created directly as `analyzed`).
+
+Preconditions enforced by `ApplicationService`:
+
+| Operation           | Requires                                      | Error                                                                      |
+| ------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| Create              | `jobUrl` **or** `rawJobText`; text ≥ 40 chars | 400 / 422 (`MANUAL_PASTE_REQUIRED`, `BLOCKED_PRIVATE_HOST`, `INVALID_URL`) |
+| Propose             | Job analysis present                          | 400                                                                        |
+| Refine              | Job analysis **and** an existing plan         | 400                                                                        |
+| Generate            | Approved plan for an existing application     | 400 / 500                                                                  |
+| Download DOCX / PDF | `docxPath` / `pdfPath` present                | 404                                                                        |
+
+Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` ▸ `deepseek-chat`) unless the request names one. Afterwards every AI step uses the request's `model` if given, otherwise the application's own `modelUsed`; changing the global default never alters existing applications.
+
+Density precedence on generate: request `densityPreset` ▸ application's last density ▸ `normal`.
+
+Section order precedence: `plan.sectionOrder` ▸ global default (settings) ▸ `DEFAULT_RESUME_SECTION_ORDER`. `normalizeSectionOrder` drops unknown/duplicate keys and appends missing ones, so an order is always a full permutation.
+
+---
+
+## 4. Business Rules & Invariants
+
+### 4.1 Truthfulness (the central invariant)
+
+A resume line may only assert what the Master Profile already supports.
+
+1. **No translation.** The candidate's original language and technical names are preserved. (The job analysis uses the vacancy's language.)
+2. **Id-bound proposals.** Rewrites address existing bullet/record/category ids. Unknown ids are ignored.
+3. **Cited evidence required.** A rewritten text is accepted only if `evidenceIds` is non-empty and every id exists in the profile. Bullets may cite only their own record (record id + its bullets); the summary may cite any profile entity.
+4. **Numbers are copied, not invented.** Every numeric token in a proposal (`\d+(?:[.,]\d+)*\s*%?`, with spaces removed so "40 %" equals "40%") must appear in the cited evidence.
+5. **No imported vocabulary.** If a proposal contains a _known term_ (job keyword, job technology, profile skill, project tech) that is not present in the cited evidence, it is rejected. The job analysis lists every technology the posting names in `technologies`, without the 5–15 limit of `keywords`, so the guard covers them all.
+6. **Skills are a subset.** `proposedSkills` is matched (case/accent-insensitive via `normalizeLookupKey`) against the category's own skills; anything else is discarded. An explicitly empty list clears the category's skills; use `included: false` to hide a category.
+7. **Rejection is safe and reported.** A rejected rewrite leaves the current text untouched (visibility toggles in the same patch still apply). The user never receives text that failed the guard. The guard reports each rejection (item id and reason); proposals and refinements retry once with that list, and a refinement that still kept some rewrites out says so in its history note.
+8. **Education, certifications and languages are never rewritten** — only selected/deselected. The initial proposal never changes these selections; only a refinement may.
+
+### 4.2 Scoring
+
+Computed by `evaluateRequirements`, not by the LLM:
+
+```text
+weight   = required ? 3 : 1
+points   = weight × (supported 1 | partial 0.5 | missing 0)
+matchScore = round(100 × Σpoints / Σweight)        (0 if there are no requirements)
+```
+
+- An assessment counts only if it cites at least one **existing** evidence id; otherwise it is downgraded to `missing`.
+- Unassessed requirements are `missing`.
+- Self-declared evidence proves a requirement only partially: when every cited id is the profile itself (headline and summary) or a skill category, a `supported` assessment is capped at `partial`. Its note is kept, because its evidence still stands.
+- Time requirements ("5+ anos com …") are assessed with a `timeline` computed in code (`apps/api/src/services/ai/timeline.ts`): the reference date, each experience's and project's duration in months, and total professional experience with overlapping periods counted once. Free-text dates are parsed tolerantly ("2023", "Mar 2023", "03/2023", "2023-03"); a year without a month counts as mid-year and is flagged `approximate`. The timeline is not evidence a rewrite may cite.
+- If the job has no assessable requirements the score is **not shown** (`planMatchScore` returns `null`). The score is also stored in `applications.match_score` so the history list doesn't parse every plan.
+- Tiers (`matchTier`): `high` ≥ 80, `good` ≥ 60, otherwise `partial`. UI labels and colors for tiers and statuses live in one module, `apps/web/src/features/applications/presentation.ts`.
+- `strengths` = supported requirements. `gaps` = non-supported ones, phrased "Evidência parcial de …" / "Sem evidência no perfil de …".
+- Requirements are de-duplicated by `normalizeLookupKey`; required items win over duplicates in the preferred list.
+
+### 4.3 What is _not_ a requirement
+
+`filterResumeGaps` removes working conditions that a resume cannot satisfy or evidence — **schedule/shift availability, salary/compensation expectations, and remote/hybrid/on-site arrangement**. They are filtered both at analysis time and when building the requirement list, so they never lower the match score.
+
+### 4.4 Review semantics
+
+- `included: false` removes an experience, project, bullet or skill category from the output; `summary.included: false` renders no summary.
+- Excluding items is the only mechanism to shorten the resume besides density presets.
+- The proposal aims at a configured length (`targetPages`: 1, 2 — the default — or none). The AI receives `resumeSize`: the words of the summary and included bullets, the included bullet count and, with a target, a word budget estimated by `resumeWordBudget` (calibrated on generated Word exports and adjusted for the compact density). Above the budget it hides the least relevant items; below it, it does not hide relevant items just to shorten. Refinements receive the same size data for instructions such as "caber em uma página". The real page count comes only from the generated PDF.
+- The summary section cannot be dropped by the AI; the user can toggle it.
+- A refinement never changes the diagnosis or the match score: rewording the resume does not change what the profile proves. The diagnosis is sent as read-only context, and `targetRequirementIds` names the requirements whose evidence the instruction asks to highlight. To change the diagnosis, the user runs the assessment again.
+- A refinement that changes nothing is recorded as "Nenhuma alteração aplicável ao plano." and does not replace the stored `reasoningContent`.
+- The AI may reorder the bullets of a record by relevance (`bulletOrder`); bullets it leaves out keep their relative order after the listed ones. Experiences and projects are never reordered.
+- A refinement grounds rewrites in the profile with this application's `resumeEdits` applied (role, company, dates, headline…), so it states the same facts as the rest of the résumé.
+- The review warns when the Master Profile changed after the proposal (`planProfileDrift`: changed texts, added and removed records, bullets and skill categories). The plan keeps the texts it was proposed from, so those changes reach the résumé only through a new proposal.
+- The AI never overrides user decisions implicitly: on refine, the current plan (including user edits) is sent back and the model must return only the fields that change.
+
+### 4.5 Generation
+
+`buildResumeDataFromPlan` (pure, deterministic):
+
+- Includes only `included` experiences/projects whose ids still exist in the profile (stale plan entries are dropped).
+- Bullets: `included` and non-empty after `resolveProposalText`.
+- Immutable facts (company, role, dates, location, contact data, URLs) always come **from the database**, never from the plan.
+- Education/certification/language come from the profile filtered by the selected ids.
+- Skill categories with no remaining skills are omitted.
+
+The materialized content includes edits made for this application. A successful Word export sets `generated`. Both formats record the saved revision they were built from. A PDF conversion failure keeps any previous PDF available and publishes the new Word file.
+
+### 4.6 Job ingestion
+
+- URL or pasted text; pasted text wins when both are given.
+- One limit applies everywhere: `MAX_JOB_TEXT_LENGTH` (20 000 chars). Scraped text is cut to it, pasted text above it is rejected by validation, and the AI never sees more.
+- Login walls, anti-bot challenges, HTTP 401/403/429, and insufficient content yield `MANUAL_PASTE_REQUIRED` — the system never tries to bypass them.
+- Private, loopback, link-local and reserved hosts are rejected before any request.
+
+### 4.7 Settings
+
+- `defaultModel` ∈ {`deepseek-chat`, `deepseek-reasoner`}.
+- API key source is reported as `database | env | none`; the key itself is never returned (only `hasApiKey` and a masked value).
+- `defaultSectionOrder` applies to future generations unless a plan overrides it.
+
+---
+
+## 5. Resume Sections
+
+Keys: `summary`, `experiences`, `projects`, `skills`, `educations`, `certifications`.
+Languages are not a section of their own: they render as an "Idiomas" line inside the Skills section.
+
+| Preset         | Order                                                                   |
+| -------------- | ----------------------------------------------------------------------- |
+| `professional` | summary → experiences → projects → skills → educations → certifications |
+| `student`      | summary → educations → projects → skills → experiences → certifications |
+
+Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habilidades Técnicas, Formação Acadêmica, Certificações_.
+
+---
+
+## 6. Language & Localization
+
+- User-facing UI text, errors and toasts are **pt-BR**.
+- Resume content stays in whatever language the candidate wrote it.
+- Job analysis follows the vacancy's predominant language; empty strings represent missing data.
+
+---
+
+## 7. Glossary of Invariant Owners
+
+| Invariant                         | Enforced in                                                     |
+| --------------------------------- | --------------------------------------------------------------- |
+| Schema/contract validity          | `packages/shared/src/schemas/*`, `completeJson` (Zod + 1 retry) |
+| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                    |
+| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                      |
+| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`               |
+| Text resolution                   | `packages/shared/src/domain/proposal.ts`                        |
+| Plan → resume materialization     | `apps/api/src/services/resume-builder.ts`                       |
+| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                |

@@ -1,0 +1,119 @@
+<script lang="ts">
+  import type { ApplicationDetail, DeepSeekModel } from '@contrate-me/shared';
+  import JobAnalysisSummary from './job/JobAnalysisSummary.svelte';
+  import JobSubmissionForm from './job/JobSubmissionForm.svelte';
+  import PreflightBanner from './job/PreflightBanner.svelte';
+  import { ApiError, api } from '../../lib/api/index.js';
+  import type { ProfileReadiness } from '../../lib/readiness.js';
+  import { router } from '../../lib/router.svelte.js';
+  import { toast } from '../../lib/toast.svelte.js';
+
+  interface Props {
+    application: ApplicationDetail | null;
+    compact?: boolean;
+    selectedModel: DeepSeekModel;
+    profileReadiness: ProfileReadiness;
+    busy?: boolean;
+    apiKeyConfigured: boolean | null;
+    onModelChange: (model: DeepSeekModel) => void;
+    onAnalyzed: (app: ApplicationDetail) => void;
+    onGoToDiagnosis: () => void;
+  }
+
+  let {
+    application,
+    compact = false,
+    selectedModel,
+    profileReadiness,
+    busy = $bindable(false),
+    apiKeyConfigured,
+    onModelChange,
+    onAnalyzed,
+    onGoToDiagnosis
+  }: Props = $props();
+
+  let manualReason = $state<string | null>(null);
+
+  const blockedReason = $derived(
+    apiKeyConfigured === false
+      ? 'Configure a chave da DeepSeek API para analisar a vaga.'
+      : !profileReadiness.isReadyForApplications
+        ? 'Complete seu Perfil Mestre para analisar a vaga.'
+        : null
+  );
+  let analyzing = $state(false);
+  // Analysis and diagnosis run back to back so the user lands directly on the diagnosis.
+  let analyzePhase = $state<'analysis' | 'assessment'>('analysis');
+
+  async function submitJob(payload: { jobUrl?: string; rawJobText?: string }) {
+    if (analyzing) return;
+
+    busy = true;
+    analyzing = true;
+    analyzePhase = 'analysis';
+    manualReason = null;
+    try {
+      const created = await api.createApplication({
+        ...payload,
+        model: selectedModel
+      });
+
+      analyzePhase = 'assessment';
+      let result = created;
+      try {
+        result = await api.assessFit(created.id, selectedModel);
+        toast.success('Vaga analisada e comparada com seu perfil!');
+      } catch (err) {
+        // The analysis is already saved; the user can retry the diagnosis from step 2.
+        toast.error(
+          `Vaga analisada, mas o diagnóstico falhou: ${
+            err instanceof Error ? err.message : 'erro desconhecido'
+          }. Tente gerar novamente.`
+        );
+      }
+      onAnalyzed(result);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'MANUAL_PASTE_REQUIRED') {
+        manualReason = err.message;
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Erro ao analisar vaga');
+      }
+    } finally {
+      busy = false;
+      analyzing = false;
+    }
+  }
+</script>
+
+{#snippet preflight()}
+  <PreflightBanner
+    profileReady={profileReadiness.isReadyForApplications}
+    {apiKeyConfigured}
+    onGoToProfile={() => router.navigate('/profile')}
+    onGoToSettings={() => router.navigate('/settings')}
+  />
+{/snippet}
+
+<div class="space-y-6">
+  {#if !compact}
+    {@render preflight()}
+  {/if}
+
+  {#if !application}
+    <JobSubmissionForm
+      {compact}
+      {selectedModel}
+      {analyzing}
+      {manualReason}
+      {blockedReason}
+      {analyzePhase}
+      {onModelChange}
+      onSubmit={submitJob}
+    />
+  {:else if application.jobAnalysis}
+    <JobAnalysisSummary {application} analysis={application.jobAnalysis} {onGoToDiagnosis} />
+  {/if}
+  {#if compact}
+    {@render preflight()}
+  {/if}
+</div>

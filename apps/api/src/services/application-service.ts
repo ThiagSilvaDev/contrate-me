@@ -1,0 +1,509 @@
+import crypto from 'node:crypto';
+import type { z } from 'zod';
+import {
+  MIN_JOB_TEXT_LENGTH,
+  canBeSubmitted,
+  type ApplicationDetail,
+  type ApplicationStatus,
+  type ApplicationSummary,
+  type ApplicationTracking,
+  type ApplicationTrackingStatus,
+  type AssessFitInputSchema,
+  type CreateApplicationInputSchema,
+  type DeepSeekModel,
+  type FitAssessment,
+  type GenerateApplicationInputSchema,
+  type GenerateProgressEvent,
+  type JobAnalysis,
+  type ProposeTailoringInputSchema,
+  type RefineTailoringInputSchema,
+  type RequirementFocus,
+  type TailoringPlan,
+  fitFromPlan,
+  normalizeLookupKey
+} from '@contrate-me/shared';
+import type { AppConfig } from '../config.js';
+import type { AppDatabase } from '../db/client.js';
+import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
+import { HttpError } from '../lib/http-error.js';
+import * as applicationRepo from '../repositories/application-repository.js';
+import type { ApplicationRow } from '../repositories/application-repository.js';
+import { getFullProfile } from '../repositories/profile-repository.js';
+import {
+  getDefaultSectionOrder,
+  getEffectiveDefaultModel,
+  getTargetPages
+} from '../repositories/settings-repository.js';
+import {
+  deleteArtifact,
+  persistResumeArtifact,
+  readArtifact,
+  sanitizeFilename
+} from './artifact-storage.js';
+import type { DeepSeekClientInterface, ResumeSizeTarget } from './ai/index.js';
+import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
+import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
+import { buildResumeDataFromPlan } from './resume-builder.js';
+import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
+import { applicationAnalytics } from './application-analytics.js';
+
+export type CreateApplicationInput = z.infer<typeof CreateApplicationInputSchema>;
+export type ProposeTailoringInput = z.infer<typeof ProposeTailoringInputSchema>;
+export type AssessFitInput = z.infer<typeof AssessFitInputSchema>;
+export type RefineTailoringInput = z.infer<typeof RefineTailoringInputSchema>;
+export type GenerateApplicationInput = z.infer<typeof GenerateApplicationInputSchema>;
+
+export interface ApplicationServiceDeps {
+  db: AppDatabase;
+  config: AppConfig;
+  scraper: JobScraperService;
+  deepseek: DeepSeekClientInterface;
+  pdfExporter?: PdfExporter;
+}
+
+export interface GenerateApplicationResult {
+  application: ApplicationDetail;
+  finalEvent: GenerateProgressEvent;
+}
+
+export interface ResumeDownload {
+  fileName: string;
+  buffer: Buffer;
+}
+
+/**
+ * Which model runs an AI step: an explicit request wins, otherwise the model the
+ * application already uses. The global default is only applied when the
+ * application is created, so changing it later never alters existing applications.
+ */
+function resolveModel(input: { model?: DeepSeekModel }, row: ApplicationRow): DeepSeekModel {
+  return input.model ?? (row.modelUsed as DeepSeekModel);
+}
+
+/** The configured length goal, measured in the density this application last used. */
+function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
+  return {
+    targetPages: getTargetPages(db),
+    densityPreset: row.densityPreset === 'compact' ? 'compact' : 'normal'
+  };
+}
+
+function rowFit(row: ApplicationRow): FitAssessment | null {
+  return applicationRepo.parseJsonOrNull<FitAssessment>(row.fitAssessmentJson);
+}
+
+function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
+  const jobAnalysis = applicationRepo.parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson);
+  if (!jobAnalysis) {
+    throw new HttpError(400, 'Análise da vaga ausente para esta candidatura.');
+  }
+  return jobAnalysis;
+}
+
+/** A reassessment keeps the user's focus on requirements whose text did not change. */
+function carryFocus(next: FitAssessment, previous: FitAssessment | null): FitAssessment {
+  if (!previous) return next;
+  const focus = new Map(
+    previous.requirements.map(({ requirement, focus }) => [normalizeLookupKey(requirement), focus])
+  );
+  return {
+    ...next,
+    requirements: next.requirements.map((item) => ({
+      ...item,
+      focus: focus.get(normalizeLookupKey(item.requirement)) ?? item.focus
+    }))
+  };
+}
+
+const TRACKING_MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;
+const MILESTONE_COLUMNS = {
+  submitted: 'submittedAt',
+  responded: 'respondedAt',
+  interview: 'interviewAt',
+  offer: 'offerAt'
+} as const;
+
+export class ApplicationService {
+  private readonly artifactQueues = new Map<string, Promise<void>>();
+
+  private async withArtifactLock<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.artifactQueues.get(id) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.artifactQueues.set(id, current);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      if (this.artifactQueues.get(id) === current) this.artifactQueues.delete(id);
+      release();
+    }
+  }
+
+  constructor(private readonly deps: ApplicationServiceDeps) {}
+
+  private requireRow(id: string): ApplicationRow {
+    const row = applicationRepo.findById(this.deps.db, id);
+    if (!row) {
+      throw new HttpError(404, 'Candidatura não encontrada');
+    }
+    return row;
+  }
+
+  list(): ApplicationSummary[] {
+    return applicationRepo.listSummaries(this.deps.db);
+  }
+
+  analytics() {
+    return applicationAnalytics(this.deps.db);
+  }
+
+  updateTracking(id: string, status: ApplicationTrackingStatus): ApplicationTracking {
+    const row = this.requireRow(id);
+    const now = new Date().toISOString();
+    const empty: ApplicationTracking = {
+      submittedAt: null,
+      respondedAt: null,
+      interviewAt: null,
+      offerAt: null,
+      outcome: null,
+      outcomeAt: null
+    };
+
+    if (status === 'untracked') {
+      return this.saveTracking(id, empty);
+    }
+
+    if (
+      !row.submittedAt &&
+      !canBeSubmitted({
+        status: row.status as ApplicationStatus,
+        hasPdf: Boolean(row.pdfPath),
+        hasDocx: Boolean(row.docxPath)
+      })
+    ) {
+      throw new HttpError(409, 'Gere o currículo antes de registrar o envio da candidatura.');
+    }
+
+    const current: ApplicationTracking = {
+      submittedAt: row.submittedAt,
+      respondedAt: row.respondedAt,
+      interviewAt: row.interviewAt,
+      offerAt: row.offerAt,
+      outcome: (row.outcome as ApplicationTracking['outcome']) ?? null,
+      outcomeAt: row.outcomeAt
+    };
+
+    // Outcomes close the application and keep the milestones reached so far.
+    if (status === 'rejected' || status === 'no_response' || status === 'withdrawn') {
+      if (!current.submittedAt) {
+        throw new HttpError(409, 'Registre o envio da candidatura antes de informar um desfecho.');
+      }
+      return this.saveTracking(id, {
+        ...current,
+        outcome: status,
+        outcomeAt: current.outcome === status ? (current.outcomeAt ?? now) : now
+      });
+    }
+
+    // Moving to a milestone fills the earlier ones, clears the later ones and reopens it.
+    const reached = TRACKING_MILESTONES.indexOf(status);
+    const next = { ...empty };
+    TRACKING_MILESTONES.forEach((milestone, index) => {
+      const column = MILESTONE_COLUMNS[milestone];
+      next[column] = index <= reached ? (current[column] ?? now) : null;
+    });
+    return this.saveTracking(id, next);
+  }
+
+  private saveTracking(id: string, tracking: ApplicationTracking): ApplicationTracking {
+    applicationRepo.updateById(this.deps.db, id, tracking);
+    return tracking;
+  }
+
+  getById(id: string): ApplicationDetail {
+    const detail = applicationRepo.findDetailById(this.deps.db, id);
+    if (!detail) {
+      throw new HttpError(404, 'Candidatura não encontrada');
+    }
+    return detail;
+  }
+
+  async deleteById(id: string): Promise<void> {
+    await this.withArtifactLock(id, async () => {
+      const row = this.requireRow(id);
+      applicationRepo.deleteById(this.deps.db, id);
+      await Promise.all([deleteArtifact(row.pdfPath), deleteArtifact(row.docxPath)]);
+    });
+  }
+
+  async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
+    const { db, config, scraper, deepseek } = this.deps;
+    ensureDefaultRecords(db);
+
+    const model = input.model ?? getEffectiveDefaultModel(db, config);
+    let rawJobText = input.rawJobText;
+    let jobUrl = input.jobUrl || null;
+    if (jobUrl) {
+      try {
+        jobUrl = canonicalLinkedInJobUrl(new URL(jobUrl)) ?? jobUrl;
+      } catch {
+        // Invalid URLs will be reported by scrapeUrl or stored as-is when rawJobText is given.
+      }
+    }
+
+    if (!rawJobText && jobUrl) {
+      const scraped = await scraper.scrapeUrl(jobUrl);
+      if (!scraped.ok) {
+        throw new HttpError(422, scraped.reason, { code: scraped.code });
+      }
+      rawJobText = scraped.text;
+    }
+
+    if (rawJobText.trim().length < MIN_JOB_TEXT_LENGTH) {
+      throw new HttpError(
+        400,
+        'O texto da vaga está muito curto. Cole a descrição completa da vaga.'
+      );
+    }
+
+    const analysis = await deepseek.analyzeJob(rawJobText, model);
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    const created = applicationRepo.insert(db, {
+      id,
+      profileId: DEFAULT_PROFILE_ID,
+      jobUrl,
+      jobTitle: analysis.title || 'Nova Vaga',
+      companyName: analysis.company || '',
+      rawJobText,
+      jobAnalysisJson: JSON.stringify(analysis),
+      modelUsed: model,
+      densityPreset: 'normal',
+      status: 'analyzed',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    return applicationRepo.toDetail(created);
+  }
+
+  async assessFit(id: string, input: AssessFitInput): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+    const jobAnalysis = requireJobAnalysis(row);
+    const model = resolveModel(input, row);
+    const assessed = await deepseek.assessFit(getFullProfile(db), jobAnalysis, model);
+    const fit = carryFocus(assessed, rowFit(row));
+
+    const updated = applicationRepo.updateById(db, row.id, {
+      ...applicationRepo.fitColumns(fit),
+      modelUsed: model,
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
+  }
+
+  saveFitFocus(id: string, focus: Record<string, RequirementFocus>): ApplicationDetail {
+    const row = this.requireRow(id);
+    const fit = rowFit(row);
+    if (!fit) {
+      throw new HttpError(400, 'Faça o diagnóstico da vaga antes de definir o foco.');
+    }
+    const next: FitAssessment = {
+      ...fit,
+      requirements: fit.requirements.map((item) => ({
+        ...item,
+        focus: focus[item.id] ?? item.focus
+      }))
+    };
+    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+      fitAssessmentJson: JSON.stringify(next),
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
+  }
+
+  async proposeTailoring(id: string, input: ProposeTailoringInput): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+    const jobAnalysis = requireJobAnalysis(row);
+
+    const model = resolveModel(input, row);
+    const fullProfile = getFullProfile(db);
+    const storedFit = rowFit(row);
+    const plan = await deepseek.proposeTailoring(
+      fullProfile,
+      jobAnalysis,
+      model,
+      storedFit ?? undefined,
+      sizeTarget(db, row)
+    );
+    // Without a prior diagnosis the proposal assessed the requirements itself.
+    const legacyFit = fitFromPlan(plan);
+    const fit =
+      storedFit ?? (legacyFit ? { ...legacyFit, assessedAt: new Date().toISOString() } : null);
+
+    const updated = applicationRepo.updateById(db, row.id, {
+      ...applicationRepo.planColumns(plan, fit),
+      ...(fit && !storedFit ? { fitAssessmentJson: JSON.stringify(fit) } : {}),
+      modelUsed: model,
+      status: 'reviewing',
+      updatedAt: new Date().toISOString()
+    })!;
+
+    return applicationRepo.toDetail(updated);
+  }
+
+  saveTailoringPlan(id: string, plan: TailoringPlan): ApplicationDetail {
+    const row = this.requireRow(id);
+    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+      ...applicationRepo.planColumns(plan, rowFit(row)),
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
+  }
+
+  async refineTailoring(id: string, input: RefineTailoringInput): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+
+    const jobAnalysis = applicationRepo.parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson);
+    const currentPlan = applicationRepo.parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
+    if (!jobAnalysis || !currentPlan) {
+      throw new HttpError(400, 'Gere primeiro a proposta de adaptação antes de refinar.');
+    }
+
+    const model = resolveModel(input, row);
+    const fullProfile = getFullProfile(db);
+    const storedFit = rowFit(row);
+    const refinedPlan = await deepseek.refineTailoring(
+      fullProfile,
+      jobAnalysis,
+      currentPlan,
+      input.instruction,
+      model,
+      storedFit ?? undefined,
+      input.requirementIds,
+      sizeTarget(db, row)
+    );
+
+    const updated = applicationRepo.updateById(db, row.id, {
+      ...applicationRepo.planColumns(refinedPlan, storedFit),
+      modelUsed: model,
+      updatedAt: new Date().toISOString()
+    })!;
+
+    return applicationRepo.toDetail(updated);
+  }
+
+  async generate(
+    id: string,
+    input: GenerateApplicationInput,
+    onProgress?: (event: GenerateProgressEvent) => void
+  ): Promise<GenerateApplicationResult> {
+    return this.withArtifactLock(id, () => this.generateLocked(id, input, onProgress));
+  }
+
+  private async generateLocked(
+    id: string,
+    input: GenerateApplicationInput,
+    onProgress?: (event: GenerateProgressEvent) => void
+  ): Promise<GenerateApplicationResult> {
+    const { db, config } = this.deps;
+    const row = this.requireRow(id);
+    const plan = applicationRepo.parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
+    if (!plan) {
+      throw new HttpError(400, 'Aprove um plano de revisão antes de gerar o currículo.');
+    }
+
+    const densityPreset =
+      input.densityPreset ?? (row.densityPreset === 'compact' ? 'compact' : 'normal');
+    const sectionOrder = plan.sectionOrder?.length ? plan.sectionOrder : getDefaultSectionOrder(db);
+    onProgress?.({ stage: 'preparing', densityPreset, message: 'Preparando a revisão aprovada…' });
+    const tailoredData = buildResumeDataFromPlan(getFullProfile(db), plan);
+    const planHash = applicationRepo.contentHash(row.tailoringPlanJson);
+
+    onProgress?.({ stage: 'rendering', densityPreset, message: 'Gerando o documento Word…' });
+    const docx = renderResumeDocx(tailoredData, densityPreset, sectionOrder);
+    const exportId = crypto.randomUUID();
+    const docxPath = await persistResumeArtifact(config.artifactsDir, exportId, 'docx', docx);
+    let pdfPath: string | null = null;
+    let pageCount: number | null = null;
+    let pdfExportError: string | null = null;
+
+    try {
+      onProgress?.({ stage: 'compiling', densityPreset, message: 'Exportando a prévia em PDF…' });
+      const pdf = await (this.deps.pdfExporter ?? exportResumePdf)(docx);
+      pdfPath = await persistResumeArtifact(config.artifactsDir, exportId, 'pdf', pdf.buffer);
+      pageCount = pdf.pageCount;
+    } catch {
+      pdfExportError =
+        'O PDF desta revisão ficou indisponível. Você pode baixar o Word ou tentar gerar novamente.';
+    }
+
+    let application: ApplicationDetail;
+    try {
+      const updated = applicationRepo.updateById(db, id, {
+        tailoredDataJson: JSON.stringify(tailoredData),
+        docxPath,
+        docxPlanHash: planHash,
+        pdfExportError,
+        ...(pdfPath ? { pdfPath, pdfPlanHash: planHash, pageCount } : {}),
+        densityPreset,
+        status: 'generated',
+        updatedAt: new Date().toISOString()
+      });
+      if (!updated) throw new HttpError(404, 'Candidatura não encontrada');
+      application = applicationRepo.toDetail(updated);
+    } catch (error) {
+      await Promise.all([deleteArtifact(docxPath), deleteArtifact(pdfPath)]);
+      throw error;
+    }
+
+    await Promise.all([deleteArtifact(row.docxPath), pdfPath ? deleteArtifact(row.pdfPath) : null]);
+    return {
+      application,
+      finalEvent: {
+        stage: 'completed',
+        densityPreset,
+        pageCount: pageCount ?? undefined,
+        message: pdfPath ? 'Currículo Word e PDF prontos.' : 'Currículo Word pronto.',
+        application
+      }
+    };
+  }
+
+  async getDocxText(id: string): Promise<{ text: string }> {
+    const { buffer } = await this.getDocxDownload(id);
+    return { text: extractResumeDocxText(buffer) };
+  }
+
+  async getDocxDownload(id: string): Promise<ResumeDownload> {
+    const row = this.requireRow(id);
+    const buffer = row.docxPath ? await readArtifact(row.docxPath) : null;
+    if (!buffer) {
+      throw new HttpError(404, 'Documento Word ainda não foi gerado.');
+    }
+    const fileName = `${sanitizeFilename(`${row.companyName || 'vaga'}-${row.jobTitle}`)}.docx`;
+    return { fileName, buffer };
+  }
+
+  async getPdfDownload(id: string): Promise<ResumeDownload> {
+    const row = applicationRepo.findById(this.deps.db, id);
+    if (!row || !row.pdfPath) {
+      throw new HttpError(404, 'PDF ainda não foi gerado.');
+    }
+
+    const buffer = await readArtifact(row.pdfPath);
+    if (!buffer) {
+      throw new HttpError(404, 'Arquivo PDF não encontrado em disco.');
+    }
+
+    const fileName = `${sanitizeFilename(`${row.companyName || 'vaga'}-${row.jobTitle}`)}.pdf`;
+    return { fileName, buffer };
+  }
+}

@@ -1,0 +1,5 @@
+export const MIN_JOB_TEXT_LENGTH = 40;
+export const MAX_JOB_TEXT_LENGTH = 20_000;
+export const MAX_PROFILE_SUMMARY_LENGTH = 3000;
+export const MAX_BULLET_CONTENT_LENGTH = 800;
+export const MAX_SKILL_LENGTH = 80;

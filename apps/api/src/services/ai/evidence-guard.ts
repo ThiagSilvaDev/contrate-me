@@ -1,0 +1,176 @@
+import {
+  normalizeLookupKey,
+  normalizeProposalText,
+  resolveProposalText,
+  type FullProfile,
+  type TailoringPlan
+} from '@contrate-me/shared';
+
+export interface Evidence {
+  id: string;
+  text: string;
+}
+
+export interface TextPatchInput {
+  included?: boolean;
+  proposed?: string;
+  evidenceIds: string[];
+  reason?: string;
+}
+
+/** Why the guard kept the current text instead of a proposed rewrite. */
+export type RewriteRejection =
+  | { id: string; reason: 'evidence' }
+  | { id: string; reason: 'number' | 'term'; values: string[] };
+
+const NUMERIC_METRIC_REGEX = /\d+(?:[.,]\d+)*\s*%?/g;
+
+export function projectProfile(profile: FullProfile) {
+  return {
+    profile: {
+      id: profile.profile.id,
+      headline: profile.profile.headline,
+      summary: profile.profile.summary
+    },
+    experiences: profile.experiences.map(
+      ({ id, company, role, startDate, endDate, isCurrent, bullets }) => ({
+        id,
+        company,
+        role,
+        startDate,
+        endDate,
+        isCurrent,
+        bullets: bullets.map(({ id, content }) => ({ id, content }))
+      })
+    ),
+    projects: profile.projects.map(
+      ({ id, name, roleOrContext, techStack, startDate, endDate, isCurrent, bullets }) => ({
+        id,
+        name,
+        roleOrContext,
+        techStack,
+        startDate,
+        endDate,
+        isCurrent,
+        bullets: bullets.map(({ id, content }) => ({ id, content }))
+      })
+    ),
+    educations: profile.educations.map(
+      ({ id, institution, degree, fieldOfStudy, startDate, endDate }) => ({
+        id,
+        institution,
+        degree,
+        fieldOfStudy,
+        startDate,
+        endDate
+      })
+    ),
+    certifications: profile.certifications.map(({ id, name, issuer, issueDate }) => ({
+      id,
+      name,
+      issuer,
+      issueDate
+    })),
+    languages: profile.languages.map(({ id, name, proficiency }) => ({ id, name, proficiency })),
+    skillCategories: profile.skillCategories
+      .filter(({ skills }) => skills.length > 0)
+      .map(({ id, name, skills }) => ({ id, name, skills }))
+  };
+}
+
+export type ProjectedProfile = ReturnType<typeof projectProfile>;
+
+export function recordEvidence(
+  record: ProjectedProfile['experiences'][number] | ProjectedProfile['projects'][number]
+): Evidence[] {
+  const { bullets, id, ...fields } = record;
+  return [
+    { id, text: Object.values(fields).flat().join(' ') },
+    ...bullets.map(({ id: bulletId, content }) => ({ id: bulletId, text: content }))
+  ];
+}
+
+export function profileEvidence(profile: ProjectedProfile): Evidence[] {
+  return [
+    { id: profile.profile.id, text: [profile.profile.headline, profile.profile.summary].join(' ') },
+    ...profile.experiences.flatMap(recordEvidence),
+    ...profile.projects.flatMap(recordEvidence),
+    ...[
+      ...profile.educations,
+      ...profile.certifications,
+      ...profile.languages,
+      ...profile.skillCategories
+    ].map(({ id, ...fields }) => ({ id, text: Object.values(fields).flat().join(' ') }))
+  ].filter(({ text }) => text.trim().length > 0);
+}
+
+export function containsTerm(text: string, term: string): boolean {
+  const escaped = normalizeLookupKey(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (
+    Boolean(escaped) &&
+    new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'u').test(
+      normalizeLookupKey(text)
+    )
+  );
+}
+
+function extractNumericTokens(text: string): string[] {
+  // "40 %" and "40%" are the same figure.
+  return text.match(NUMERIC_METRIC_REGEX)?.map((value) => value.replace(/\s+/g, '')) ?? [];
+}
+
+/**
+ * Applies a text patch only when the rewrite is grounded in its cited evidence.
+ * Each rejected rewrite is reported to `reject`, identified by `id`.
+ */
+export function patchGroundedText<T extends TailoringPlan['summary']>(
+  current: T,
+  patch: TextPatchInput | undefined,
+  evidence: Evidence[],
+  knownTerms: string[],
+  reject: (rejection: RewriteRejection) => void = () => {},
+  id = 'summary'
+): T {
+  if (!patch) return current;
+  const next = { ...current, included: patch.included ?? current.included };
+  const proposed = patch.proposed;
+  const currentText = resolveProposalText(current);
+  if (!proposed || normalizeProposalText(proposed) === normalizeProposalText(currentText)) {
+    return { ...next, reason: patch.reason ?? current.reason };
+  }
+
+  const citedIds = new Set(patch.evidenceIds);
+  const availableIds = new Set(evidence.map((source) => source.id));
+  if (!citedIds.size || [...citedIds].some((cited) => !availableIds.has(cited))) {
+    reject({ id, reason: 'evidence' });
+    return next;
+  }
+
+  const citedFacts = evidence
+    .filter((source) => citedIds.has(source.id))
+    .map(({ text }) => text)
+    .join(' ');
+
+  const sourceNumbers = new Set(extractNumericTokens(citedFacts));
+  const newNumbers = extractNumericTokens(proposed).filter((value) => !sourceNumbers.has(value));
+  if (newNumbers.length) {
+    reject({ id, reason: 'number', values: [...new Set(newNumbers)] });
+    return next;
+  }
+
+  const newTerms = knownTerms.filter(
+    (term) => containsTerm(proposed, term) && !containsTerm(citedFacts, term)
+  );
+  if (newTerms.length) {
+    reject({ id, reason: 'term', values: newTerms });
+    return next;
+  }
+
+  return {
+    ...next,
+    proposed,
+    finalText: proposed,
+    decision: 'approved',
+    reason: patch.reason ?? current.reason
+  };
+}

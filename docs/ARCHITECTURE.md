@@ -1,0 +1,322 @@
+# Contrate-me — System Architecture & Technical Design
+
+This document captures the architecture, key technical trade-offs, persistence model, AI pipeline, and document export strategy of **Contrate-me**. For the vocabulary, entities, lifecycle and business invariants, see [DOMAIN.md](./DOMAIN.md). For day-to-day contributor rules, see [AGENTS.md](../AGENTS.md).
+
+---
+
+## 1. Architectural Overview
+
+Contrate-me is a **local-first, single-user workbench** split into two decoupled apps sharing a common package:
+
+1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
+2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + SQLite (`better-sqlite3` + Drizzle ORM). Owns persistence, cascading job scraping, DeepSeek orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+
+Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
+
+```mermaid
+flowchart TB
+    subgraph Web["apps/web (Svelte 5 + Vite)"]
+        ProfileUI["Master Profile CRUD"]
+        AppUI["3-Step Application Workspace<br/>1. Job Ingest → 2. Interactive Review → 3. Word & PDF"]
+        TemplateUI["Default Section Order"]
+        SettingsUI["Settings & Health Monitor"]
+        AnalyticsUI["Analytics"]
+    end
+
+    subgraph Api["apps/api (Fastify + TypeScript)"]
+        Routes["routes/ — thin REST + SSE handlers"]
+        Service["ApplicationService — workflow orchestration"]
+        Scraper["scraper/ — cascading job extractor"]
+        AI["ai/ — DeepSeek client, prompts,<br/>evidence guard, plan patcher, scoring"]
+        Builder["resume-builder — plan → TailoredResumeData"]
+        Renderer["documents/ — Word + PDF export"]
+        Repos["repositories/ — Drizzle queries"]
+        SQLite[("SQLite")]
+        Artifacts[("data/artifacts/")]
+    end
+
+    Web <-->|HTTP / SSE via /api proxy| Routes
+    Routes --> Service
+    Service --> Scraper
+    Service --> AI
+    Service --> Builder --> Renderer
+    Renderer --> Writer["LibreOffice Writer"]
+    Service --> Repos <--> SQLite
+    Service --> Artifacts
+    AI <-->|HTTPS| DSAPI["api.deepseek.com"]
+    Shared[["packages/shared<br/>Zod schemas + domain helpers"]]
+    Web -.-> Shared
+    Api -.-> Shared
+```
+
+### 1.1 Layering rules (backend)
+
+| Layer        | Location            | Responsibility                                                                | Must not                        |
+| ------------ | ------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
+| Routes       | `src/routes/`       | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
+| Services     | `src/services/`     | Workflow, AI, scraping, and document export                                   | Know about HTTP request objects |
+| Repositories | `src/repositories/` | All Drizzle/SQLite access, row ↔ DTO mapping                                 | Call services or external APIs  |
+| DB           | `src/db/`           | Drizzle schema, migrations, default-record seeding                            | —                               |
+
+External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExporter`) are injected through interfaces (`DeepSeekClientInterface`, `PdfExporter`, `JobScraperService` deps), which is what makes the API test suite run without network, Docker or an API key.
+
+### 1.2 Repository map
+
+| Path                              | Purpose                                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `packages/shared`                 | Schemas (`schemas/`), pure domain logic (`domain/`: proposal text resolution, formatting, section order, degrees) |
+| `apps/api/src/services/ai`        | `deepseek-client`, `prompts`, `evidence-guard`, `plan-patcher`, `requirement-scoring`                             |
+| `apps/api/src/services/scraper`   | `url-guard`, `html-extractor`, `playwright-fetcher`, orchestrator                                                 |
+| `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                               |
+| `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`                                          |
+| `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                 |
+
+---
+
+## 2. Architecture Decision Records
+
+### ADR-01: Structured Master Profile and Word Export
+
+- Persist résumé entities relationally and render the approved content into a Word document. Keep application-specific edits in the review plan.
+- **Pros**: Prevents structural hallucination (every proposal references a real database ID); deterministic escaping; clean bullet-level diffs; one profile tailors for many roles.
+
+### ADR-02: Svelte 5 + Vite with a Dedicated Fastify Backend
+
+- **Decision**: Separate SPA and API in an npm-workspaces monorepo instead of an SSR meta-framework.
+- **Pros**: Runes reduce boilerplate for deeply nested forms and inline review. Fastify avoids bundler friction with `better-sqlite3`, Playwright and long-lived SSE.
+- **Cons**: Two dev processes (handled by `concurrently` + Vite `/api` proxy).
+
+### ADR-04: DeepSeek Multi-Model Support
+
+- **Decision**: Use DeepSeek's OpenAI-compatible API, selectable globally (settings) and per application.
+- **Nuance**: `deepseek-chat` uses `response_format: json_object` and `temperature: 0.2`; `deepseek-reasoner` ignores those and additionally returns `reasoning_content`, which is stored with the plan. Both go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
+
+### ADR-05: No Automatic Translation & Strict Truthfulness
+
+- **Decision**: Prompts preserve the profile's language and forbid invented employers, titles, dates, credentials, metrics or technologies. **Prompts are advisory; the guarantee is enforced in code** (ADR-06).
+
+### ADR-06: Defense in Depth for AI Output — Validate, Ground, Derive
+
+- **Decision**: Treat the model as an untrusted _suggestion generator_. Its output is (1) schema-validated, (2) applied as a **patch** over a deterministic base plan, (3) grounded against cited evidence, and (4) never trusted for derived values such as the match score.
+- **Why**: Prompt rules alone can't guarantee truthfulness. Moving the guarantee into pure, unit-tested functions makes it testable and model-independent.
+- **Trade-off**: A rewrite that violates grounding is dropped (the original text stays). Prompts tell the model the exact grounding rules so rejections stay rare, and the guard reports each rejection so the client can ask once for a corrected patch.
+
+### ADR-07: Persist Pipeline Stages as JSON Columns on `applications`
+
+- **Decision**: Store `job_analysis_json`, `tailoring_plan_json` and `tailored_data_json` as JSON text on the application row, validated by shared Zod schemas on the way in.
+- **Pros**: Each stage is an immutable-ish snapshot of what the user reviewed, independent of later profile edits; simple single-row reads; no joins to reconstruct history.
+- **Cons**: No SQL querying inside plans (analytics are computed in app code); schema evolution relies on Zod defaults and tolerant parsing (`parseJsonOrNull`).
+
+### ADR-08: Document Artifacts on Disk
+
+- Write each export to a fresh path under `data/artifacts/`. Store its path and revision hash in SQLite.
+- Replace artifact references after the new files are written. A failed PDF conversion preserves the last successful PDF.
+
+---
+
+## 3. Data Model (SQLite + Drizzle ORM)
+
+```mermaid
+erDiagram
+    profiles ||--o{ experiences : has
+    experiences ||--o{ experience_bullets : has
+    profiles ||--o{ educations : has
+    profiles ||--o{ projects : has
+    projects ||--o{ project_bullets : has
+    profiles ||--o{ skill_categories : has
+    profiles ||--o{ certifications : has
+    profiles ||--o{ languages : has
+    profiles ||--o{ applications : creates
+
+    applications {
+        text id PK
+        text profile_id FK
+        text job_url
+        text job_title
+        text company_name
+        text raw_job_text
+        text job_analysis_json
+        text tailoring_plan_json
+        integer match_score
+        text tailored_data_json
+        text docx_path
+        text pdf_path
+        integer page_count
+        text density_preset
+        text model_used
+        text status
+        text created_at
+        text updated_at
+    }
+    app_settings {
+        text key PK
+        text value
+    }
+```
+
+- `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and an optional DeepSeek API key stored in the database.
+- Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
+- The default profile row is created idempotently by `ensureDefaultRecords`.
+- Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
+
+---
+
+## 4. Core Pipelines
+
+### 4.1 Job Ingestion: Browser Extension (`apps/extension`) & Cascading URL Extractor (`apps/api/src/services/scraper/`)
+
+The primary capture path for authenticated or dynamic job portals (LinkedIn, Gupy, Workday, Indeed, Greenhouse, Lever, Ashby) is the Manifest V3 browser extension in `apps/extension`. It extracts from the active tab's rendered DOM (selection → portal extractor → JSON-LD → generic) and posts `jobUrl` + `rawJobText` directly to `POST /api/applications` via its background service worker.
+
+When a user submits only a URL without `rawJobText`, the API falls back to the cascading extractor:
+
+1. **SSRF validation** (`url-guard.ts`): only `http`/`https`; rejects `localhost`, `*.local`, `*.internal`, and literal or DNS-resolved private / loopback / link-local / CGNAT / unique-local / IPv4-mapped IPv6 addresses.
+2. **Tier 1 — HTTP extraction**: 10 s fetch timeout, HTML/text `Content-Type` check, and 2 MB body cap. For a public LinkedIn job URL, `linkedin.ts` parses the posting markup in-process with `cheerio`. Otherwise, or if no usable description is found, this tier reads `schema.org/JobPosting` JSON-LD, falling back to `@mozilla/readability` + `jsdom`. The generic extraction is accepted when ≥ 400 chars and the visible text has no auth wall markers.
+3. **Tier 2 — Playwright (headless Chromium)**: only if Tier 1 is sparse; blocks heavy assets (`image`, `media`, `font`, `stylesheet`) and accepts at ≥ 250 chars. Degrades gracefully if Chromium isn't installed.
+4. **Tier 3 — Manual paste**: login walls, anti-bot pages, HTTP 401/403/429 and insufficient content return `MANUAL_PASTE_REQUIRED`. The system never attempts to bypass them.
+
+> **Known limitation**: DNS is resolved for validation and then again by `fetch`, and redirects are followed automatically, so a DNS-rebinding or redirect-to-private-host attack is not fully closed. This is acceptable for a loopback-bound single-user tool; revisit before any multi-user exposure (pin the resolved IP and re-validate each redirect hop).
+
+### 4.2 Interactive Review State Machine
+
+| Step | Endpoint                              | Effect                                                                                                | Status after           |
+| ---- | ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
+| 1    | `POST /api/applications`              | Scrape (if URL) → `analyzeJob` → persist                                                              | `analyzed`             |
+| 2    | `POST /api/applications/:id/assess`   | `assessFit` diagnoses each requirement against the profile → persist `FitAssessment` (keeps focus)    | unchanged              |
+| 3    | `PATCH /api/applications/:id/fit`     | Persist the user's focus per requirement (`highlight` / `normal` / `ignore`)                          | unchanged              |
+| 4    | `POST /api/applications/:id/propose`  | `proposeTailoring` over full profile + analysis + diagnosis → persist plan                            | `reviewing`            |
+| 5    | `PATCH /api/applications/:id/plan`    | Persist user decisions (`approved` / `edited` / `original`), edits and toggles                        | unchanged              |
+| 6    | `POST /api/applications/:id/refine`   | `refineTailoring` patches the current plan from a natural-language instruction                        | unchanged              |
+| 7    | `POST /api/applications/:id/generate` | Build resume data → export Word → optionally convert to PDF; **SSE** when `Accept: text/event-stream` | `generated` / `failed` |
+
+The web workspace follows the same order: **Vaga → Diagnóstico → Revisão → Word & PDF**. The diagnosis is the latest assessment and owns the listed `matchScore`; a proposal copies its score, strengths and gaps into the plan. Applications created before the diagnosis step have no `fitAssessment`: their first proposal assesses requirements itself (legacy path) and stores the result as the diagnosis.
+
+SSE `generate` events follow `GenerateProgressEvent`: `preparing → rendering → compiling → completed | error`. Pre-stream failures (validation, missing plan) return normal HTTP errors; once the stream is open, errors are delivered as an `error` event.
+
+Other routes: `GET/DELETE /api/applications[/:id]`, `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `GET/PUT /api/settings`, `GET /api/health`.
+
+### 4.3 AI Pipeline (`apps/api/src/services/ai/`)
+
+```mermaid
+flowchart LR
+    Raw["raw job text<br/>(≤20k chars)"] --> A["analyzeJob<br/>prompt + JobAnalysisSchema"]
+    A --> F["filterResumeGaps<br/>drop schedule / salary / work-model"]
+    F --> JA[("JobAnalysis")]
+
+    JA --> R["jobRequirements<br/>dedupe + ids requirement-N"]
+    Profile[("FullProfile")] --> P["projectProfile<br/>whitelist fields only"]
+    R --> Fit["assessFit<br/>prompt + fitSchema"]
+    P --> Fit
+    Fit --> Score["evaluateFit<br/>evidence ids checked, score"]
+    Score --> FA[("FitAssessment<br/>+ user focus")]
+    FA --> Prop["proposeTailoring<br/>prompt + diagnosedProposalSchema"]
+    P --> Prop
+    Prop --> Patch["applyPlanPatch over basePlan<br/>evidence-guard + skill subset + id validity"]
+    Patch --> Plan[("TailoringPlan")]
+    FA -->|planFitFields| Plan
+
+    Plan --> Ref["refineTailoring<br/>userInstruction + current plan"]
+    Ref --> Patch
+```
+
+**Components**
+
+| File                     | Role                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompts.ts`             | Portuguese system prompts (`analyze`, `assessFit`, `proposeFromFit`, legacy `propose`, `refine`) with a shared _data boundary_ preamble against prompt injection and an example JSON shape. |
+| `deepseek-client.ts`     | `completeJson`: calls the model, extracts JSON, validates with Zod, retries once; builds plans from the patch.                                                                              |
+| `evidence-guard.ts`      | `projectProfile` (what the model may see) and `patchGroundedText` (what it may change).                                                                                                     |
+| `plan-patcher.ts`        | Patch schemas, `basePlan`, `applyPlanPatch`, skill-subset and id-selection rules.                                                                                                           |
+| `requirement-scoring.ts` | `filterResumeGaps`, `jobRequirements`, `evaluateFit` / `evaluateRequirements` (score is computed here; self-declared evidence is capped at `partial`).                                      |
+| `timeline.ts`            | `parseResumeMonth` and `profileTimeline`: durations and total experience computed from profile dates.                                                                                       |
+
+**Request shaping**
+
+- **Privacy-minimizing input**: `projectProfile` sends only ids, headline/summary, work/project/education/certification/language data and skills. Contact data (email, phone, URLs, location) is never sent to the model.
+- **Timeline**: `assessFit` and the legacy proposal also send `profileTimeline` (reference date, durations in months, total experience without overlaps) so the model never does date arithmetic. It sits beside `masterProfile`, outside the evidence the guard accepts.
+- **Size budget**: proposals and refinements send `resumeSize` (words and bullets the plan prints and, when the `targetPages` setting is 1 or 2, a word budget for the application's density). It is an estimate that guides exclusions, not a layout guarantee.
+- **Job text** is limited to `MAX_JOB_TEXT_LENGTH` (20 000 characters; validated on input and cut on scrape) and passed as a JSON field, with an explicit instruction to treat it as data.
+- **Token limits**: `max_tokens` 4096 (chat) / 8192 (reasoner); on retry they double.
+
+**Validation & retry (`completeJson`)**
+
+1. Call the model (max 2 attempts).
+2. A `length` finish reason is treated as failure (truncated JSON).
+3. `extractJsonString` strips code fences / surrounding prose, `JSON.parse`, then `schema.parse`.
+4. On failure the retry appends the previous answer as an `assistant` message (content only, never `reasoning_content`) and one user message: a truncation notice asking for minimal output, or the Zod issue paths (paths and codes only).
+5. A valid answer can also get one improvement retry through `retryFeedback`: proposals and refinements retry when the evidence guard rejected rewrites (listing item ids, reasons and the offending numbers or known terms), and refinements also retry when nothing changed. The corrected patch is applied over the first one, so accepted changes are kept; if the retry fails validation, the first valid answer is used.
+6. After the second failure without a valid answer, an error is thrown and surfaced to the user.
+
+**Patch semantics** (see DOMAIN §4.1 for the full rules)
+
+- The model returns _only what changes_; omissions mean "keep".
+- Records may carry `bulletOrder` to reorder their bullets; unknown ids are ignored.
+- `applyPlanPatch` is a pure function: `(plan, patch, projectedProfile, jobKeywords) → plan`.
+- A text rewrite is applied only if it cites valid evidence, introduces no new numeric token, and imports no known term absent from the cited evidence. Otherwise only visibility toggles apply.
+- `selectedEducation/Certification/LanguageIds` from the _initial_ proposal are discarded in code regardless of what the model returns; refine may change them.
+- The score is recomputed from assessments on every diagnosis; a proposal copies it from the diagnosis, and `refine` always preserves it. The diagnosis is read-only context for `refine`, because rewording the resume does not change what the profile proves. Evidence ids that do not exist in the projected profile are dropped, and a requirement without remaining evidence becomes `missing` (its AI note is discarded).
+- The user's focus guides the proposal only. It never changes the score and never authorizes text without evidence.
+
+### 4.4 Document export
+
+- The API builds `TailoredResumeData` from the approved plan and the profile. Application-specific edits override profile fields for that export.
+- The Word renderer writes a single-column DOCX with named heading styles and native Word bullet lists. The output workspace can extract the document body in order.
+- The API passes that Word file to LibreOffice Writer with an isolated temporary profile. Poppler's `pdfinfo` reads the resulting page count when available.
+- The API stores DOCX and PDF as separate artifacts linked to the approved plan hash. If PDF conversion fails, the new Word export is available and the last good PDF is preserved.
+
+## 5. Frontend Architecture
+
+- **Routing**: custom History-API router (`lib/router.svelte.ts`) with an unsaved-changes guard (`lib/unsaved-guard.svelte.ts`) that blocks navigation away from dirty forms.
+- **State**: Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`); module-level rune stores in `lib/*.svelte.ts` (app state, theme, toasts, confirm dialogs). No legacy stores.
+- **Pages** (`src/pages/`): Home (history), Profile, ApplicationWorkspace (3-step stepper), Template, Settings, Analytics.
+- **Features** (`src/features/`): `profile` (section editors, modals, preview), `applications` (job input, interactive review with word-level highlighting of removed text via `lib/text-diff.ts`, output workspace, section-order editor), `analytics` (metrics derived client-side from application summaries).
+- **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; responses are typed, not re-validated at runtime); SSE is consumed via `lib/api/sse.ts` for generation progress.
+- **Language**: all user-facing copy is pt-BR.
+- **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings page.
+
+---
+
+## 6. Configuration
+
+| Variable                 | Default                    | Notes                                                  |
+| ------------------------ | -------------------------- | ------------------------------------------------------ |
+| `PORT` / `HOST`          | `3001` / `127.0.0.1`       | Keep loopback-only                                     |
+| `DATABASE_PATH`          | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root    |
+| `ARTIFACTS_DIR`          | `./data/artifacts`         | Word and PDF output                                    |
+| `DEEPSEEK_API_KEY`       | —                          | Alternatively stored via Settings (DB); never returned |
+| `DEEPSEEK_BASE_URL`      | `https://api.deepseek.com` |                                                        |
+| `DEEPSEEK_DEFAULT_MODEL` | `deepseek-chat`            | Overridable in Settings and per application            |
+
+`.env` is loaded from the repo root (and by `mise`). `.env` and `data/` are never committed.
+
+---
+
+## 7. Security Considerations
+
+| Concern          | Control                                                                                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Network exposure | Fastify binds to `127.0.0.1`; there is no authentication layer because the tool is single-user and local. **Do not expose it publicly.**                                                                                              |
+| SSRF             | Scheme allow-list + private/reserved IP and hostname blocking (see §4.1 limitation).                                                                                                                                                  |
+| Scraper ethics   | No login/anti-bot bypass; manual paste instead.                                                                                                                                                                                       |
+| Prompt injection | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. |
+| Secret hygiene   | `GET /api/settings` returns `hasApiKey`, `apiKeySource` and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                             |
+| Data egress      | The only outbound destinations are the DeepSeek API and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                            |
+
+---
+
+## 8. Testing & Quality Gates
+
+- **API** (`apps/api/src/__tests__`, Vitest): route tests with in-memory SQLite and fake `deepseek` / `pdfExporter` / `scraper`; DeepSeek client (retry, truncation, schema); renderer/escaping; scraper/url-guard; shared-domain and migration tests.
+- **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, analytics and UI logic.
+- **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@contrate-me/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it.
+
+When changing AI behavior, add a regression test for the **guard or patcher** (deterministic) rather than depending on live model output.
+
+---
+
+## 9. Extension Points & Known Limits
+
+- **New LLM provider**: implement `DeepSeekClientInterface`; reuse `projectProfile`, `applyPlanPatch` and `evaluateRequirements` unchanged to keep the truthfulness guarantees.
+- **Word layout**: update the renderer styles in `services/documents/docx.ts`.
+- **New resume section**: add a key in `domain/resume-sections.ts`, a label, a template block, and builder support.
+- **Multi-profile / multi-user**: currently out of scope — the profile and template ids are fixed defaults and there is no auth.
+- **Limits**: one current Word file and one last successful PDF per application; page-fit is controlled by exclusion toggles and the two density presets, not automatic layout search; the grounding guard is lexical (exact numbers, known-term matching), so paraphrases that add unlisted facts in prose are mitigated by prompts and human review, not by code.

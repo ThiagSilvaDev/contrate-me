@@ -1,0 +1,44 @@
+export {
+  DeepSeekService,
+  extractJsonString,
+  type DeepSeekClientInterface,
+  type DeepSeekServiceOptions,
+  type ResumeSizeTarget
+} from './deepseek-client.js';
+export {
+  containsTerm,
+  patchGroundedText,
+  profileEvidence,
+  projectProfile,
+  recordEvidence,
+  type Evidence,
+  type ProjectedProfile,
+  type RewriteRejection,
+  type TextPatchInput
+} from './evidence-guard.js';
+export {
+  applyPlanPatch,
+  basePlan,
+  diagnosedProposalSchema,
+  fitSchema,
+  planPatchSchema,
+  proposalSchema,
+  type PlanPatch
+} from './plan-patcher.js';
+export {
+  analyzeJobPrompt,
+  assessFitPrompt,
+  proposeFromFitPrompt,
+  proposeTailoringPrompt,
+  noRefinementChangesFeedback,
+  refineTailoringPrompt,
+  rejectedRewritesFeedback
+} from './prompts.js';
+export {
+  evaluateFit,
+  evaluateRequirements,
+  filterResumeGaps,
+  jobRequirements,
+  type JobRequirement,
+  type RawRequirementAssessment
+} from './requirement-scoring.js';

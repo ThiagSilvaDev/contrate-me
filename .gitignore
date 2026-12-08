@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+.DS_Store
+coverage/
+.svelte-kit/
+apps/api/jobspy/.venv/
+__pycache__/

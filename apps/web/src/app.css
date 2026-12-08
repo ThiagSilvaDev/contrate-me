@@ -1,0 +1,211 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@custom-variant dark (&:where(.dark, .dark *));
+/*
+ * bits-ui exposes orientation and state via data-orientation/data-state, while the generated
+ * shadcn-svelte components also set boolean data attributes (like data-active on the sidebar).
+ * Each state variant matches both so either source styles the component.
+ */
+@custom-variant data-horizontal (&[data-orientation='horizontal']);
+@custom-variant data-vertical (&[data-orientation='vertical']);
+@custom-variant data-active (&:where([data-state='active'], [data-active]:not([data-active='false'])));
+@custom-variant data-open (&:where([data-state='open'], [data-open]:not([data-open='false'])));
+@custom-variant data-closed (&:where([data-state='closed'], [data-closed]:not([data-closed='false'])));
+@custom-variant data-checked (&:where([data-state='checked'], [data-checked]:not([data-checked='false'])));
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #f1f3f9;
+  --foreground: #14172b;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #3b3fb8;
+  --primary-foreground: #ffffff;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --muted: #e6e9f4;
+  --muted-foreground: #525875;
+  --accent: #dfe3fa;
+  --accent-foreground: #2f33a0;
+  --highlight: #c84b26;
+  --highlight-foreground: #ffffff;
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+  --border: #d5daea;
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: #141736;
+  --sidebar-foreground: #e8eaf8;
+  --sidebar-primary: #a5b0ff;
+  --sidebar-primary-foreground: #12143a;
+  --sidebar-accent: #212654;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #282e60;
+  --sidebar-ring: var(--sidebar-primary);
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #be123c;
+  --info: #0369a1;
+  --success-foreground: #ffffff;
+  --warning-foreground: #ffffff;
+  --danger-foreground: #ffffff;
+  --info-foreground: #ffffff;
+}
+
+.dark {
+  --background: #0d0f1e;
+  --foreground: #e8eaf6;
+  --card: #151830;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #a5b0ff;
+  --primary-foreground: #12143a;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --muted: #1c2040;
+  --muted-foreground: #9aa0c3;
+  --accent: #232852;
+  --accent-foreground: #cdd3ff;
+  --highlight: #fb923c;
+  --highlight-foreground: #1c1008;
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+  --border: #272c52;
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: #090b17;
+  --sidebar-foreground: #e8eaf6;
+  --sidebar-primary: #a5b0ff;
+  --sidebar-primary-foreground: #12143a;
+  --sidebar-accent: #1b2042;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #22274c;
+  --sidebar-ring: var(--sidebar-primary);
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+  --info: #38bdf8;
+  --success-foreground: #0d0f1e;
+  --warning-foreground: #0d0f1e;
+  --danger-foreground: #0d0f1e;
+  --info-foreground: #0d0f1e;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Brief pulse on the review item the user jumped to from a requirement or AI change. */
+@keyframes review-flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 2px var(--color-primary);
+    background-color: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+    background-color: transparent;
+  }
+}
+
+.review-flash {
+  border-radius: 0.5rem;
+  animation: review-flash 1.6s ease-out;
+}

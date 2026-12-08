@@ -1,0 +1,362 @@
+import type Database from 'better-sqlite3';
+import { planMatchScore, type TailoringPlan } from '@contrate-me/shared';
+
+export interface DbMigration {
+  version: number;
+  name: string;
+  up: (sqlite: Database.Database) => void;
+}
+
+const INITIAL_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS profiles (
+  id TEXT PRIMARY KEY,
+  full_name TEXT NOT NULL,
+  headline TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  linkedin_url TEXT NOT NULL DEFAULT '',
+  github_url TEXT NOT NULL DEFAULT '',
+  portfolio_url TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiences (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  company TEXT NOT NULL,
+  role TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL DEFAULT '',
+  is_current INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS experience_bullets (
+  id TEXT PRIMARY KEY,
+  experience_id TEXT NOT NULL REFERENCES experiences(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS educations (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  institution TEXT NOT NULL,
+  degree TEXT NOT NULL,
+  field_of_study TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  gpa_or_honors TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role_or_context TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  repo_url TEXT NOT NULL DEFAULT '',
+  tech_stack_json TEXT NOT NULL DEFAULT '[]',
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  is_current INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS project_bullets (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS skill_categories (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  skills_json TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS certifications (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  issuer TEXT NOT NULL DEFAULT '',
+  issue_date TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS languages (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  proficiency TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS latex_templates (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS applications (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  template_id TEXT NOT NULL REFERENCES latex_templates(id),
+  job_url TEXT,
+  job_title TEXT NOT NULL DEFAULT 'Nova Vaga',
+  company_name TEXT NOT NULL DEFAULT '',
+  raw_job_text TEXT NOT NULL,
+  job_analysis_json TEXT,
+  tailoring_plan_json TEXT,
+  tailored_data_json TEXT,
+  condensation_changes_json TEXT,
+  rendered_tex TEXT,
+  pdf_path TEXT,
+  page_count INTEGER,
+  page_fit_iterations INTEGER,
+  density_preset TEXT NOT NULL DEFAULT 'normal',
+  model_used TEXT NOT NULL DEFAULT 'deepseek-chat',
+  status TEXT NOT NULL DEFAULT 'draft',
+  last_compile_log TEXT,
+  last_overflow_text TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
+export function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
+  const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return columns.some((col) => col.name === column);
+}
+
+export function getSchemaVersion(sqlite: Database.Database): number {
+  return Number(sqlite.pragma('user_version', { simple: true }) ?? 0);
+}
+
+export const DB_MIGRATIONS: readonly DbMigration[] = [
+  {
+    version: 1,
+    name: 'initial_schema',
+    up: (sqlite) => {
+      sqlite.exec(INITIAL_SCHEMA_SQL);
+    }
+  },
+  {
+    version: 2,
+    name: 'add_projects_is_current',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'projects', 'is_current')) {
+        sqlite.exec('ALTER TABLE projects ADD COLUMN is_current INTEGER NOT NULL DEFAULT 0');
+      }
+    }
+  },
+  {
+    version: 3,
+    name: 'add_applications_condensation_changes',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'applications', 'condensation_changes_json')) {
+        sqlite.exec('ALTER TABLE applications ADD COLUMN condensation_changes_json TEXT');
+      }
+    }
+  },
+  {
+    version: 4,
+    name: 'normalize_overflow_application_status',
+    up: (sqlite) => {
+      sqlite.exec(
+        "UPDATE applications SET status = 'generated' WHERE status = 'overflow_requires_manual_trim'"
+      );
+    }
+  },
+  {
+    version: 5,
+    name: 'add_applications_match_score',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'applications', 'match_score')) {
+        sqlite.exec('ALTER TABLE applications ADD COLUMN match_score INTEGER');
+      }
+      const rows = sqlite
+        .prepare(
+          'SELECT id, tailoring_plan_json FROM applications WHERE tailoring_plan_json IS NOT NULL'
+        )
+        .all() as Array<{ id: string; tailoring_plan_json: string }>;
+      const update = sqlite.prepare('UPDATE applications SET match_score = ? WHERE id = ?');
+      for (const row of rows) {
+        try {
+          update.run(planMatchScore(JSON.parse(row.tailoring_plan_json) as TailoringPlan), row.id);
+        } catch {
+          // Unreadable legacy plan: leave the score empty.
+        }
+      }
+    }
+  },
+  {
+    version: 6,
+    name: 'add_application_artifact_provenance',
+    up: (sqlite) => {
+      for (const column of ['rendered_plan_hash', 'pdf_plan_hash', 'pdf_tex_hash']) {
+        if (!hasColumn(sqlite, 'applications', column)) {
+          sqlite.exec(`ALTER TABLE applications ADD COLUMN ${column} TEXT`);
+        }
+      }
+    }
+  },
+  {
+    version: 7,
+    name: 'track_application_outcomes',
+    up: (sqlite) => {
+      for (const column of ['submitted_at', 'responded_at', 'interview_at']) {
+        if (!hasColumn(sqlite, 'applications', column)) {
+          sqlite.exec(`ALTER TABLE applications ADD COLUMN ${column} TEXT`);
+        }
+      }
+    }
+  },
+  {
+    version: 8,
+    name: 'add_word_export',
+    up: (sqlite) => {
+      for (const column of ['docx_path', 'docx_plan_hash', 'pdf_export_error']) {
+        if (!hasColumn(sqlite, 'applications', column)) {
+          sqlite.exec(`ALTER TABLE applications ADD COLUMN ${column} TEXT`);
+        }
+      }
+    }
+  },
+  {
+    version: 9,
+    name: 'add_experience_subtitle',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'experiences', 'subtitle')) {
+        sqlite.exec("ALTER TABLE experiences ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''");
+      }
+    }
+  },
+  {
+    version: 10,
+    name: 'remove_legacy_latex',
+    up: (sqlite) => {
+      const legacyColumns = [
+        'template_id',
+        'rendered_tex',
+        'rendered_plan_hash',
+        'pdf_tex_hash',
+        'last_compile_log'
+      ];
+      if (legacyColumns.some((col) => hasColumn(sqlite, 'applications', col))) {
+        sqlite.exec(`
+          CREATE TABLE applications_new (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            job_url TEXT,
+            job_title TEXT NOT NULL DEFAULT 'Nova Vaga',
+            company_name TEXT NOT NULL DEFAULT '',
+            raw_job_text TEXT NOT NULL,
+            job_analysis_json TEXT,
+            tailoring_plan_json TEXT,
+            match_score INTEGER,
+            tailored_data_json TEXT,
+            condensation_changes_json TEXT,
+            pdf_plan_hash TEXT,
+            pdf_path TEXT,
+            docx_path TEXT,
+            docx_plan_hash TEXT,
+            pdf_export_error TEXT,
+            page_count INTEGER,
+            page_fit_iterations INTEGER,
+            density_preset TEXT NOT NULL DEFAULT 'normal',
+            model_used TEXT NOT NULL DEFAULT 'deepseek-chat',
+            status TEXT NOT NULL DEFAULT 'draft',
+            submitted_at TEXT,
+            responded_at TEXT,
+            interview_at TEXT,
+            last_overflow_text TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+
+          INSERT INTO applications_new (
+            id, profile_id, job_url, job_title, company_name, raw_job_text,
+            job_analysis_json, tailoring_plan_json, match_score, tailored_data_json,
+            condensation_changes_json, pdf_plan_hash, pdf_path, docx_path, docx_plan_hash,
+            pdf_export_error, page_count, page_fit_iterations, density_preset, model_used,
+            status, submitted_at, responded_at, interview_at, last_overflow_text,
+            created_at, updated_at
+          )
+          SELECT
+            id, profile_id, job_url, job_title, company_name, raw_job_text,
+            job_analysis_json, tailoring_plan_json, match_score, tailored_data_json,
+            condensation_changes_json, pdf_plan_hash, pdf_path, docx_path, docx_plan_hash,
+            pdf_export_error, page_count, page_fit_iterations, density_preset, model_used,
+            status, submitted_at, responded_at, interview_at, last_overflow_text,
+            created_at, updated_at
+          FROM applications;
+
+          DROP TABLE applications;
+          ALTER TABLE applications_new RENAME TO applications;
+        `);
+      }
+
+      sqlite.exec('DROP TABLE IF EXISTS latex_templates');
+    }
+  },
+  {
+    version: 11,
+    name: 'add_application_fit_assessment',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'applications', 'fit_assessment_json')) {
+        sqlite.exec('ALTER TABLE applications ADD COLUMN fit_assessment_json TEXT');
+      }
+    }
+  },
+  {
+    version: 12,
+    name: 'add_application_offer_and_outcome',
+    up: (sqlite) => {
+      for (const column of ['offer_at', 'outcome', 'outcome_at']) {
+        if (!hasColumn(sqlite, 'applications', column)) {
+          sqlite.exec(`ALTER TABLE applications ADD COLUMN ${column} TEXT`);
+        }
+      }
+    }
+  }
+];
+
+export function runMigrations(sqlite: Database.Database): void {
+  let currentVersion = getSchemaVersion(sqlite);
+
+  for (const migration of DB_MIGRATIONS) {
+    if (migration.version <= currentVersion) {
+      continue;
+    }
+
+    const applyMigration = sqlite.transaction(() => {
+      migration.up(sqlite);
+      sqlite.pragma(`user_version = ${migration.version}`);
+    });
+
+    applyMigration();
+    currentVersion = migration.version;
+  }
+}

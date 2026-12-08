@@ -1,0 +1,9 @@
+dist/
+build/
+node_modules/
+apps/api/jobspy/.venv/
+data/
+coverage/
+package-lock.json
+*.tex
+*.njk

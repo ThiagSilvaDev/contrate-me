@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { CodeXml, FolderGit2, GitBranch, Globe } from '@lucide/svelte';
+  import BulletListEditor from '../../editors/BulletListEditor.svelte';
+  import type { ProjectDraft } from '../../state/mappers.js';
+  import ProfileTextField from './ProfileTextField.svelte';
+
+  interface Props {
+    draft: ProjectDraft;
+  }
+
+  let { draft = $bindable<ProjectDraft>() }: Props = $props();
+</script>
+
+<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <ProfileTextField
+    id="modal-proj-name"
+    bind:value={draft.name}
+    placeholder="Nome do projeto *"
+    label="Nome do projeto *"
+    icon={FolderGit2}
+  />
+  <ProfileTextField
+    id="modal-proj-stack"
+    bind:value={draft.techStackText}
+    placeholder="Stack (ex: TypeScript, Docker)"
+    label="Stack"
+    icon={CodeXml}
+  />
+  <ProfileTextField
+    id="modal-proj-url"
+    bind:value={draft.url}
+    placeholder="URL demo"
+    label="URL demo"
+    icon={Globe}
+  />
+  <ProfileTextField
+    id="modal-proj-repo"
+    bind:value={draft.repoUrl}
+    placeholder="URL repositório"
+    label="URL repositório"
+    icon={GitBranch}
+  />
+</div>
+
+<BulletListEditor
+  bind:bullets={draft.bullets}
+  label="Descrição / Bullets"
+  addLabel="Adicionar outro bullet"
+  contentPlaceholder="Descrição do impacto técnico..."
+  minBullets={1}
+  onAdd={() => {
+    draft.bullets = [...draft.bullets, { content: '' }];
+  }}
+/>

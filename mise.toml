@@ -1,0 +1,58 @@
+[tools]
+node = "24"
+
+[env]
+_.file = ".env"
+
+[tasks.install]
+description = "Install npm dependencies"
+run = "npm install"
+
+[tasks."build:extension"]
+description = "Build the browser extension bundle into apps/extension/dist"
+run = "npm run build:extension"
+
+[tasks.dev]
+description = "Build shared contracts and run API + web dev servers"
+run = "npm run dev"
+
+[tasks."dev:api"]
+description = "Run API dev server"
+run = "npm run dev:api"
+
+[tasks."dev:web"]
+description = "Run web dev server"
+run = "npm run dev:web"
+
+[tasks.build]
+description = "Build shared, API, and web workspaces"
+run = "npm run build"
+
+[tasks.typecheck]
+description = "Run TypeScript and Svelte type checks"
+run = "npm run typecheck"
+
+[tasks.test]
+description = "Run API and web tests"
+run = "npm run test"
+
+[tasks.lint]
+description = "Run ESLint across the monorepo"
+run = "npm run lint"
+
+[tasks."lint:fix"]
+description = "Auto-fix ESLint issues"
+run = "npm run lint:fix"
+
+[tasks.format]
+description = "Format codebase with Prettier"
+run = "npm run format"
+
+[tasks."format:check"]
+description = "Check formatting with Prettier"
+run = "npm run format:check"
+
+[tasks.check]
+description = "Run full quality gate (lint, format, typecheck, test)"
+run = "npm run check"
+

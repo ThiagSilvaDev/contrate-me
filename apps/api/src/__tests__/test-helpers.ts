@@ -1,0 +1,267 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { vi } from 'vitest';
+import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
+import { buildApp } from '../app.js';
+import type { AppConfig } from '../config.js';
+import type { PdfExporter } from '../services/documents/pdf-export.js';
+import type { DeepSeekClientInterface } from '../services/ai/index.js';
+import { JobScraperService } from '../services/scraper/index.js';
+
+export interface TestAppContext {
+  app: FastifyInstance;
+  config: AppConfig;
+  tempArtifactsDir: string;
+  pdfExporter: PdfExporter;
+  deepseek: DeepSeekClientInterface;
+  scraper: JobScraperService;
+  cleanup: () => Promise<void>;
+}
+
+export async function createTestApp(): Promise<TestAppContext> {
+  const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+
+  const config: AppConfig = {
+    port: 0,
+    host: '127.0.0.1',
+    databasePath: ':memory:',
+    artifactsDir: tempArtifactsDir,
+    deepseekApiKey: 'sk-env-test',
+    deepseekBaseUrl: 'https://api.deepseek.com',
+    deepseekDefaultModel: 'deepseek-chat'
+  };
+
+  const deepseek: DeepSeekClientInterface = {
+    analyzeJob: vi.fn(async () => ({
+      title: 'Engenheiro Full-Stack',
+      company: 'Empresa Teste',
+      location: 'Remoto',
+      seniority: 'Sênior',
+      summary: 'Desenvolvimento em TypeScript, Node.js e Docker.',
+      mustHaveRequirements: ['TypeScript', 'Node.js'],
+      niceToHaveRequirements: ['Docker'],
+      keywords: ['TypeScript', 'Node.js', 'Docker'],
+      technologies: ['TypeScript', 'Node.js', 'Docker'],
+      responsibilities: ['Criar APIs e interfaces']
+    })),
+    assessFit: vi.fn(async (profile: FullProfile) => ({
+      matchScore: 83,
+      strategySummary: 'Destacar TypeScript e Node.js.',
+      assessedAt: new Date().toISOString(),
+      requirements: [
+        {
+          id: 'requirement-1',
+          requirement: 'TypeScript',
+          priority: 'required' as const,
+          status: 'supported' as const,
+          evidenceIds: profile.experiences.slice(0, 1).map(({ id }) => id),
+          focus: 'normal' as const,
+          note: 'TypeScript na experiência atual.'
+        },
+        {
+          id: 'requirement-2',
+          requirement: 'Docker',
+          priority: 'preferred' as const,
+          status: 'missing' as const,
+          evidenceIds: [],
+          focus: 'normal' as const,
+          note: ''
+        }
+      ]
+    })),
+    proposeTailoring: vi.fn(
+      async (profile: FullProfile): Promise<TailoringPlan> => ({
+        matchScore: 91,
+        strengths: ['Experiência sólida em TypeScript e Node.js'],
+        gaps: [],
+        strategySummary: 'Focar nos resultados de performance e Docker.',
+        summary: {
+          included: true,
+          original: profile.profile.summary,
+          proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
+          reason: 'Alinhado à vaga',
+          decision: 'approved',
+          finalText: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.'
+        },
+        experiences: profile.experiences.map((exp) => ({
+          id: exp.id,
+          company: exp.company,
+          role: exp.role,
+          period: `${exp.startDate} – ${exp.isCurrent ? 'Atual' : exp.endDate}`,
+          included: true,
+          reason: 'Experiência relevante',
+          bullets: exp.bullets.map((b) => ({
+            id: b.id,
+            original: b.content,
+            proposed: `${b.content} (adaptado)`,
+            reason: 'Destaque ATS',
+            included: true,
+            decision: 'approved' as const,
+            finalText: `${b.content} (adaptado)`
+          }))
+        })),
+        projects: profile.projects.map((proj) => ({
+          id: proj.id,
+          name: proj.name,
+          techStack: proj.techStack,
+          period: `${proj.startDate} – ${proj.isCurrent ? 'Atual' : proj.endDate}`,
+          included: true,
+          reason: 'Projeto relevante',
+          bullets: proj.bullets.map((b) => ({
+            id: b.id,
+            original: b.content,
+            proposed: `${b.content} (adaptado)`,
+            reason: 'Destaque projeto',
+            included: true,
+            decision: 'approved' as const,
+            finalText: `${b.content} (adaptado)`
+          }))
+        })),
+        skillCategories: profile.skillCategories.map((c) => ({
+          id: c.id,
+          name: c.name,
+          originalSkills: c.skills,
+          proposedSkills: c.skills,
+          finalSkills: c.skills,
+          included: true,
+          reason: 'Relevante'
+        })),
+        selectedEducationIds: profile.educations.map((e) => e.id),
+        selectedCertificationIds: profile.certifications.map((c) => c.id),
+        selectedLanguageIds: profile.languages.map((l) => l.id),
+        refinementHistory: []
+      })
+    ),
+    refineTailoring: vi.fn(
+      async (
+        _profile: FullProfile,
+        _analysis,
+        currentPlan: TailoringPlan,
+        instruction: string
+      ) => ({
+        ...currentPlan,
+        refinementHistory: [
+          ...currentPlan.refinementHistory,
+          { instruction, appliedAt: new Date().toISOString(), note: 'Ajustado com sucesso' }
+        ]
+      })
+    )
+  };
+
+  const scraper = new JobScraperService();
+  const pdfExporter: PdfExporter = vi.fn(async () => ({
+    buffer: Buffer.from('%PDF-1.4 test'),
+    pageCount: 2
+  }));
+  const { app } = buildApp({ config, deepseek, scraper, pdfExporter });
+  await app.ready();
+
+  const cleanup = async (): Promise<void> => {
+    await app.close();
+    await fs.rm(tempArtifactsDir, { recursive: true, force: true });
+  };
+
+  return {
+    app,
+    config,
+    tempArtifactsDir,
+    pdfExporter,
+    deepseek,
+    scraper,
+    cleanup
+  };
+}
+
+export async function populateTestProfile(app: FastifyInstance): Promise<FullProfile> {
+  await app.inject({
+    method: 'PUT',
+    url: '/api/profile',
+    payload: {
+      fullName: 'Marina Oliveira',
+      headline: 'Engenheira de Software Full-Stack',
+      email: 'marina@exemplo.com',
+      phone: '+55 (11) 98765-4321',
+      location: 'São Paulo, SP',
+      linkedinUrl: 'https://linkedin.com/in/marina-oliveira-dev',
+      githubUrl: 'https://github.com/marinaoliveira',
+      portfolioUrl: 'https://marina.dev',
+      summary: 'Engenheira de Software Full-Stack com foco em TypeScript, Node.js e Docker.'
+    }
+  });
+
+  await app.inject({
+    method: 'POST',
+    url: '/api/profile/experiences',
+    payload: {
+      company: 'Acme Tech',
+      role: 'Engenheira Full-Stack',
+      location: 'São Paulo, SP',
+      startDate: 'Jan 2022',
+      endDate: '',
+      isCurrent: true,
+      bullets: [{ content: 'Construiu APIs em TypeScript e Node.js com alta disponibilidade.' }]
+    }
+  });
+
+  await app.inject({
+    method: 'POST',
+    url: '/api/profile/projects',
+    payload: {
+      name: 'Contrate-me',
+      roleOrContext: 'Autora',
+      url: 'https://contrate.me',
+      repoUrl: 'https://github.com/marinaoliveira/contrate-me',
+      techStack: ['TypeScript', 'Node.js', 'Docker'],
+      startDate: 'Jan 2024',
+      endDate: '',
+      isCurrent: true,
+      bullets: [{ content: 'Desenvolveu plataforma de adaptação de currículos em LaTeX.' }]
+    }
+  });
+
+  await app.inject({
+    method: 'POST',
+    url: '/api/profile/educations',
+    payload: {
+      institution: 'USP',
+      degree: 'Bacharelado',
+      fieldOfStudy: 'Ciência da Computação',
+      location: 'São Paulo, SP',
+      startDate: '2016',
+      endDate: '2020'
+    }
+  });
+
+  await app.inject({
+    method: 'POST',
+    url: '/api/profile/skills',
+    payload: {
+      name: 'Linguagens e Backend',
+      skills: ['TypeScript', 'Node.js', 'Docker']
+    }
+  });
+
+  await app.inject({
+    method: 'POST',
+    url: '/api/profile/certifications',
+    payload: {
+      name: 'AWS Certified Developer',
+      issuer: 'AWS',
+      issueDate: '2023',
+      credentialUrl: ''
+    }
+  });
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/profile/languages',
+    payload: {
+      name: 'Inglês',
+      proficiency: 'Avançado'
+    }
+  });
+
+  return res.json() as FullProfile;
+}

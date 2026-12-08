@@ -1,0 +1,376 @@
+import { z } from 'zod';
+import { MAX_JOB_TEXT_LENGTH } from '../domain/constants.js';
+import {
+  DEFAULT_RESUME_SECTION_ORDER,
+  ResumeSectionKeySchema,
+  type ResumeSectionKey
+} from '../domain/resume-sections.js';
+
+import {
+  CertificationInputSchema,
+  EducationInputSchema,
+  ExperienceInputSchema,
+  LanguageInputSchema,
+  ProfileInputSchema,
+  ProjectInputSchema
+} from './profile.js';
+
+export { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema, type ResumeSectionKey };
+
+export const DeepSeekModelSchema = z.enum(['deepseek-chat', 'deepseek-reasoner']);
+export const DensityPresetSchema = z.enum(['normal', 'compact']);
+export const ProposalDecisionSchema = z.enum(['approved', 'edited', 'original']);
+export const ApplicationStatusSchema = z.enum([
+  'draft',
+  'analyzed',
+  'reviewing',
+  'generated',
+  'failed'
+]);
+
+export const JobAnalysisSchema = z.object({
+  title: z.string().min(1),
+  company: z.string().default(''),
+  location: z.string().default(''),
+  seniority: z.string().default(''),
+  summary: z.string().default(''),
+  mustHaveRequirements: z.array(z.string()).default([]),
+  niceToHaveRequirements: z.array(z.string()).default([]),
+  keywords: z.array(z.string()).default([]),
+  /** Every technology the posting names; the evidence guard checks rewrites against it. */
+  technologies: z.array(z.string()).default([]),
+  responsibilities: z.array(z.string()).default([])
+});
+
+export const BulletProposalSchema = z.object({
+  id: z.string(),
+  original: z.string(),
+  proposed: z.string(),
+  reason: z.string().default(''),
+  included: z.boolean().default(true),
+  decision: ProposalDecisionSchema.default('approved'),
+  finalText: z.string()
+});
+
+export const ExperienceProposalSchema = z.object({
+  id: z.string(),
+  company: z.string(),
+  role: z.string(),
+  period: z.string(),
+  included: z.boolean().default(true),
+  reason: z.string().default(''),
+  bullets: z.array(BulletProposalSchema).default([])
+});
+
+export const ProjectProposalSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  techStack: z.array(z.string()).default([]),
+  period: z.string().default(''),
+  included: z.boolean().default(true),
+  reason: z.string().default(''),
+  bullets: z.array(BulletProposalSchema).default([])
+});
+
+export const SkillCategoryProposalSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  originalSkills: z.array(z.string()).default([]),
+  proposedSkills: z.array(z.string()).default([]),
+  finalSkills: z.array(z.string()).optional(),
+  included: z.boolean().default(true),
+  reason: z.string().default('')
+});
+
+export const SummaryProposalSchema = z.object({
+  included: z.boolean().default(true),
+  original: z.string().default(''),
+  proposed: z.string().default(''),
+  reason: z.string().default(''),
+  decision: ProposalDecisionSchema.default('approved'),
+  finalText: z.string().default('')
+});
+
+export const RefinementEntrySchema = z.object({
+  instruction: z.string(),
+  appliedAt: z.string(),
+  note: z.string().default('')
+});
+
+const RequirementAssessmentSchema = z.object({
+  requirement: z.string(),
+  priority: z.enum(['required', 'preferred']),
+  status: z.enum(['supported', 'partial', 'missing']),
+  evidenceIds: z.array(z.string())
+});
+
+export const ResumeEditsSchema = z.object({
+  profile: ProfileInputSchema.omit({ summary: true }).partial().optional(),
+  experiences: z
+    .record(ExperienceInputSchema.omit({ bullets: true, sortOrder: true }).partial())
+    .optional(),
+  projects: z
+    .record(ProjectInputSchema.omit({ bullets: true, sortOrder: true }).partial())
+    .optional(),
+  educations: z.record(EducationInputSchema.omit({ sortOrder: true }).partial()).optional(),
+  certifications: z.record(CertificationInputSchema.omit({ sortOrder: true }).partial()).optional(),
+  languages: z.record(LanguageInputSchema.omit({ sortOrder: true }).partial()).optional()
+});
+
+export type ResumeEdits = z.infer<typeof ResumeEditsSchema>;
+
+/** How the user wants the proposal to treat a requirement from the job diagnosis. */
+export const RequirementFocusSchema = z.enum(['highlight', 'normal', 'ignore']);
+
+export const FitRequirementSchema = RequirementAssessmentSchema.extend({
+  id: z.string(),
+  focus: RequirementFocusSchema.default('normal'),
+  /** Short, user-facing explanation of the evidence found (or missing). */
+  note: z.string().default('')
+});
+
+/** Requirement-by-requirement diagnosis of the Master Profile against the job. */
+export const FitAssessmentSchema = z.object({
+  matchScore: z.number().min(0).max(100),
+  requirements: z.array(FitRequirementSchema).default([]),
+  strategySummary: z.string().default(''),
+  reasoningContent: z.string().optional(),
+  assessedAt: z.string()
+});
+
+export const TailoringPlanSchema = z.object({
+  matchScore: z.number().min(0).max(100),
+  requirementAssessments: z.array(RequirementAssessmentSchema).optional(),
+  strengths: z.array(z.string()).default([]),
+  gaps: z.array(z.string()).default([]),
+  strategySummary: z.string().default(''),
+  reasoningContent: z.string().optional(),
+  summary: SummaryProposalSchema,
+  experiences: z.array(ExperienceProposalSchema).default([]),
+  projects: z.array(ProjectProposalSchema).default([]),
+  skillCategories: z.array(SkillCategoryProposalSchema).default([]),
+  selectedEducationIds: z.array(z.string()).default([]),
+  selectedCertificationIds: z.array(z.string()).default([]),
+  selectedLanguageIds: z.array(z.string()).default([]),
+  sectionOrder: z.array(ResumeSectionKeySchema).optional(),
+  resumeEdits: ResumeEditsSchema.optional(),
+  refinementHistory: z.array(RefinementEntrySchema).default([])
+});
+
+export const TailoredResumeDataSchema = z.object({
+  profile: z.object({
+    fullName: z.string(),
+    headline: z.string().default(''),
+    email: z.string().default(''),
+    phone: z.string().default(''),
+    location: z.string().default(''),
+    linkedinUrl: z.string().default(''),
+    githubUrl: z.string().default(''),
+    portfolioUrl: z.string().default(''),
+    summary: z.string().default('')
+  }),
+  experiences: z.array(
+    z.object({
+      id: z.string(),
+      company: z.string(),
+      role: z.string(),
+      subtitle: z.string().optional(),
+      location: z.string().default(''),
+      startDate: z.string(),
+      endDate: z.string().default(''),
+      isCurrent: z.boolean().default(false),
+      bullets: z.array(z.string())
+    })
+  ),
+  projects: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      roleOrContext: z.string().default(''),
+      url: z.string().default(''),
+      repoUrl: z.string().default(''),
+      techStack: z.array(z.string()).default([]),
+      startDate: z.string().default(''),
+      endDate: z.string().default(''),
+      isCurrent: z.boolean().default(false),
+      bullets: z.array(z.string())
+    })
+  ),
+  educations: z.array(
+    z.object({
+      id: z.string(),
+      institution: z.string(),
+      degree: z.string(),
+      fieldOfStudy: z.string().default(''),
+      startDate: z.string().default(''),
+      endDate: z.string().default('')
+    })
+  ),
+  skillCategories: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      skills: z.array(z.string())
+    })
+  ),
+  certifications: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      issuer: z.string().default(''),
+      issueDate: z.string().default(''),
+      url: z.string().default('')
+    })
+  ),
+  languages: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      proficiency: z.string()
+    })
+  )
+});
+
+export const CreateApplicationInputSchema = z
+  .object({
+    jobUrl: z.string().trim().optional().default(''),
+    rawJobText: z
+      .string()
+      .trim()
+      .max(
+        MAX_JOB_TEXT_LENGTH,
+        `A descrição da vaga deve ter no máximo ${MAX_JOB_TEXT_LENGTH} caracteres.`
+      )
+      .optional()
+      .default(''),
+    model: DeepSeekModelSchema.optional()
+  })
+  .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
+    message: 'Informe uma URL de vaga ou cole o texto da descrição.'
+  });
+
+export const ProposeTailoringInputSchema = z.object({
+  model: DeepSeekModelSchema.optional()
+});
+
+export const AssessFitInputSchema = z.object({
+  model: DeepSeekModelSchema.optional()
+});
+
+export const SaveFitFocusInputSchema = z.object({
+  focus: z.record(z.string(), RequirementFocusSchema)
+});
+
+export const RefineTailoringInputSchema = z.object({
+  instruction: z.string().trim().min(3, 'Descreva a instrução de ajuste').max(1500),
+  model: DeepSeekModelSchema.optional(),
+  /** Diagnosis requirements the instruction asks to highlight. */
+  requirementIds: z.array(z.string()).max(100).optional()
+});
+
+export const GenerateApplicationInputSchema = z.object({
+  model: DeepSeekModelSchema.optional(),
+  densityPreset: DensityPresetSchema.optional()
+});
+
+export const ApplicationOutcomeSchema = z.enum(['rejected', 'no_response', 'withdrawn']);
+export const ApplicationTrackingStatusSchema = z.enum([
+  'untracked',
+  'submitted',
+  'responded',
+  'interview',
+  'offer',
+  ...ApplicationOutcomeSchema.options
+]);
+export const ApplicationTrackingInputSchema = z.object({ status: ApplicationTrackingStatusSchema });
+export type ApplicationOutcome = z.infer<typeof ApplicationOutcomeSchema>;
+export type ApplicationTrackingStatus = z.infer<typeof ApplicationTrackingStatusSchema>;
+
+const ApplicationTrackingSchema = z.object({
+  submittedAt: z.string().nullable(),
+  respondedAt: z.string().nullable(),
+  interviewAt: z.string().nullable(),
+  offerAt: z.string().nullable(),
+  /** Terminal result. Milestones are kept so the stage it ended at stays known. */
+  outcome: ApplicationOutcomeSchema.nullable(),
+  outcomeAt: z.string().nullable()
+});
+export type ApplicationTracking = z.infer<typeof ApplicationTrackingSchema>;
+
+export const ApplicationSummarySchema = z.object({
+  id: z.string(),
+  jobUrl: z.string().nullable(),
+  jobTitle: z.string(),
+  companyName: z.string(),
+  matchScore: z.number().nullable(),
+  pageCount: z.number().nullable(),
+  densityPreset: DensityPresetSchema,
+  modelUsed: DeepSeekModelSchema,
+  status: ApplicationStatusSchema,
+  hasPdf: z.boolean(),
+  hasDocx: z.boolean().optional(),
+  tracking: ApplicationTrackingSchema,
+  createdAt: z.string(),
+  updatedAt: z.string()
+});
+
+const RequirementFrequencySchema = z.object({
+  label: z.string(),
+  evaluated: z.number(),
+  required: z.number(),
+  missing: z.number(),
+  partial: z.number()
+});
+
+export const ApplicationAnalyticsSchema = z.object({
+  applications: z.array(ApplicationSummarySchema),
+  assessedApplications: z.number(),
+  requirements: z.array(RequirementFrequencySchema),
+  seniorities: z.array(
+    z.object({
+      label: z.string(),
+      scored: z.number(),
+      average: z.number()
+    })
+  )
+});
+export type ApplicationAnalytics = z.infer<typeof ApplicationAnalyticsSchema>;
+
+export const ApplicationDetailSchema = ApplicationSummarySchema.extend({
+  docxMatchesPlan: z.boolean().nullable().optional(),
+  pdfExportError: z.string().nullable().optional(),
+  pdfMatchesPlan: z.boolean().nullable().optional(),
+  rawJobText: z.string(),
+  jobAnalysis: JobAnalysisSchema.nullable(),
+  fitAssessment: FitAssessmentSchema.nullable().optional(),
+  tailoringPlan: TailoringPlanSchema.nullable(),
+  tailoredData: TailoredResumeDataSchema.nullable()
+});
+
+export const GenerateProgressEventSchema = z.object({
+  stage: z.enum(['preparing', 'rendering', 'compiling', 'completed', 'error']),
+  pageCount: z.number().int().min(0).optional(),
+  densityPreset: DensityPresetSchema.optional(),
+  message: z.string(),
+  application: ApplicationDetailSchema.optional()
+});
+
+export type DeepSeekModel = z.infer<typeof DeepSeekModelSchema>;
+export type DensityPreset = z.infer<typeof DensityPresetSchema>;
+export type ProposalDecision = z.infer<typeof ProposalDecisionSchema>;
+export type ApplicationStatus = z.infer<typeof ApplicationStatusSchema>;
+export type JobAnalysis = z.infer<typeof JobAnalysisSchema>;
+export type BulletProposal = z.infer<typeof BulletProposalSchema>;
+export type ExperienceProposal = z.infer<typeof ExperienceProposalSchema>;
+export type ProjectProposal = z.infer<typeof ProjectProposalSchema>;
+export type SkillCategoryProposal = z.infer<typeof SkillCategoryProposalSchema>;
+export type SummaryProposal = z.infer<typeof SummaryProposalSchema>;
+export type RequirementAssessment = z.infer<typeof RequirementAssessmentSchema>;
+export type TailoringPlan = z.infer<typeof TailoringPlanSchema>;
+export type RequirementFocus = z.infer<typeof RequirementFocusSchema>;
+export type FitRequirement = z.infer<typeof FitRequirementSchema>;
+export type FitAssessment = z.infer<typeof FitAssessmentSchema>;
+export type TailoredResumeData = z.infer<typeof TailoredResumeDataSchema>;
+export type ApplicationSummary = z.infer<typeof ApplicationSummarySchema>;
+export type ApplicationDetail = z.infer<typeof ApplicationDetailSchema>;
+export type GenerateProgressEvent = z.infer<typeof GenerateProgressEventSchema>;

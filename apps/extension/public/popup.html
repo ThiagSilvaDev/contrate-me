@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contrate-me</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <div class="brand">
+          <span class="brand-mark">C</span>
+          <div>
+            <h1>Contrate-me</h1>
+            <p class="subtitle">Capturar vaga da aba atual</p>
+          </div>
+        </div>
+        <span id="api-status" class="status-pill status-loading">Verificando…</span>
+      </header>
+
+      <section id="duplicate-banner" class="banner banner-info hidden">
+        <div class="banner-body">
+          <strong>Vaga já cadastrada</strong>
+          <p id="duplicate-summary"></p>
+        </div>
+        <button id="open-duplicate-btn" type="button" class="btn btn-secondary btn-sm">
+          Abrir
+        </button>
+      </section>
+
+      <section id="error-banner" class="banner banner-error hidden" role="alert">
+        <p id="error-message"></p>
+      </section>
+
+      <section class="meta-bar">
+        <span id="source-badge" class="badge">Lendo página…</span>
+        <span id="char-count" class="muted">0 caracteres</span>
+      </section>
+
+      <section id="detected-meta" class="detected-meta hidden">
+        <div id="detected-title" class="detected-title"></div>
+        <div id="detected-company" class="detected-company"></div>
+      </section>
+
+      <label class="field">
+        <span>URL da vaga</span>
+        <input id="job-url" type="url" placeholder="https://..." />
+      </label>
+
+      <label class="field">
+        <span>Descrição extraída (editável)</span>
+        <textarea
+          id="job-text"
+          rows="8"
+          placeholder="Selecione o texto da vaga na página ou cole aqui…"
+        ></textarea>
+      </label>
+
+      <div class="actions-row">
+        <label class="model-select">
+          <span>Modelo</span>
+          <select id="model-select">
+            <option value="">Padrão do app</option>
+            <option value="deepseek-chat">deepseek-chat</option>
+            <option value="deepseek-reasoner">deepseek-reasoner</option>
+          </select>
+        </label>
+
+        <button id="submit-btn" type="button" class="btn btn-primary">Enviar e analisar</button>
+      </div>
+
+      <details class="settings">
+        <summary>Configurações de conexão</summary>
+        <div class="settings-body">
+          <label class="field">
+            <span>URL da API</span>
+            <input id="api-base-url" type="url" placeholder="http://127.0.0.1:3001" />
+          </label>
+          <label class="field">
+            <span>URL do Web App</span>
+            <input id="web-base-url" type="url" placeholder="http://localhost:5173" />
+          </label>
+          <button id="save-config-btn" type="button" class="btn btn-secondary btn-sm">
+            Salvar e reconectar
+          </button>
+        </div>
+      </details>
+    </main>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,533 @@
+import OpenAI from 'openai';
+import { ZodError, type z } from 'zod';
+import {
+  JobAnalysisSchema,
+  MAX_JOB_TEXT_LENGTH,
+  NO_REFINEMENT_CHANGES_NOTE,
+  applyResumeEdits,
+  fitFromPlan,
+  planContentSize,
+  planFitFields,
+  resolveProposalText,
+  resumeWordBudget,
+  type DeepSeekModel,
+  type DensityPreset,
+  type FitAssessment,
+  type FullProfile,
+  type JobAnalysis,
+  type TailoringPlan,
+  type TargetPages
+} from '@contrate-me/shared';
+import { projectProfile, type ProjectedProfile, type RewriteRejection } from './evidence-guard.js';
+import {
+  applyPlanPatch,
+  basePlan,
+  diagnosedProposalSchema,
+  fitSchema,
+  planPatchSchema,
+  proposalSchema,
+  type PlanPatch
+} from './plan-patcher.js';
+import {
+  analyzeJobPrompt,
+  assessFitPrompt,
+  noRefinementChangesFeedback,
+  proposeFromFitPrompt,
+  proposeTailoringPrompt,
+  refineTailoringPrompt,
+  rejectedRewritesFeedback
+} from './prompts.js';
+import {
+  evaluateFit,
+  evaluateRequirements,
+  filterResumeGaps,
+  jobRequirements
+} from './requirement-scoring.js';
+import { profileTimeline } from './timeline.js';
+
+const DISCARDED_REWRITES_NOTE =
+  'Algumas reescritas foram mantidas como estavam por falta de evidência no perfil.';
+
+/**
+ * Job terms a rewrite may use only when its cited evidence already has them.
+ * Analyses stored before `technologies` existed lack that field.
+ */
+function jobTerms({ keywords, technologies = [] }: JobAnalysis): string[] {
+  return [...keywords, ...technologies];
+}
+
+export interface ResumeSizeTarget {
+  targetPages: TargetPages;
+  densityPreset: DensityPreset;
+}
+
+/** Current size of a plan and, when there is a target, its word budget. */
+function resumeSize(plan: TailoringPlan, target?: ResumeSizeTarget) {
+  const { words, bullets } = planContentSize(plan);
+  return {
+    estimatedWords: words,
+    includedBullets: bullets,
+    ...(target?.targetPages
+      ? {
+          targetPages: target.targetPages,
+          wordBudget: resumeWordBudget(target.targetPages, target.densityPreset)
+        }
+      : {})
+  };
+}
+
+/** Ids of the items a patch proposes new text for. */
+function proposedIds(patch: PlanPatch): Set<string> {
+  return new Set([
+    ...(patch.summary?.proposed ? ['summary'] : []),
+    ...[...patch.experiences, ...patch.projects].flatMap(({ bullets }) =>
+      bullets.filter(({ proposed }) => proposed).map(({ id }) => id)
+    )
+  ]);
+}
+
+/**
+ * The initial proposal starts from the base plan and never changes the education,
+ * certification and language selections.
+ */
+function initialProposal(
+  profile: FullProfile,
+  masterProfile: ProjectedProfile,
+  keywords: string[]
+) {
+  const apply = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
+    applyPlanPatch(
+      plan,
+      {
+        ...patch,
+        selectedEducationIds: undefined,
+        selectedCertificationIds: undefined,
+        selectedLanguageIds: undefined
+      },
+      masterProfile,
+      keywords,
+      rejections
+    );
+  return {
+    /** Asks for a corrected patch when the guard discarded some of its rewrites. */
+    feedback(patch: PlanPatch): string | undefined {
+      const rejections: RewriteRejection[] = [];
+      apply(basePlan(profile), patch, rejections);
+      return rejections.length ? rejectedRewritesFeedback(rejections) : undefined;
+    },
+    /** A corrected patch applies over the first attempt, keeping its accepted changes. */
+    build(patch: PlanPatch, previous?: PlanPatch): TailoringPlan {
+      const start = previous ? apply(basePlan(profile), previous) : basePlan(profile);
+      return apply(start, patch);
+    }
+  };
+}
+
+export interface DeepSeekClientInterface {
+  analyzeJob(rawJobText: string, model: DeepSeekModel): Promise<JobAnalysis>;
+  /** Diagnoses each job requirement against the profile, without rewriting the resume. */
+  assessFit(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    model: DeepSeekModel
+  ): Promise<FitAssessment>;
+  /** With `fit`, the proposal reuses that diagnosis and the user's focus choices. */
+  proposeTailoring(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    model: DeepSeekModel,
+    fit?: FitAssessment,
+    size?: ResumeSizeTarget
+  ): Promise<TailoringPlan>;
+  refineTailoring(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    currentPlan: TailoringPlan,
+    userInstruction: string,
+    model: DeepSeekModel,
+    fit?: FitAssessment,
+    requirementIds?: string[],
+    size?: ResumeSizeTarget
+  ): Promise<TailoringPlan>;
+}
+
+export function extractJsonString(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    return fenced[1].trim();
+  }
+
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+
+  return trimmed;
+}
+
+export interface DeepSeekServiceOptions {
+  getApiKey: () => string;
+  baseUrl: string;
+  clientFactory?: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
+  /** Clock for the reference date sent with assessments; defaults to the system clock. */
+  now?: () => Date;
+}
+
+export class DeepSeekService implements DeepSeekClientInterface {
+  private readonly getApiKey: () => string;
+  private readonly baseUrl: string;
+  private readonly clientFactory: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
+  private readonly now: () => Date;
+
+  constructor(options: DeepSeekServiceOptions) {
+    this.getApiKey = options.getApiKey;
+    this.baseUrl = options.baseUrl;
+    this.now = options.now ?? (() => new Date());
+    this.clientFactory =
+      options.clientFactory ??
+      ((apiKey, baseURL) =>
+        new OpenAI({
+          apiKey,
+          baseURL
+        }));
+  }
+
+  private getClient(): Pick<OpenAI, 'chat'> {
+    const apiKey = this.getApiKey().trim();
+    if (!apiKey) {
+      throw Object.assign(
+        new Error(
+          'Chave da DeepSeek API não configurada. Defina DEEPSEEK_API_KEY no arquivo .env ou na tela de Configurações.'
+        ),
+        { statusCode: 400, code: 'MISSING_API_KEY' }
+      );
+    }
+    return this.clientFactory(apiKey, this.baseUrl);
+  }
+
+  private async completeJson<T extends z.ZodTypeAny>(
+    model: DeepSeekModel,
+    systemPrompt: string,
+    userPrompt: string,
+    schema: T,
+    retryFeedback?: (data: z.infer<T>) => string | undefined
+  ): Promise<{ data: z.infer<T>; reasoningContent?: string; previous?: z.infer<T> }> {
+    const client = this.getClient();
+    const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ];
+
+    let lastError = '';
+    // A valid first answer that `retryFeedback` asked to improve.
+    let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const requestBody: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+        model,
+        messages,
+        max_tokens: model === 'deepseek-reasoner' ? (attempt ? 16384 : 8192) : attempt ? 8192 : 4096
+      };
+
+      // The schema is validated locally for both model options.
+      if (model === 'deepseek-chat') {
+        requestBody.response_format = { type: 'json_object' };
+        requestBody.temperature = 0.2;
+      }
+
+      const completion = await client.chat.completions.create(requestBody);
+      const result = completion.choices[0];
+      const choice = result?.message as
+        | (OpenAI.Chat.Completions.ChatCompletionMessage & { reasoning_content?: string })
+        | undefined;
+
+      const rawContent = choice?.content || '';
+      // The retry feedback refers to this answer, so it stays in the conversation.
+      // Only the content is sent back: DeepSeek rejects reasoning_content as input.
+      const answer = { role: 'assistant' as const, content: rawContent || '(resposta vazia)' };
+
+      try {
+        if (result?.finish_reason === 'length') throw new Error('Resposta truncada');
+        const jsonStr = extractJsonString(rawContent);
+        const parsed = JSON.parse(jsonStr);
+        const validated = schema.parse(parsed);
+        const feedback = attempt === 0 ? retryFeedback?.(validated) : undefined;
+        if (!feedback) {
+          return {
+            data: validated,
+            reasoningContent: choice?.reasoning_content,
+            previous: first?.data
+          };
+        }
+        first = { data: validated, reasoningContent: choice?.reasoning_content };
+        messages.push(answer, { role: 'user', content: feedback });
+      } catch (err) {
+        if (result?.finish_reason === 'length') {
+          lastError = 'Resposta truncada';
+        } else if (err instanceof ZodError) {
+          lastError = err.issues
+            .map(({ path, code }) => `${path.join('.') || 'resposta'} (${code})`)
+            .join(', ');
+        } else {
+          lastError = 'O conteúdo não é um objeto JSON válido';
+        }
+        const truncated = result?.finish_reason === 'length';
+        messages.push(answer, {
+          role: 'user',
+          content: truncated
+            ? 'A resposta anterior foi truncada. Refaça a tarefa retornando apenas o mínimo necessário (somente os itens que realmente mudam) e textos mais curtos, no formato JSON solicitado.'
+            : `A resposta anterior falhou na validação: ${lastError}. Corrija e retorne apenas o objeto JSON válido no formato solicitado, usando os dados enviados.`
+        });
+      }
+    }
+
+    // The improvement retry failed: the first valid answer still stands.
+    if (first) return first;
+    throw new Error(`DeepSeek não retornou JSON válido após retry: ${lastError}`);
+  }
+
+  async analyzeJob(rawJobText: string, model: DeepSeekModel): Promise<JobAnalysis> {
+    const { data } = await this.completeJson(
+      model,
+      analyzeJobPrompt,
+      JSON.stringify({ jobDescription: rawJobText.slice(0, MAX_JOB_TEXT_LENGTH) }),
+      JobAnalysisSchema
+    );
+    return {
+      ...data,
+      mustHaveRequirements: filterResumeGaps(data.mustHaveRequirements),
+      niceToHaveRequirements: filterResumeGaps(data.niceToHaveRequirements)
+    };
+  }
+
+  async assessFit(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    model: DeepSeekModel
+  ): Promise<FitAssessment> {
+    const masterProfile = projectProfile(profile);
+    const requirements = jobRequirements(jobAnalysis);
+    const { data, reasoningContent } = await this.completeJson(
+      model,
+      assessFitPrompt,
+      JSON.stringify({
+        jobAnalysis,
+        requirements,
+        masterProfile,
+        timeline: profileTimeline(profile, this.now())
+      }),
+      fitSchema
+    );
+    return {
+      ...evaluateFit(requirements, data.assessments, masterProfile),
+      strategySummary: data.strategySummary,
+      reasoningContent,
+      assessedAt: new Date().toISOString()
+    };
+  }
+
+  async proposeTailoring(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    model: DeepSeekModel,
+    fit?: FitAssessment,
+    size?: ResumeSizeTarget
+  ): Promise<TailoringPlan> {
+    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size);
+    const masterProfile = projectProfile(profile);
+    const requirements = jobRequirements(jobAnalysis);
+    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
+    const { data, reasoningContent, previous } = await this.completeJson(
+      model,
+      proposeTailoringPrompt,
+      JSON.stringify({
+        jobAnalysis,
+        requirements,
+        masterProfile,
+        timeline: profileTimeline(profile, this.now()),
+        resumeSize: resumeSize(basePlan(profile), size)
+      }),
+      proposalSchema,
+      (patch) => proposal.feedback(patch)
+    );
+    const plan = proposal.build(data, previous);
+    return {
+      ...plan,
+      ...evaluateRequirements(requirements, data.assessments, masterProfile),
+      strategySummary: data.strategySummary,
+      reasoningContent
+    };
+  }
+
+  private async proposeFromFit(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    model: DeepSeekModel,
+    fit: FitAssessment,
+    size?: ResumeSizeTarget
+  ): Promise<TailoringPlan> {
+    const masterProfile = projectProfile(profile);
+    const requirements = fit.requirements.map(
+      ({ id, requirement, priority, status, evidenceIds, focus }) => ({
+        id,
+        requirement,
+        priority,
+        status,
+        evidenceIds,
+        focus
+      })
+    );
+    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
+    const { data, reasoningContent, previous } = await this.completeJson(
+      model,
+      proposeFromFitPrompt,
+      JSON.stringify({
+        jobAnalysis,
+        requirements,
+        masterProfile,
+        resumeSize: resumeSize(basePlan(profile), size)
+      }),
+      diagnosedProposalSchema,
+      (patch) => proposal.feedback(patch)
+    );
+    const plan = proposal.build(data, previous);
+    const fields = planFitFields(fit);
+    return {
+      ...plan,
+      ...fields,
+      strategySummary:
+        data.strategySummary?.trim() || previous?.strategySummary?.trim() || fields.strategySummary,
+      reasoningContent: reasoningContent ?? fit.reasoningContent
+    };
+  }
+
+  /**
+   * Patches the current plan from a user instruction. The diagnosis is read-only
+   * context here: rewording the resume never changes what the profile proves.
+   */
+  async refineTailoring(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    currentPlan: TailoringPlan,
+    userInstruction: string,
+    model: DeepSeekModel,
+    fit?: FitAssessment,
+    requirementIds: string[] = [],
+    size?: ResumeSizeTarget
+  ): Promise<TailoringPlan> {
+    // Edits made for this application (role, company, dates…) are the facts this résumé states.
+    const masterProfile = projectProfile(applyResumeEdits(profile, currentPlan.resumeEdits));
+    const requirements = (
+      fit?.requirements ??
+      fitFromPlan(currentPlan)?.requirements ??
+      jobRequirements(jobAnalysis).map((req) => ({
+        ...req,
+        status: 'missing' as const,
+        evidenceIds: []
+      }))
+    ).map(({ id, requirement, priority, status, evidenceIds }) => ({
+      id,
+      requirement,
+      priority,
+      status,
+      evidenceIds
+    }));
+    const targetRequirementIds = requirements
+      .filter(({ id }) => requirementIds.includes(id))
+      .map(({ id }) => id);
+    const {
+      summary,
+      experiences,
+      projects,
+      skillCategories,
+      selectedEducationIds,
+      selectedCertificationIds,
+      selectedLanguageIds
+    } = currentPlan;
+    const text = (item: TailoringPlan['summary']) => ({
+      included: item.included,
+      decision: item.decision,
+      text: resolveProposalText(item)
+    });
+    const record = ({
+      id,
+      included,
+      bullets
+    }: TailoringPlan['experiences'][number] | TailoringPlan['projects'][number]) => ({
+      id,
+      included,
+      bullets: bullets.map((bullet) => ({ id: bullet.id, ...text(bullet) }))
+    });
+    const applyPatch = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
+      applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections);
+    const comparable = (plan: TailoringPlan) =>
+      JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
+    const original = comparable(currentPlan);
+
+    const { data, reasoningContent, previous } = await this.completeJson(
+      model,
+      refineTailoringPrompt,
+      JSON.stringify({
+        userInstruction,
+        jobAnalysis,
+        requirements,
+        ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
+        masterProfile,
+        currentPlan: {
+          summary: text(summary),
+          experiences: experiences.map(record),
+          projects: projects.map(record),
+          skillCategories: skillCategories.map(({ id, included, finalSkills }) => ({
+            id,
+            included,
+            finalSkills
+          })),
+          selectedEducationIds,
+          selectedCertificationIds,
+          selectedLanguageIds
+        },
+        resumeSize: resumeSize(currentPlan, size)
+      }),
+      planPatchSchema,
+      (patch) => {
+        const rejections: RewriteRejection[] = [];
+        const changed = comparable(applyPatch(currentPlan, patch, rejections)) !== original;
+        if (rejections.length) return rejectedRewritesFeedback(rejections);
+        return changed ? undefined : noRefinementChangesFeedback;
+      }
+    );
+
+    // A corrected answer applies over the first one, keeping its accepted changes.
+    const firstRejections: RewriteRejection[] = [];
+    const start = previous ? applyPatch(currentPlan, previous, firstRejections) : currentPlan;
+    const rejections: RewriteRejection[] = [];
+    const next = applyPatch(start, data, rejections);
+    const retried = proposedIds(data);
+    const discarded = new Set(
+      [...firstRejections.filter(({ id }) => !retried.has(id)), ...rejections].map(({ id }) => id)
+    );
+    const changed = comparable(next) !== original;
+    const note =
+      data.refinementNote?.trim() ||
+      previous?.refinementNote?.trim() ||
+      'Alterações aplicadas ao plano.';
+    return {
+      ...(changed ? next : currentPlan),
+      reasoningContent: changed ? reasoningContent : currentPlan.reasoningContent,
+      refinementHistory: [
+        ...currentPlan.refinementHistory,
+        {
+          instruction: userInstruction,
+          appliedAt: new Date().toISOString(),
+          note: changed
+            ? discarded.size
+              ? `${note} ${DISCARDED_REWRITES_NOTE}`
+              : note
+            : NO_REFINEMENT_CHANGES_NOTE
+        }
+      ]
+    };
+  }
+}
