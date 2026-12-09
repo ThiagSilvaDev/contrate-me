@@ -40,7 +40,7 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 
 ### Prerequisites
 
-- **Node.js** >= 22 (Node 24 recommended) and npm. [`mise`](https://mise.jdx.dev) is optional; `mise.toml` pins Node 24 and loads `.env`.
+- **Node.js** 22 and npm. [`mise`](https://mise.jdx.dev) is optional; `mise.toml` pins Node 22 and loads `.env`.
 - **LibreOffice Writer** with `soffice` on PATH for PDF export. Poppler’s `pdfinfo` is optional for the page count. Word export uses Node.js.
 - A **DeepSeek API key**.
 

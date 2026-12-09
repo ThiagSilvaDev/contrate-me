@@ -18,7 +18,7 @@ Contrate-me is a local-first, single-user workbench for tailoring résumés with
 
 ## Development and verification
 
-Run commands from the repository root. `mise.toml` selects Node 24 and loads `.env`.
+Run commands from the repository root. `mise.toml` selects Node 22 and loads `.env`.
 
 ```bash
 mise run install      # Install workspace dependencies
