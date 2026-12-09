@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
-import { ApplicationOutcomeSchema, fitMatchScore, planMatchScore } from '@contrate-me/shared';
+import {
+  AppliedSkillSnapshotSchema,
+  ApplicationOutcomeSchema,
+  fitMatchScore,
+  planMatchScore
+} from '@contrate-me/shared';
 import type {
+  AppliedSkillSnapshot,
   ApplicationDetail,
   ApplicationOutcome,
   FitAssessment,
@@ -54,6 +60,14 @@ export function contentHash(value: string | null): string | null {
   return value === null ? null : createHash('sha256').update(value).digest('hex');
 }
 
+/** Skills frozen on the application at creation; older rows have none. */
+export function appliedSkillSnapshots(row: ApplicationRow): AppliedSkillSnapshot[] {
+  const parsed = AppliedSkillSnapshotSchema.array().safeParse(
+    parseJsonOrNull<unknown>(row.instructionSkillsJson)
+  );
+  return parsed.success ? parsed.data : [];
+}
+
 function parseOutcome(value: string | null): ApplicationOutcome | null {
   const parsed = ApplicationOutcomeSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -97,7 +111,8 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
     jobAnalysis: parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson),
     fitAssessment: parseJsonOrNull<FitAssessment>(row.fitAssessmentJson),
     tailoringPlan: parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson),
-    tailoredData: parseJsonOrNull<TailoredResumeData>(row.tailoredDataJson)
+    tailoredData: parseJsonOrNull<TailoredResumeData>(row.tailoredDataJson),
+    appliedSkills: appliedSkillSnapshots(row).map(({ id, name }) => ({ id, name }))
   };
 }
 

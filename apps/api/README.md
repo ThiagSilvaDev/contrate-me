@@ -6,7 +6,7 @@ For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.
 
 ## Running
 
-Run from the repository root (Node 24 via `mise`, or Node >= 22):
+Run from the repository root (Node 22, via `mise` or your own install):
 
 ```bash
 npm run dev:api     # build shared contracts, then start with tsx watch
@@ -80,7 +80,10 @@ All endpoints are under `/api`. Request and response contracts are defined by th
 | `GET` / `PUT`    | `/api/profile`                        | Read or update the basic Master Profile                 |
 | `POST`           | `/api/profile/{section}`              | Create an item                                          |
 | `PUT` / `DELETE` | `/api/profile/{section}/:id`          | Update or delete an item                                |
-| `GET` / `POST`   | `/api/applications`                   | List or create applications                             |
+| `GET` / `POST`   | `/api/skills`                         | List or import instruction skills (`SKILL.md`)          |
+| `PATCH`          | `/api/skills/:id`                     | Update `enabled` and/or `name`                          |
+| `DELETE`         | `/api/skills/:id`                     | Delete a saved skill (applications keep their copy)     |
+| `GET` / `POST`   | `/api/applications`                   | List or create applications (optional `skillIds`)       |
 | `GET` / `DELETE` | `/api/applications/:id`               | Fetch or delete one application                         |
 | `POST`           | `/api/applications/:id/propose`       | Generate tailoring proposal with DeepSeek               |
 | `PATCH`          | `/api/applications/:id/plan`          | Save review decisions                                   |
@@ -92,10 +95,18 @@ All endpoints are under `/api`. Request and response contracts are defined by th
 
 `{section}` is one of `experiences`, `projects`, `educations`, `skills`, `certifications`, `languages`.
 
+### Instruction skills (`/api/skills`)
+
+Not to be confused with résumé skills (`/api/profile/skills`). An instruction skill is a writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI); see `docs/DOMAIN.md` §2.4 and §4.8.
+
+- `POST /api/skills` takes JSON `{ fileName?, content }` and returns `201` with the saved skill, including non-blocking `warnings` (tools, bundled files, shell/Python code blocks, relative links, truncated name or description). It returns `400` for content over 10 000 characters, a frontmatter without its closing `---`, an empty body, a missing name, or when 30 skills are already saved.
+- `POST /api/applications` accepts `skillIds`: absent uses the enabled skills (at most 3), `[]` uses none, and an unknown id or more than 3 ids returns `400`. The chosen skills are copied into the application; later edits or deletions do not change it. `ApplicationDetail.appliedSkills` lists their `{id, name}`.
+
 ## Invariants
 
 - **Truthfulness**: AI output keeps the profile's original language and every rewrite points at existing profile record IDs. Nothing is invented. The evidence guard and plan patcher in `services/ai/` enforce this.
 - **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
+- **Skills never authorize facts**: instruction skills reach only the proposal and refinement prompts, as `userSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
 - **Secrets**: the DeepSeek key never appears in API responses.
 
 ## Testing

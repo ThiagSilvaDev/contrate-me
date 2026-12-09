@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { ArrowRight, CircleExclamationPoint, LoaderCircle } from '@lucide/svelte';
   import {
     MAX_JOB_TEXT_LENGTH,
@@ -21,6 +21,8 @@
     analyzePhase?: 'analysis' | 'assessment';
     onModelChange: (model: DeepSeekModel) => void;
     onSubmit: (payload: { jobUrl?: string; rawJobText?: string }) => Promise<void> | void;
+    /** Extra options rendered under the job input (the AI skills picker). */
+    children?: Snippet;
   }
 
   let {
@@ -31,7 +33,8 @@
     blockedReason = null,
     analyzePhase = 'analysis',
     onModelChange,
-    onSubmit
+    onSubmit,
+    children
   }: Props = $props();
 
   let jobInput = $state('');
@@ -105,6 +108,8 @@
         compact ? undefined : 'max-h-[420px] overflow-y-auto'
       ]}
     />
+
+    {@render children?.()}
 
     {#if compact}
       <div class="flex flex-wrap items-center justify-between gap-3 pt-0.5">

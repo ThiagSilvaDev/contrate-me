@@ -14,6 +14,7 @@ import {
   ProfileInputSchema,
   ProjectInputSchema
 } from './profile.js';
+import { AppliedSkillSchema, ApplicationSkillIdsSchema } from './skills.js';
 
 export { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema, type ResumeSectionKey };
 
@@ -243,7 +244,8 @@ export const CreateApplicationInputSchema = z
       )
       .optional()
       .default(''),
-    model: DeepSeekModelSchema.optional()
+    model: DeepSeekModelSchema.optional(),
+    skillIds: ApplicationSkillIdsSchema.optional()
   })
   .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
     message: 'Informe uma URL de vaga ou cole o texto da descrição.'
@@ -344,7 +346,8 @@ export const ApplicationDetailSchema = ApplicationSummarySchema.extend({
   jobAnalysis: JobAnalysisSchema.nullable(),
   fitAssessment: FitAssessmentSchema.nullable().optional(),
   tailoringPlan: TailoringPlanSchema.nullable(),
-  tailoredData: TailoredResumeDataSchema.nullable()
+  tailoredData: TailoredResumeDataSchema.nullable(),
+  appliedSkills: z.array(AppliedSkillSchema).optional()
 });
 
 export const GenerateProgressEventSchema = z.object({

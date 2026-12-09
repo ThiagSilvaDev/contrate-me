@@ -10,6 +10,7 @@ import { JobScraperService } from './services/scraper/index.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerSkillRoutes } from './routes/skills.js';
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i,
@@ -88,6 +89,7 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
 
   registerProfileRoutes(app, dbHandle.db);
   registerSettingsRoutes(app, dbHandle.db, config);
+  registerSkillRoutes(app, dbHandle.db);
   registerApplicationRoutes(app, applicationService);
 
   app.addHook('onClose', async () => {

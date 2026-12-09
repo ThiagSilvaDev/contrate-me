@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import type { z } from 'zod';
 import {
+  MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MIN_JOB_TEXT_LENGTH,
   canBeSubmitted,
+  type AppliedSkillSnapshot,
   type ApplicationDetail,
   type ApplicationStatus,
   type ApplicationSummary,
@@ -34,13 +36,14 @@ import {
   getEffectiveDefaultModel,
   getTargetPages
 } from '../repositories/settings-repository.js';
+import { listSkills } from '../repositories/skill-repository.js';
 import {
   deleteArtifact,
   persistResumeArtifact,
   readArtifact,
   sanitizeFilename
 } from './artifact-storage.js';
-import type { DeepSeekClientInterface, ResumeSizeTarget } from './ai/index.js';
+import type { DeepSeekClientInterface, ResumeSizeTarget, UserSkill } from './ai/index.js';
 import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
 import { buildResumeDataFromPlan } from './resume-builder.js';
@@ -86,6 +89,34 @@ function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
     targetPages: getTargetPages(db),
     densityPreset: row.densityPreset === 'compact' ? 'compact' : 'normal'
   };
+}
+
+/**
+ * Freezes the skills a new application uses. Without a choice it takes the enabled
+ * skills, up to the per-application limit; an explicit list must name saved skills.
+ */
+function chooseSkills(db: AppDatabase, skillIds?: string[]): AppliedSkillSnapshot[] {
+  const saved = listSkills(db);
+  const snapshot = ({ id, name, body }: AppliedSkillSnapshot) => ({ id, name, body });
+  if (skillIds === undefined) {
+    return saved
+      .filter(({ enabled }) => enabled)
+      .slice(0, MAX_INSTRUCTION_SKILLS_PER_APPLICATION)
+      .map(snapshot);
+  }
+  const byId = new Map(saved.map((skill) => [skill.id, skill]));
+  return [...new Set(skillIds)].map((skillId) => {
+    const skill = byId.get(skillId);
+    if (!skill) {
+      throw new HttpError(400, 'Skill não encontrada. Atualize a lista de skills e tente de novo.');
+    }
+    return snapshot(skill);
+  });
+}
+
+/** The writing preferences sent to the proposal and refinement steps. */
+function rowUserSkills(row: ApplicationRow): UserSkill[] {
+  return applicationRepo.appliedSkillSnapshots(row).map(({ name, body }) => ({ name, body }));
 }
 
 function rowFit(row: ApplicationRow): FitAssessment | null {
@@ -242,6 +273,8 @@ export class ApplicationService {
   async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
     const { db, config, scraper, deepseek } = this.deps;
     ensureDefaultRecords(db);
+    // Resolved before any network call, so an invalid choice fails fast.
+    const skills = chooseSkills(db, input.skillIds);
 
     const model = input.model ?? getEffectiveDefaultModel(db, config);
     let rawJobText = input.rawJobText;
@@ -281,6 +314,7 @@ export class ApplicationService {
       companyName: analysis.company || '',
       rawJobText,
       jobAnalysisJson: JSON.stringify(analysis),
+      instructionSkillsJson: JSON.stringify(skills),
       modelUsed: model,
       densityPreset: 'normal',
       status: 'analyzed',
@@ -340,7 +374,8 @@ export class ApplicationService {
       jobAnalysis,
       model,
       storedFit ?? undefined,
-      sizeTarget(db, row)
+      sizeTarget(db, row),
+      rowUserSkills(row)
     );
     // Without a prior diagnosis the proposal assessed the requirements itself.
     const legacyFit = fitFromPlan(plan);
@@ -388,7 +423,8 @@ export class ApplicationService {
       model,
       storedFit ?? undefined,
       input.requirementIds,
-      sizeTarget(db, row)
+      sizeTarget(db, row),
+      rowUserSkills(row)
     );
 
     const updated = applicationRepo.updateById(db, row.id, {

@@ -145,6 +145,20 @@ export const applications = sqliteTable('applications', {
   offerAt: text('offer_at'),
   outcome: text('outcome'),
   outcomeAt: text('outcome_at'),
+  /** Skills chosen at creation, frozen as `[{ id, name, body }]`. */
+  instructionSkillsJson: text('instruction_skills_json'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull()
+});
+
+/** Imported SKILL.md files ("Skills de IA"), unrelated to the profile's skill categories. */
+export const instructionSkills = sqliteTable('instruction_skills', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  body: text('body').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  warningsJson: text('warnings_json').notNull().default('[]'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull()
 });

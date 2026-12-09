@@ -10,7 +10,7 @@ import {
   TailoringPlanSchema,
   type GenerateProgressEvent
 } from '@contrate-me/shared';
-import { parseBodyOrThrow } from '../lib/http-error.js';
+import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import { openSseStream, type SseStream } from '../lib/sse.js';
 import type { ApplicationService } from '../services/application-service.js';
 
@@ -42,8 +42,17 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
   });
 
   app.post('/api/applications', async (request, reply) => {
-    const input = parseBodyOrThrow(CreateApplicationInputSchema, request.body, 'Dados inválidos');
-    const created = await service.createAndAnalyze(input);
+    const parsed = CreateApplicationInputSchema.safeParse(request.body);
+    if (!parsed.success) {
+      // The skill limit has its own message; other errors keep the generic one.
+      const skillLimit = parsed.error.issues.find(
+        (issue) => issue.path[0] === 'skillIds' && issue.code === 'too_big'
+      );
+      throw new HttpError(400, skillLimit?.message ?? 'Dados inválidos', {
+        details: parsed.error.flatten()
+      });
+    }
+    const created = await service.createAndAnalyze(parsed.data);
     return reply.code(201).send(created);
   });
 

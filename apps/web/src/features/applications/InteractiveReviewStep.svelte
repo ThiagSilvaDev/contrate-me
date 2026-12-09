@@ -42,6 +42,7 @@
     hasProposalAiChange
   } from './review/review-metrics.js';
   import { acceptSavedPlan, copyReviewPlan, sameReviewValue } from './review/review-draft.js';
+  import { appliedSkillsLabel } from './presentation.js';
   import { api } from '../../lib/api/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Badge } from '$lib/components/ui/badge/index.js';
@@ -130,6 +131,7 @@
     computeKeywordCoverage(plan, application.jobAnalysis?.keywords ?? [])
   );
   const fit = $derived(resolveFit(application));
+  const skillsLabel = $derived(appliedSkillsLabel(application));
   const highlightedIds = $derived(highlightedRequirementIds(plan, fit?.requirements ?? []));
   const evidenceIndex = $derived(buildEvidenceIndex(reviewedProfile));
   const visibleIds = $derived(visiblePlanIds(plan));
@@ -409,6 +411,12 @@
       {/each}
     </Tabs.List>
   </Tabs.Root>
+  {#if skillsLabel}
+    <p class="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <Sparkles class="size-3.5 shrink-0" aria-hidden="true" />
+      {skillsLabel}
+    </p>
+  {/if}
 
   <div
     id="review-panel-details"

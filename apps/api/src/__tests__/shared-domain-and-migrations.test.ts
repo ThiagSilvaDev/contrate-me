@@ -9,8 +9,17 @@ import {
   ExperienceBulletInputSchema,
   CreateApplicationInputSchema,
   formatPeriod,
+  ImportSkillInputSchema,
+  InstructionSkillSchema,
   matchTier,
+  MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
+  MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH,
+  MAX_INSTRUCTION_SKILL_NAME_LENGTH,
+  MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MAX_JOB_TEXT_LENGTH,
+  MAX_SAVED_INSTRUCTION_SKILLS,
+  parseSkillMarkdown,
+  UpdateSkillInputSchema,
   planMatchScore,
   MIN_JOB_TEXT_LENGTH,
   normalizeLookupKey,
@@ -506,5 +515,140 @@ describe('applications.match_score migration', () => {
     } finally {
       sqlite.close();
     }
+  });
+});
+
+describe('SKILL.md parser', () => {
+  const parsed = (content: string, fileName?: string) => {
+    const result = parseSkillMarkdown(content, fileName);
+    if (!result.ok) throw new Error(`expected success, got: ${result.error}`);
+    return result.skill;
+  };
+  const failure = (content: string, fileName?: string) => {
+    const result = parseSkillMarkdown(content, fileName);
+    if (result.ok) throw new Error('expected an error');
+    return result.error;
+  };
+  const warningCodes = (content: string) => parsed(content, 'x.md').warnings.map((w) => w.code);
+
+  it('exposes the skill limits from the plan', () => {
+    expect(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH).toBe(10_000);
+    expect(MAX_INSTRUCTION_SKILL_NAME_LENGTH).toBe(80);
+    expect(MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH).toBe(300);
+    expect(MAX_SAVED_INSTRUCTION_SKILLS).toBe(30);
+    expect(MAX_INSTRUCTION_SKILLS_PER_APPLICATION).toBe(3);
+  });
+
+  it('reads name and description from valid frontmatter and keeps the body as is', () => {
+    const body = '# Escrita\n\nUse verbos de ação.\n\n- Seja direto.';
+    const skill = parsed(
+      `---\nname: resume-writer\ndescription: "Tom direto: foco em métricas"\n---\n\n${body}\n`,
+      'SKILL.md'
+    );
+    expect(skill).toEqual({
+      name: 'resume-writer',
+      description: 'Tom direto: foco em métricas',
+      body,
+      warnings: []
+    });
+  });
+
+  it('handles CRLF, BOM, single quotes and folded multi-line descriptions', () => {
+    const skill = parsed(
+      "\uFEFF---\r\nname: 'it''s mine'\r\ndescription: >-\r\n  Linha um\r\n  linha dois\r\n---\r\nCorpo\r\n"
+    );
+    expect(skill.name).toBe("it's mine");
+    expect(skill.description).toBe('Linha um linha dois');
+    expect(skill.body).toBe('Corpo');
+  });
+
+  it('derives the name from the file name, then the first heading, without frontmatter', () => {
+    expect(parsed('# Título\nTexto', 'pasta/Tom Formal.md').name).toBe('Tom Formal');
+    expect(parsed('```bash\n# comentário\n```\n# Título real\nTexto', 'SKILL.md').name).toBe(
+      'Título real'
+    );
+    expect(parsed('---\ndescription: só descrição\n---\n# Do título\nTexto').name).toBe(
+      'Do título'
+    );
+    expect(failure('Só texto, sem título')).toMatch(/Informe um nome/);
+  });
+
+  it('rejects unclosed frontmatter, empty body and content above the limit', () => {
+    expect(failure('---\nname: x\nTexto sem fechar')).toMatch(/não tem a linha "---"/);
+    expect(failure('---\nname: x\n---\n   \n')).toMatch(/está vazia/);
+    expect(failure('')).toMatch(/está vazia/);
+    const atLimit = `# T\n${'x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH - 4)}`;
+    expect(parseSkillMarkdown(atLimit).ok).toBe(true);
+    expect(failure(`${atLimit}x`)).toBe('A skill tem 10.001 caracteres. O limite é 10.000.');
+  });
+
+  it('truncates long names and descriptions with a warning instead of rejecting the file', () => {
+    const skill = parsed(
+      `---\nname: ${'n'.repeat(90)}\ndescription: ${'d'.repeat(400)}\n---\nTexto`
+    );
+    expect(skill.name).toHaveLength(MAX_INSTRUCTION_SKILL_NAME_LENGTH);
+    expect(skill.description).toHaveLength(MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH);
+    expect(skill.warnings.map((w) => w.code)).toEqual(['name-truncated', 'description-truncated']);
+  });
+
+  it('warns about tools, relative links, bundled folders and executable code blocks', () => {
+    expect(warningCodes('---\nname: a\nallowed-tools: Bash, Read\n---\nTexto')).toEqual(['tools']);
+    expect(warningCodes('---\nname: a\ntools:\n  - Bash\n---\nTexto')).toEqual(['tools']);
+    expect(warningCodes('Veja [o guia](./guide.md).')).toEqual(['relative-links']);
+    expect(warningCodes('Rode o arquivo em scripts/fill.py.')).toEqual(['bundled-files']);
+    expect(warningCodes('Leia references/estilo e assets/logo.')).toEqual(['bundled-files']);
+    expect(warningCodes('```bash\nls\n```')).toEqual(['code-blocks']);
+    expect(warningCodes('~~~python\nprint(1)\n~~~')).toEqual(['code-blocks']);
+    expect(warningCodes('```sh\nls\n```')).toEqual(['code-blocks']);
+    expect(
+      warningCodes(
+        'Veja [docs](https://x.com/assets/a) e [seção](#topo).\n```js\nx()\n```\n```shell-session\n```'
+      )
+    ).toEqual([]);
+    const warning = parsed('---\nname: a\ntools: Bash\n---\n[a](scripts/run.sh)').warnings;
+    expect(warning.map((w) => w.code)).toEqual(['tools', 'relative-links', 'bundled-files']);
+    expect(warning[0]!.message).toMatch(/não executa ferramentas/);
+  });
+});
+
+describe('instruction skill schemas', () => {
+  it('validates import and update inputs with pt-BR errors', () => {
+    expect(ImportSkillInputSchema.safeParse({ content: '# A\nB' }).success).toBe(true);
+    expect(
+      ImportSkillInputSchema.safeParse({ fileName: ' SKILL.md ', content: '# A\nB' }).data?.fileName
+    ).toBe('SKILL.md');
+    const tooLong = ImportSkillInputSchema.safeParse({
+      content: 'x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH + 1)
+    });
+    expect(tooLong.error?.issues[0]?.message).toBe('A skill passa do limite de 10.000 caracteres.');
+    expect(ImportSkillInputSchema.safeParse({ content: '' }).error?.issues[0]?.message).toMatch(
+      /Envie um arquivo/
+    );
+
+    expect(UpdateSkillInputSchema.safeParse({ enabled: false }).success).toBe(true);
+    expect(UpdateSkillInputSchema.safeParse({ name: '  Novo  ' }).data).toEqual({ name: 'Novo' });
+    expect(UpdateSkillInputSchema.safeParse({}).error?.issues[0]?.message).toBe(
+      'Nada para atualizar.'
+    );
+    expect(UpdateSkillInputSchema.safeParse({ name: '  ' }).error?.issues[0]?.message).toBe(
+      'Informe um nome para a skill.'
+    );
+  });
+
+  it('accepts a stored skill with warnings', () => {
+    const skill = {
+      id: 'skill-1',
+      name: 'resume-writer',
+      description: '',
+      body: 'Texto',
+      enabled: true,
+      warnings: [{ code: 'tools', message: 'aviso' }],
+      createdAt: '2026-12-09T00:00:00.000Z',
+      updatedAt: '2026-12-09T00:00:00.000Z'
+    };
+    expect(InstructionSkillSchema.parse(skill)).toEqual(skill);
+    expect(
+      InstructionSkillSchema.safeParse({ ...skill, warnings: [{ code: 'x', message: '' }] }).success
+    ).toBe(false);
   });
 });

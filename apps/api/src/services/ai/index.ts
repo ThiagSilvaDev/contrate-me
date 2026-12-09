@@ -3,7 +3,8 @@ export {
   extractJsonString,
   type DeepSeekClientInterface,
   type DeepSeekServiceOptions,
-  type ResumeSizeTarget
+  type ResumeSizeTarget,
+  type UserSkill
 } from './deepseek-client.js';
 export {
   containsTerm,

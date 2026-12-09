@@ -6,6 +6,7 @@
 import {
   matchTier,
   MATCH_TIER_THRESHOLDS,
+  type ApplicationDetail,
   type ApplicationStage,
   type ApplicationStatus,
   type MatchTier
@@ -132,3 +133,13 @@ export const STAGE_PRESENTATION: Record<ApplicationStage, ApplicationStatusPrese
 };
 
 export const NEUTRAL_TONE = TONES.neutral;
+
+/* ------------------------------- AI skills -------------------------------- */
+
+/** "Skills de IA usadas: A, B" for the review; null when none (or an old application). */
+export function appliedSkillsLabel(
+  application: Pick<ApplicationDetail, 'appliedSkills'>
+): string | null {
+  const names = (application.appliedSkills ?? []).map((skill) => skill.name.trim()).filter(Boolean);
+  return names.length ? `Skills de IA usadas: ${names.join(', ')}` : null;
+}

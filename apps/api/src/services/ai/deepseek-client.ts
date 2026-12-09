@@ -61,6 +61,17 @@ export interface ResumeSizeTarget {
   densityPreset: DensityPreset;
 }
 
+/** A user's writing preference (tone, emphasis, format), imported from a SKILL.md. */
+export interface UserSkill {
+  name: string;
+  body: string;
+}
+
+/** Skills only reach the payload when there are any, so prompts without them stay unchanged. */
+function userSkillsField(userSkills: UserSkill[]) {
+  return userSkills.length ? { userSkills } : {};
+}
+
 /** Current size of a plan and, when there is a target, its word budget. */
 function resumeSize(plan: TailoringPlan, target?: ResumeSizeTarget) {
   const { words, bullets } = planContentSize(plan);
@@ -137,7 +148,8 @@ export interface DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     model: DeepSeekModel,
     fit?: FitAssessment,
-    size?: ResumeSizeTarget
+    size?: ResumeSizeTarget,
+    userSkills?: UserSkill[]
   ): Promise<TailoringPlan>;
   refineTailoring(
     profile: FullProfile,
@@ -147,7 +159,8 @@ export interface DeepSeekClientInterface {
     model: DeepSeekModel,
     fit?: FitAssessment,
     requirementIds?: string[],
-    size?: ResumeSizeTarget
+    size?: ResumeSizeTarget,
+    userSkills?: UserSkill[]
   ): Promise<TailoringPlan>;
 }
 
@@ -333,9 +346,10 @@ export class DeepSeekService implements DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     model: DeepSeekModel,
     fit?: FitAssessment,
-    size?: ResumeSizeTarget
+    size?: ResumeSizeTarget,
+    userSkills: UserSkill[] = []
   ): Promise<TailoringPlan> {
-    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size);
+    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size, userSkills);
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
     const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
@@ -347,7 +361,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
         requirements,
         masterProfile,
         timeline: profileTimeline(profile, this.now()),
-        resumeSize: resumeSize(basePlan(profile), size)
+        resumeSize: resumeSize(basePlan(profile), size),
+        ...userSkillsField(userSkills)
       }),
       proposalSchema,
       (patch) => proposal.feedback(patch)
@@ -366,7 +381,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     model: DeepSeekModel,
     fit: FitAssessment,
-    size?: ResumeSizeTarget
+    size?: ResumeSizeTarget,
+    userSkills: UserSkill[] = []
   ): Promise<TailoringPlan> {
     const masterProfile = projectProfile(profile);
     const requirements = fit.requirements.map(
@@ -387,7 +403,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
         jobAnalysis,
         requirements,
         masterProfile,
-        resumeSize: resumeSize(basePlan(profile), size)
+        resumeSize: resumeSize(basePlan(profile), size),
+        ...userSkillsField(userSkills)
       }),
       diagnosedProposalSchema,
       (patch) => proposal.feedback(patch)
@@ -415,7 +432,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     model: DeepSeekModel,
     fit?: FitAssessment,
     requirementIds: string[] = [],
-    size?: ResumeSizeTarget
+    size?: ResumeSizeTarget,
+    userSkills: UserSkill[] = []
   ): Promise<TailoringPlan> {
     // Edits made for this application (role, company, dates…) are the facts this résumé states.
     const masterProfile = projectProfile(applyResumeEdits(profile, currentPlan.resumeEdits));
@@ -488,7 +506,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
           selectedCertificationIds,
           selectedLanguageIds
         },
-        resumeSize: resumeSize(currentPlan, size)
+        resumeSize: resumeSize(currentPlan, size),
+        ...userSkillsField(userSkills)
       }),
       planPatchSchema,
       (patch) => {

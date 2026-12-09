@@ -1,4 +1,4 @@
-export type SettingsTab = 'general' | 'section-order';
+export type SettingsTab = 'general' | 'section-order' | 'skills';
 
 /** Lists of applications, each reachable at its own URL under /applications. */
 export type HistoryTab = 'preparation' | 'tracking' | 'closed' | 'attention';
@@ -73,6 +73,9 @@ function parsePath(path: string): RouteMatch {
   }
   if (clean === '/settings/section-order' || clean === '/template') {
     return { name: 'settings', tab: 'section-order' };
+  }
+  if (clean === '/settings/skills') {
+    return { name: 'settings', tab: 'skills' };
   }
   if (clean === '/settings') {
     return { name: 'settings', tab: 'general' };

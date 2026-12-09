@@ -49,8 +49,13 @@ export const applicationsApi = {
   deleteApplication: (id: string) =>
     request<{ ok: boolean }>(`/api/applications/${id}`, { method: 'DELETE' }),
 
-  createApplication: (payload: { jobUrl?: string; rawJobText?: string; model?: DeepSeekModel }) =>
-    postJson<ApplicationDetail>('/api/applications', payload),
+  createApplication: (payload: {
+    jobUrl?: string;
+    rawJobText?: string;
+    model?: DeepSeekModel;
+    /** Omitted = the API uses the active skills; [] = none. */
+    skillIds?: string[];
+  }) => postJson<ApplicationDetail>('/api/applications', payload),
 
   assessFit: (id: string, model?: DeepSeekModel) =>
     postJson<ApplicationDetail>(`/api/applications/${id}/assess`, { model }),

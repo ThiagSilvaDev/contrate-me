@@ -1,8 +1,11 @@
 <script lang="ts">
-  import type { ApplicationDetail, DeepSeekModel } from '@contrate-me/shared';
+  import { onMount } from 'svelte';
+  import type { ApplicationDetail, DeepSeekModel, InstructionSkill } from '@contrate-me/shared';
   import JobAnalysisSummary from './job/JobAnalysisSummary.svelte';
   import JobSubmissionForm from './job/JobSubmissionForm.svelte';
   import PreflightBanner from './job/PreflightBanner.svelte';
+  import SkillPicker from './job/SkillPicker.svelte';
+  import { defaultSkillSelection, selectedSkillIds } from './job/skill-selection.js';
   import { ApiError, api } from '../../lib/api/index.js';
   import type { ProfileReadiness } from '../../lib/readiness.js';
   import { router } from '../../lib/router.svelte.js';
@@ -34,6 +37,25 @@
 
   let manualReason = $state<string | null>(null);
 
+  // AI skills for the new application. 'failed' falls back to the API default (active skills).
+  let skills = $state<InstructionSkill[]>([]);
+  let skillsState = $state<'loading' | 'ready' | 'failed'>('loading');
+  let chosenSkillIds = $state<string[]>([]);
+
+  onMount(() => {
+    if (application) return;
+    api
+      .listInstructionSkills()
+      .then((list) => {
+        skills = list;
+        chosenSkillIds = defaultSkillSelection(list);
+        skillsState = 'ready';
+      })
+      .catch(() => {
+        skillsState = 'failed';
+      });
+  });
+
   const blockedReason = $derived(
     apiKeyConfigured === false
       ? 'Configure a chave da DeepSeek API para analisar a vaga.'
@@ -55,7 +77,8 @@
     try {
       const created = await api.createApplication({
         ...payload,
-        model: selectedModel
+        model: selectedModel,
+        skillIds: skillsState === 'ready' ? selectedSkillIds(skills, chosenSkillIds) : undefined
       });
 
       analyzePhase = 'assessment';
@@ -109,7 +132,20 @@
       {analyzePhase}
       {onModelChange}
       onSubmit={submitJob}
-    />
+    >
+      {#if skillsState === 'ready' && skills.length > 0}
+        <SkillPicker
+          {skills}
+          selected={chosenSkillIds}
+          disabled={analyzing}
+          onchange={(next) => (chosenSkillIds = next)}
+        />
+      {:else if skillsState === 'failed'}
+        <p class="text-muted-foreground text-xs">
+          Não foi possível carregar suas skills de IA. As skills ativas serão usadas.
+        </p>
+      {/if}
+    </JobSubmissionForm>
   {:else if application.jobAnalysis}
     <JobAnalysisSummary {application} analysis={application.jobAnalysis} {onGoToDiagnosis} />
   {/if}

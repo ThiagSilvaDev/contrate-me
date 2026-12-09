@@ -9,6 +9,8 @@ export * from './domain/resume-edits.js';
 export * from './domain/proposal.js';
 export * from './domain/plan-drift.js';
 export * from './domain/resume-size.js';
+export * from './domain/skill-markdown.js';
 export * from './schemas/profile.js';
 export * from './schemas/application.js';
 export * from './schemas/settings.js';
+export * from './schemas/skills.js';

@@ -340,6 +340,28 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
         }
       }
     }
+  },
+  {
+    version: 13,
+    name: 'add_instruction_skills',
+    up: (sqlite) => {
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS instruction_skills (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          body TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          warnings_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `);
+      // Snapshot of the skills chosen when the application was created (filled by SK-03).
+      if (!hasColumn(sqlite, 'applications', 'instruction_skills_json')) {
+        sqlite.exec('ALTER TABLE applications ADD COLUMN instruction_skills_json TEXT');
+      }
+    }
   }
 ];
 

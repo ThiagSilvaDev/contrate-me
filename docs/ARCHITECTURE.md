@@ -62,14 +62,14 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 
 ### 1.2 Repository map
 
-| Path                              | Purpose                                                                                                           |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `packages/shared`                 | Schemas (`schemas/`), pure domain logic (`domain/`: proposal text resolution, formatting, section order, degrees) |
-| `apps/api/src/services/ai`        | `deepseek-client`, `prompts`, `evidence-guard`, `plan-patcher`, `requirement-scoring`                             |
-| `apps/api/src/services/scraper`   | `url-guard`, `html-extractor`, `playwright-fetcher`, orchestrator                                                 |
-| `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                               |
-| `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`                                          |
-| `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                 |
+| Path                              | Purpose                                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared`                 | Schemas (`schemas/`), pure domain logic (`domain/`: proposal text resolution, formatting, section order, degrees, `SKILL.md` parsing) |
+| `apps/api/src/services/ai`        | `deepseek-client`, `prompts`, `evidence-guard`, `plan-patcher`, `requirement-scoring`                                                 |
+| `apps/api/src/services/scraper`   | `url-guard`, `html-extractor`, `playwright-fetcher`, orchestrator                                                                     |
+| `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                                                   |
+| `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`, `settings` (Skills de IA)                                   |
+| `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                                     |
 
 ---
 
@@ -112,6 +112,13 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 - Write each export to a fresh path under `data/artifacts/`. Store its path and revision hash in SQLite.
 - Replace artifact references after the new files are written. A failed PDF conversion preserves the last successful PDF.
 
+### ADR-09: Instruction Skills as Snapshotted Preferences Below the Guard
+
+- **Decision**: Let the user import the `SKILL.md` files they already use with chatbots as plain-text writing preferences. A pure parser in `packages/shared` (no YAML dependency) reads the frontmatter; the browser reads the file with `FileReader` and posts `{fileName, content}` as JSON. Chosen skills are copied into the application at creation and sent as `userSkills` to the proposal and refinement prompts only.
+- **Why**: Users keep their own tone and format rules without a second editor. A snapshot keeps every application reproducible after skills change. Analysis and diagnosis stay skill-free, so a skill cannot move the match score.
+- **Guarantee**: A skill ranks below every truthfulness rule; the prompt says so, and ADR-06 enforces it in code. Invented numbers, terms or ids are dropped by the evidence guard and plan patcher even when the model obeys the skill (covered by a test with a fake model that does).
+- **Not supported**: running scripts or tools, bundled files, folder imports. They raise non-blocking import warnings instead.
+
 ---
 
 ## 3. Data Model (SQLite + Drizzle ORM)
@@ -145,6 +152,17 @@ erDiagram
         text density_preset
         text model_used
         text status
+        text instruction_skills_json
+        text created_at
+        text updated_at
+    }
+    instruction_skills {
+        text id PK
+        text name
+        text description
+        text body
+        integer enabled
+        text warnings_json
         text created_at
         text updated_at
     }
@@ -155,6 +173,7 @@ erDiagram
 ```
 
 - `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and an optional DeepSeek API key stored in the database.
+- `instruction_skills` (migration 13, `add_instruction_skills`) holds imported `SKILL.md` preferences. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
 - The default profile row is created idempotently by `ensureDefaultRecords`.
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
@@ -180,7 +199,7 @@ When a user submits only a URL without `rawJobText`, the API falls back to the c
 
 | Step | Endpoint                              | Effect                                                                                                | Status after           |
 | ---- | ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1    | `POST /api/applications`              | Scrape (if URL) → `analyzeJob` → persist                                                              | `analyzed`             |
+| 1    | `POST /api/applications`              | Scrape (if URL) → `analyzeJob` → snapshot chosen skills (`skillIds`) → persist                        | `analyzed`             |
 | 2    | `POST /api/applications/:id/assess`   | `assessFit` diagnoses each requirement against the profile → persist `FitAssessment` (keeps focus)    | unchanged              |
 | 3    | `PATCH /api/applications/:id/fit`     | Persist the user's focus per requirement (`highlight` / `normal` / `ignore`)                          | unchanged              |
 | 4    | `POST /api/applications/:id/propose`  | `proposeTailoring` over full profile + analysis + diagnosis → persist plan                            | `reviewing`            |
@@ -192,7 +211,7 @@ The web workspace follows the same order: **Vaga → Diagnóstico → Revisão �
 
 SSE `generate` events follow `GenerateProgressEvent`: `preparing → rendering → compiling → completed | error`. Pre-stream failures (validation, missing plan) return normal HTTP errors; once the stream is open, errors are delivered as an `error` event.
 
-Other routes: `GET/DELETE /api/applications[/:id]`, `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `GET/PUT /api/settings`, `GET /api/health`.
+Other routes: `GET/DELETE /api/applications[/:id]`, `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `GET/PUT /api/settings`, `GET/POST /api/skills`, `PATCH/DELETE /api/skills/:id`, `GET /api/health`.
 
 ### 4.3 AI Pipeline (`apps/api/src/services/ai/`)
 
@@ -234,6 +253,7 @@ flowchart LR
 - **Privacy-minimizing input**: `projectProfile` sends only ids, headline/summary, work/project/education/certification/language data and skills. Contact data (email, phone, URLs, location) is never sent to the model.
 - **Timeline**: `assessFit` and the legacy proposal also send `profileTimeline` (reference date, durations in months, total experience without overlaps) so the model never does date arithmetic. It sits beside `masterProfile`, outside the evidence the guard accepts.
 - **Size budget**: proposals and refinements send `resumeSize` (words and bullets the plan prints and, when the `targetPages` setting is 1 or 2, a word budget for the application's density). It is an estimate that guides exclusions, not a layout guarantee.
+- **User skills**: proposals (`proposeTailoring`, `proposeFromFit`) and refinements send the application's skill snapshot as `userSkills: [{name, body}]`, only when it is not empty. `analyzeJob` and `assessFit` never receive it. A `writingRules` entry limits skills to tone, emphasis and format, below all truthfulness rules; the refinement's `userInstruction` wins over them.
 - **Job text** is limited to `MAX_JOB_TEXT_LENGTH` (20 000 characters; validated on input and cut on scrape) and passed as a JSON field, with an explicit instruction to treat it as data.
 - **Token limits**: `max_tokens` 4096 (chat) / 8192 (reasoner); on retry they double.
 
@@ -269,6 +289,7 @@ flowchart LR
 - **State**: Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`); module-level rune stores in `lib/*.svelte.ts` (app state, theme, toasts, confirm dialogs). No legacy stores.
 - **Pages** (`src/pages/`): Home (history), Profile, ApplicationWorkspace (3-step stepper), Template, Settings, Analytics.
 - **Features** (`src/features/`): `profile` (section editors, modals, preview), `applications` (job input, interactive review with word-level highlighting of removed text via `lib/text-diff.ts`, output workspace, section-order editor), `analytics` (metrics derived client-side from application summaries).
+- **Skills de IA**: Settings has a "Skills de IA" tab (`/settings/skills`, `features/settings/SkillsSettings.svelte`) to import a `.md` file or pasted text, show its warnings, enable/disable and delete (the API also accepts a rename). The job step lists saved skills with checkboxes (enabled ones pre-checked, at most 3); the review shows "Skills de IA usadas: …".
 - **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; responses are typed, not re-validated at runtime); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
 - **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings page.
@@ -292,20 +313,21 @@ flowchart LR
 
 ## 7. Security Considerations
 
-| Concern          | Control                                                                                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Network exposure | Fastify binds to `127.0.0.1`; there is no authentication layer because the tool is single-user and local. **Do not expose it publicly.**                                                                                              |
-| SSRF             | Scheme allow-list + private/reserved IP and hostname blocking (see §4.1 limitation).                                                                                                                                                  |
-| Scraper ethics   | No login/anti-bot bypass; manual paste instead.                                                                                                                                                                                       |
-| Prompt injection | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. |
-| Secret hygiene   | `GET /api/settings` returns `hasApiKey`, `apiKeySource` and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                             |
-| Data egress      | The only outbound destinations are the DeepSeek API and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                            |
+| Concern          | Control                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Network exposure | Fastify binds to `127.0.0.1`; there is no authentication layer because the tool is single-user and local. **Do not expose it publicly.**                                                                                                                                                                                                                                                           |
+| SSRF             | Scheme allow-list + private/reserved IP and hostname blocking (see §4.1 limitation).                                                                                                                                                                                                                                                                                                               |
+| Scraper ethics   | No login/anti-bot bypass; manual paste instead.                                                                                                                                                                                                                                                                                                                                                    |
+| Prompt injection | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `userSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
+| Secret hygiene   | `GET /api/settings` returns `hasApiKey`, `apiKeySource` and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                                                                                                                                                                                          |
+| Data egress      | The only outbound destinations are the DeepSeek API and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                                                                                                                                                                                         |
 
 ---
 
 ## 8. Testing & Quality Gates
 
 - **API** (`apps/api/src/__tests__`, Vitest): route tests with in-memory SQLite and fake `deepseek` / `pdfExporter` / `scraper`; DeepSeek client (retry, truncation, schema); renderer/escaping; scraper/url-guard; shared-domain and migration tests.
+- **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, analytics and UI logic.
 - **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@contrate-me/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it.
 

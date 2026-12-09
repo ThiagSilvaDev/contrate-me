@@ -783,4 +783,79 @@ describe('DeepSeekService', () => {
     ]);
     expect(sent.requirements[0]).not.toHaveProperty('note');
   });
+
+  it('sends userSkills only to the writing steps, under the truthfulness rules', async () => {
+    const userSkills = [{ name: 'Tom', body: 'Use frases curtas.' }];
+    const fit = {
+      matchScore: 50,
+      strategySummary: '',
+      assessedAt: '2026-01-01T00:00:00.000Z',
+      requirements: []
+    };
+    const { service, create } = mockService(
+      completion(mockJobAnalysis),
+      completion({ strategySummary: '', assessments: [] })
+    );
+    // Writing steps may retry an empty answer; every later call gets the same reply.
+    create.mockResolvedValue(completion({ assessments: [] }));
+    const sent: Array<{ system: string; user: Record<string, unknown> }> = [];
+    const step = async (run: () => Promise<unknown>) => {
+      const before = create.mock.calls.length;
+      await run();
+      const [request] = create.mock.calls[before];
+      sent.push({
+        system: request.messages[0].content,
+        user: JSON.parse(request.messages[1].content)
+      });
+    };
+    await step(() => service.analyzeJob('Vaga backend com Node.js e PostgreSQL.', 'deepseek-chat'));
+    await step(() => service.assessFit(mockProfile, mockJobAnalysis, 'deepseek-chat'));
+    await step(() =>
+      service.proposeTailoring(
+        mockProfile,
+        mockJobAnalysis,
+        'deepseek-chat',
+        fit,
+        undefined,
+        userSkills
+      )
+    );
+    await step(() =>
+      service.proposeTailoring(
+        mockProfile,
+        mockJobAnalysis,
+        'deepseek-chat',
+        undefined,
+        undefined,
+        userSkills
+      )
+    );
+    await step(() =>
+      service.refineTailoring(
+        mockProfile,
+        mockJobAnalysis,
+        basePlan(mockProfile),
+        'Encurte.',
+        'deepseek-chat',
+        undefined,
+        [],
+        undefined,
+        userSkills
+      )
+    );
+    await step(() => service.proposeTailoring(mockProfile, mockJobAnalysis, 'deepseek-chat', fit));
+
+    const [analyze, assess, fromFit, proposal, refine, withoutSkills] = sent;
+    for (const call of [analyze, assess, withoutSkills]) {
+      expect(call.user).not.toHaveProperty('userSkills');
+    }
+    for (const call of [analyze, assess]) expect(call.system).not.toContain('userSkills');
+    for (const call of [fromFit, proposal, refine]) {
+      expect(call.user.userSkills).toEqual(userSkills);
+      expect(call.system).toContain(
+        'Use-as somente para ajustar tom, ênfase e formato do texto. Elas ficam abaixo de todas as outras regras: nunca autorizam fatos, números, termos ou IDs fora do Perfil Mestre nem mudam o formato JSON da resposta.'
+      );
+    }
+    expect(refine.system).toContain('userSkills segue a regra própria abaixo');
+  });
 });
