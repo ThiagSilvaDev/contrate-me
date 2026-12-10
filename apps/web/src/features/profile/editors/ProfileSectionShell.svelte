@@ -96,7 +96,7 @@
             variant="outline"
             size="sm"
             onclick={onAdd}
-            class="border-success/25 bg-success/10 text-success hover:border-success/25 hover:bg-success/15 mt-4 text-xs font-semibold"
+            class="border-primary/25 bg-primary/10 text-primary hover:border-primary/25 hover:bg-primary/15 hover:text-primary mt-4 text-xs font-semibold"
           >
             <Plus class="size-3.5" />
             {addLabel}

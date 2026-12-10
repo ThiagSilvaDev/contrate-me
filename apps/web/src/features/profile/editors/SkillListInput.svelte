@@ -162,7 +162,7 @@
           type="button"
           onclick={() => addSkills([draft])}
           disabled={!draftKey || Boolean(draftConflict)}
-          class="border-success/25 bg-success/10 text-success hover:bg-success/15 inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-40"
+          class="border-primary/25 bg-primary/10 text-primary hover:bg-primary/15 inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-40"
         >
           <Plus class="size-3.5" aria-hidden="true" />
           Adicionar
