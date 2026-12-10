@@ -20,6 +20,8 @@ Contrate-me is a local-first, single-user workbench for tailoring résumés with
 
 Run commands from the repository root. `mise.toml` selects Node 22 and loads `.env`.
 
+Always run `node`, `npm`, and `npx` through `mise run <task>` or `mise exec -- <command>` (for example, `mise exec -- npm run build:shared`). Never assume Node is on `PATH`: agent and script shells often do not load the user's shell profile. If `mise` itself is not on `PATH`, call it by its absolute path (for example, `~/.local/bin/mise`).
+
 ```bash
 mise run install      # Install workspace dependencies
 mise run dev          # Build shared and start both development servers
@@ -27,4 +29,9 @@ mise run build        # Build all workspaces
 mise run check        # Run lint, formatting, type checks, and tests
 ```
 
-Run `mise run check` or `npm run check` as fallback before finishing. If the full gate cannot run, run the relevant checks plus lint and formatting, and report the blocker. For direct API or web type checks and tests, run `npm run build:shared` first if the shared build is missing or its sources changed.
+Run `mise run check` before finishing (`mise exec -- npm run check` is equivalent). If the full gate cannot run, run the relevant checks plus lint and formatting, and report the blocker. For direct API or web type checks and tests, run `mise exec -- npm run build:shared` first if the shared build is missing or its sources changed.
+
+## Context and token efficiency
+
+- **Concise command and test output:** Run build and test commands with quiet flags (`-q`, `--silent`, `--reporter=dot`), or redirect output to a log file and print only failures (for example, `mise run check > /tmp/gate.log 2>&1 && echo PASS || tail -n 40 /tmp/gate.log`). Never use `|| true` to mask failures. Inspect diffs and code in layers (`git diff --stat`, `rg -n`) before reading full files.
+- **Subagent delegation for noisy logs:** Send heavy log investigations and exploratory test runs to a subagent on a smaller, faster model (`flash` or `flash_lite`). Keep noisy output isolated in the subagent context so only the final diagnosis returns to the main context.
