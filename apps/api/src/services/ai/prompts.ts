@@ -240,6 +240,37 @@ export const evidenceQuestionsPrompt = buildPrompt({
   })
 });
 
+export const polishEvidenceAnswerPrompt = buildPrompt({
+  goal: 'Turn the candidate’s own answer to an evidence question into one item for the Master Profile: a résumé bullet for an experience or project, or a skill for an existing skill category. When the answer proves nothing (for example "não", "nunca usei", or vague text), return kind "none". You only polish what the candidate wrote; you never add facts.',
+  inputs: [
+    'question: the question asked (text, why, and the requirement and/or record it refers to).',
+    'answer: the candidate’s answer, the ONLY new source of facts.',
+    'requirement (optional): the job requirement the question is about (text, priority, status).',
+    'records: experiences and projects of the Master Profile (id, label, and current bullets) that may receive a bullet.',
+    'skillCategories: existing skill categories (id, name, skills) that may receive a skill.',
+    jobInput
+  ],
+  rules: [
+    dataBoundary,
+    '- Use only facts stated in answer. You may reuse the record’s own context (company, role, project name) to phrase the bullet, but never add technologies, numbers, scope, results, seniority or authorship the answer does not state. Copy numbers exactly as in the answer. Keep qualifiers and negations.',
+    '- kind "bullet" when the answer describes something the candidate did in a specific experience or project. Pick recordId from records: the one the answer names, otherwise the record the question refers to. When the answer does not say where and the question has no record, still pick the most plausible record from the answer and say in note that the user should confirm it.',
+    '- kind "skill" when the answer only confirms a tool, technology or competence without a concrete action worth a bullet. text is the skill name as commonly written (for example "Docker"), never a sentence. Pick categoryId of the best matching existing category; omit it when none fits. Never return a skill the candidate says they do not have.',
+    '- kind "none" with an empty text when the answer denies the skill, is empty or too vague to prove anything. Do not invent a weaker claim.',
+    '- Language: the bullet or skill text follows the language of the record’s existing bullets (pt-BR when there are none). note is ALWAYS written in Brazilian Portuguese (pt-BR).',
+    '- Write plain text, without LaTeX or Markdown.'
+  ],
+  guidelines: [
+    '- Bullet: past-tense action verb + what + how (technology or method) + result, the result only when the answer states it. Around 15 to 25 words, no first person, no clichés.',
+    '- note: one short sentence telling the user why this became a bullet, a skill or nothing, and what to check (for example "Virou bullet na Acme porque você descreveu o uso de Docker no deploy da API.").'
+  ],
+  format: format({
+    kind: 'bullet',
+    text: 'Conteinerizou a API de pagamentos com Docker, padronizando o ambiente de desenvolvimento e o deploy.',
+    recordId: 'experience-1',
+    note: 'Virou bullet na experiência que você citou, com o uso de Docker que você descreveu.'
+  })
+});
+
 // Shared by both proposal prompts (with and without a prior diagnosis).
 const proposalRules = (priorities: string) => [
   '- Omitted items stay included by default. To exclude an item or bullet, use included: false. The app includes education, certifications and languages by default in the initial proposal.',

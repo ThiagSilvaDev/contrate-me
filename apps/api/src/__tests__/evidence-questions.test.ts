@@ -4,8 +4,11 @@ import type { FitRequirement, FullProfile, JobAnalysis } from '@contrate-me/shar
 import {
   DeepSeekService,
   evidenceQuestionsPrompt,
+  polishEvidenceAnswerPrompt,
   projectProfile,
+  unsupportedSuggestionNumbers,
   validateEvidenceQuestions,
+  validateEvidenceSuggestion,
   type RawEvidenceQuestion
 } from '../services/ai/index.js';
 import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
@@ -343,5 +346,126 @@ describe('evidence questions routes', () => {
       addedAt: expect.any(String)
     });
     expect(regenerated.json().evidenceQuestions.questions[1].answer).toBe('');
+  });
+
+  it('polishes an answer into a suggestion without touching the profile', async () => {
+    const profile = await populateTestProfile(ctx.app);
+    const path = await createApplication();
+    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
+    await ctx.app.inject({ method: 'POST', url: `${path}/evidence-questions`, payload: {} });
+
+    const empty = await ctx.app.inject({
+      method: 'POST',
+      url: `${path}/evidence-questions/question-2/polish`,
+      payload: { answer: '   ' }
+    });
+    expect(empty.statusCode).toBe(400);
+
+    const polished = await ctx.app.inject({
+      method: 'POST',
+      url: `${path}/evidence-questions/question-2/polish`,
+      payload: { answer: 'Cerca de 10 mil usuários por dia.', model: 'deepseek-flash' }
+    });
+    expect(polished.statusCode).toBe(200);
+    const question = polished.json().evidenceQuestions.questions[1];
+    expect(question).toMatchObject({
+      answer: 'Cerca de 10 mil usuários por dia.',
+      suggestion: { kind: 'bullet', recordId: profile.experiences[0]!.id }
+    });
+    const call = vi.mocked(ctx.deepseek.polishEvidenceAnswer).mock.calls[0]!;
+    expect(call[2].id).toBe('question-2');
+    expect(call[3]).toBe('Cerca de 10 mil usuários por dia.');
+    const after = await ctx.app.inject({ method: 'GET', url: '/api/profile' });
+    expect(after.json().experiences[0].bullets).toHaveLength(
+      profile.experiences[0]!.bullets.length
+    );
+
+    // Changing the answer drops the suggestion made from the old one.
+    const edited = await ctx.app.inject({
+      method: 'PATCH',
+      url: `${path}/evidence-questions/question-2`,
+      payload: { answer: 'Cerca de 20 mil usuários por dia.' }
+    });
+    expect(edited.json().evidenceQuestions.questions[1].suggestion).toBeUndefined();
+
+    const missing = await ctx.app.inject({
+      method: 'POST',
+      url: `${path}/evidence-questions/question-9/polish`,
+      payload: { answer: 'x' }
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('evidence answer polishing', () => {
+  const question = {
+    id: 'question-1',
+    recordId: 'proj-1',
+    question: 'Você usou Docker?',
+    why: '',
+    answer: ''
+  };
+  const withCategory: FullProfile = {
+    ...profile,
+    skillCategories: [
+      { id: 'cat-1', profileId: 'default-profile', name: 'Ferramentas', skills: [], sortOrder: 0 }
+    ]
+  } as FullProfile;
+
+  it('falls back to the question record and drops unknown ids', () => {
+    expect(
+      validateEvidenceSuggestion(
+        { kind: 'bullet', text: ' Usou Docker no deploy. ', recordId: 'nope', note: 'ok' },
+        question,
+        profile,
+        'now'
+      )
+    ).toEqual({
+      kind: 'bullet',
+      text: 'Usou Docker no deploy.',
+      recordId: 'proj-1',
+      note: 'ok',
+      createdAt: 'now'
+    });
+    expect(
+      validateEvidenceSuggestion(
+        { kind: 'skill', text: 'Docker', categoryId: 'nope', note: '' },
+        question,
+        withCategory,
+        'now'
+      )
+    ).toEqual({ kind: 'skill', text: 'Docker', note: '', createdAt: 'now' });
+    expect(
+      validateEvidenceSuggestion(
+        { kind: 'skill', text: 'Docker', categoryId: 'cat-1', note: '' },
+        question,
+        withCategory,
+        'now'
+      ).categoryId
+    ).toBe('cat-1');
+  });
+
+  it('turns empty or denied answers into "none" with a note', () => {
+    const none = validateEvidenceSuggestion(
+      { kind: 'bullet', text: '', note: '' },
+      question,
+      profile,
+      'now'
+    );
+    expect(none.kind).toBe('none');
+    expect(none.note).not.toBe('');
+  });
+
+  it('flags numbers the answer and record do not state', () => {
+    expect(
+      unsupportedSuggestionNumbers('Atendeu 10 mil usuários com 99% de uptime.', [
+        '10 mil usuários'
+      ])
+    ).toEqual(['99%']);
+  });
+
+  it('keeps the polishing prompt grounded in the answer', () => {
+    expect(polishEvidenceAnswerPrompt).toContain('Use only facts stated in answer');
+    expect(polishEvidenceAnswerPrompt).toContain('kind "none"');
   });
 });

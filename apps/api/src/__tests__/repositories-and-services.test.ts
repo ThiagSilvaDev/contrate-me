@@ -283,6 +283,12 @@ describe('repositories and helpers', () => {
         })
       ),
       askEvidenceQuestions: vi.fn(async () => []),
+      polishEvidenceAnswer: vi.fn(async () => ({
+        kind: 'none' as const,
+        text: '',
+        note: '',
+        createdAt: ''
+      })),
       refineTailoring: vi.fn(async (_p, _a, plan: TailoringPlan) => plan)
     };
 

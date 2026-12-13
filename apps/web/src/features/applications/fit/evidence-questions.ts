@@ -1,18 +1,41 @@
-import type { EvidenceQuestion, FitRequirement, FullProfile } from '@contrate-me/shared';
+import {
+  formatPeriod,
+  type EvidenceQuestion,
+  type FitRequirement,
+  type FullProfile
+} from '@contrate-me/shared';
 
 /** An experience or project that can receive a new bullet. */
 export interface BulletTarget {
   id: string;
+  kind: 'experience' | 'project';
+  /** Main line: role or project name. */
+  title: string;
+  /** Secondary line: company or project context. */
+  subtitle: string;
+  period: string;
+  /** One-line label used in summaries, e.g. "Backend Dev · Acme". */
   label: string;
 }
 
 export function bulletTargets(profile: FullProfile): BulletTarget[] {
   return [
-    ...profile.experiences.map(({ id, role, company }) => ({
+    ...profile.experiences.map(({ id, role, company, startDate, endDate, isCurrent }) => ({
       id,
+      kind: 'experience' as const,
+      title: role,
+      subtitle: company,
+      period: formatPeriod(startDate, endDate, { isCurrent }),
       label: [role, company].filter(Boolean).join(' · ')
     })),
-    ...profile.projects.map(({ id, name }) => ({ id, label: `Projeto ${name}` }))
+    ...profile.projects.map(({ id, name, roleOrContext, startDate, endDate, isCurrent }) => ({
+      id,
+      kind: 'project' as const,
+      title: name,
+      subtitle: roleOrContext,
+      period: formatPeriod(startDate, endDate, { isCurrent }),
+      label: `Projeto ${name}`
+    }))
   ];
 }
 
@@ -39,13 +62,34 @@ export function questionContext(
 }
 
 /**
- * A skill suggestion only makes sense for a requirement the profile lacks; the
- * requirement text is shown as a placeholder, so the skill is always typed by the user.
+ * Where a question stands in the flow: waiting for an answer, skipped for now,
+ * answered and polished by the AI into a suggestion, or already in the profile.
  */
-export function skillSuggestion(
-  question: EvidenceQuestion,
-  requirements: FitRequirement[]
-): string | null {
-  const requirement = requirements.find(({ id }) => id === question.requirementId);
-  return requirement && requirement.status !== 'supported' ? requirement.text : null;
+export type QuestionStatus = 'pending' | 'skipped' | 'suggested' | 'added';
+
+export function questionStatus(question: EvidenceQuestion, skipped: boolean): QuestionStatus {
+  if (question.addedAt) return 'added';
+  if (question.suggestion) return 'suggested';
+  return skipped ? 'skipped' : 'pending';
+}
+
+/**
+ * The next question still waiting for the user after `afterId` (wrapping
+ * around), preferring unanswered ones over skipped ones.
+ */
+export function nextOpenQuestion(
+  questions: EvidenceQuestion[],
+  skipped: ReadonlySet<string>,
+  afterId?: string
+): string | undefined {
+  const start = afterId ? questions.findIndex(({ id }) => id === afterId) + 1 : 0;
+  const ordered = [...questions.slice(start), ...questions.slice(0, start)].filter(
+    ({ id }) => id !== afterId
+  );
+  const open = (allowSkipped: boolean) =>
+    ordered.find((question) => {
+      const status = questionStatus(question, skipped.has(question.id));
+      return status === 'pending' || (allowSkipped && status === 'skipped');
+    })?.id;
+  return open(false) ?? open(true);
 }

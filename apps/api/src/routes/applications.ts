@@ -6,6 +6,7 @@ import {
   CreateApplicationInputSchema,
   GenerateApplicationInputSchema,
   GenerateEvidenceQuestionsInputSchema,
+  PolishEvidenceAnswerInputSchema,
   ProposeTailoringInputSchema,
   RefineTailoringInputSchema,
   SaveEvidenceAnswerInputSchema,
@@ -98,6 +99,19 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
         'Resposta inválida'
       );
       return service.saveEvidenceAnswer(request.params.id, request.params.questionId, answer);
+    }
+  );
+
+  // Saves the answer and returns the AI's bullet or skill suggestion; nothing is added yet.
+  app.post<{ Params: { id: string; questionId: string } }>(
+    '/api/applications/:id/evidence-questions/:questionId/polish',
+    async (request) => {
+      const input = parseBodyOrThrow(
+        PolishEvidenceAnswerInputSchema,
+        request.body,
+        'Resposta inválida'
+      );
+      return service.polishEvidenceAnswer(request.params.id, request.params.questionId, input);
     }
   );
 

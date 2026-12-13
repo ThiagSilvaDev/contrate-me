@@ -318,6 +318,24 @@ export const MAX_EVIDENCE_QUESTIONS = 8;
 export const MAX_EVIDENCE_ANSWER_LENGTH = 2000;
 
 /**
+ * The AI's proposal for turning an answer into résumé material: a bullet for an
+ * experience or project, a skill for a category, or nothing when the answer does
+ * not prove anything (for example a plain "não"). The user always reviews it.
+ */
+export const EvidenceSuggestionSchema = z.object({
+  kind: z.enum(['bullet', 'skill', 'none']),
+  /** Bullet or skill text; empty when kind is "none". */
+  text: z.string().default(''),
+  /** Experience or project id that should receive the bullet. */
+  recordId: z.string().optional(),
+  /** Existing skill category that should receive the skill. */
+  categoryId: z.string().optional(),
+  /** Short pt-BR explanation shown to the user. */
+  note: z.string().default(''),
+  createdAt: z.string()
+});
+
+/**
  * A question the AI asks so the candidate can add evidence the Master Profile
  * lacks. It points at a diagnosis requirement and/or a profile record (experience
  * or project) and bullet. The answer is the user's own text and only enters the
@@ -334,8 +352,18 @@ export const EvidenceQuestionSchema = z.object({
   /** Short pt-BR reason why an answer would strengthen the résumé. */
   why: z.string().default(''),
   answer: z.string().default(''),
+  /** The AI's polished version of the answer, reviewed by the user before saving. */
+  suggestion: EvidenceSuggestionSchema.optional(),
   /** When the user added an answer to the Master Profile. */
-  addedAt: z.string().optional()
+  addedAt: z.string().optional(),
+  /** What was added: a bullet of a record or a skill of a category. */
+  addedAs: z
+    .object({
+      kind: z.enum(['bullet', 'skill']),
+      targetId: z.string(),
+      text: z.string()
+    })
+    .optional()
 });
 
 /** The latest generated questions of an application, with the user's answers. */
@@ -352,6 +380,18 @@ export const GenerateEvidenceQuestionsInputSchema = z.preprocess(
 export const SaveEvidenceAnswerInputSchema = z.object({
   answer: z.string().max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
 });
+
+/** Saves the answer and asks the AI to polish it into a bullet or a skill. */
+export const PolishEvidenceAnswerInputSchema = z.preprocess(
+  withLegacyReasoning,
+  ModelChoiceInputSchema.extend({
+    answer: z
+      .string()
+      .trim()
+      .min(1, 'Escreva sua resposta antes de enviar.')
+      .max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
+  })
+);
 
 /**
  * Adds the user's (edited) answer to the Master Profile: as a new bullet of an
@@ -495,6 +535,8 @@ export type ApplicationDetail = z.infer<typeof ApplicationDetailSchema>;
 export type GenerateProgressEvent = z.infer<typeof GenerateProgressEventSchema>;
 export type EvidenceQuestion = z.infer<typeof EvidenceQuestionSchema>;
 export type EvidenceQuestionSet = z.infer<typeof EvidenceQuestionSetSchema>;
+export type EvidenceSuggestion = z.infer<typeof EvidenceSuggestionSchema>;
+export type PolishEvidenceAnswerInput = z.infer<typeof PolishEvidenceAnswerInputSchema>;
 export type AddEvidenceAnswerInput = z.infer<typeof AddEvidenceAnswerInputSchema>;
 
 /** Response of adding an answer: the updated application and Master Profile. */

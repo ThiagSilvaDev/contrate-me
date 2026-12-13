@@ -17,6 +17,7 @@ import {
   type EvidenceQuestion,
   type EvidenceQuestionSet,
   type GenerateEvidenceQuestionsInputSchema,
+  type PolishEvidenceAnswerInput,
   type ModelChoice,
   type FitAssessment,
   type GenerateApplicationInputSchema,
@@ -184,9 +185,15 @@ function carryAnswers(
   );
   return next.map((item) => {
     const prior = byText.get(normalizeLookupKey(item.question));
-    return prior
-      ? { ...item, answer: prior.answer, ...(prior.addedAt ? { addedAt: prior.addedAt } : {}) }
-      : item;
+    if (!prior) return item;
+    const { answer, suggestion, addedAt, addedAs } = prior;
+    return {
+      ...item,
+      answer,
+      ...(suggestion ? { suggestion } : {}),
+      ...(addedAt ? { addedAt } : {}),
+      ...(addedAs ? { addedAs } : {})
+    };
   });
 }
 
@@ -461,15 +468,53 @@ export class ApplicationService {
   }
 
   saveEvidenceAnswer(id: string, questionId: string, answer: string): ApplicationDetail {
+    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => {
+      if (item.answer === answer) return item;
+      // A suggestion polished from another answer no longer matches it.
+      const { suggestion: _stale, ...rest } = item;
+      return { ...rest, answer };
+    });
+  }
+
+  /**
+   * Saves the answer and asks the AI to polish it into a bullet or skill
+   * suggestion. Nothing reaches the Master Profile here: the user reviews the
+   * suggestion and adds it through `addEvidenceAnswer`.
+   */
+  async polishEvidenceAnswer(
+    id: string,
+    questionId: string,
+    input: PolishEvidenceAnswerInput
+  ): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+    const jobAnalysis = requireJobAnalysis(row);
+    const question = applicationRepo
+      .parseEvidenceQuestions(row.evidenceQuestionsJson)
+      ?.questions.find((item) => item.id === questionId);
+    if (!question) {
+      throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
+    }
+    const model = resolveModel(input, row);
+    const suggestion = await deepseek.polishEvidenceAnswer(
+      getFullProfile(db),
+      jobAnalysis,
+      question,
+      input.answer,
+      rowFit(row),
+      model
+    );
+    // Re-read: other answers may have been saved while the model was running.
     return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => ({
       ...item,
-      answer
+      answer: input.answer,
+      suggestion
     }));
   }
 
   /**
-   * Writes the user's own text to the Master Profile, the only way an answer
-   * becomes evidence. The text is never generated: it comes from the request.
+   * Writes the text the user confirmed (their answer, possibly polished by the
+   * AI and edited) to the Master Profile, the only way an answer becomes evidence.
    */
   addEvidenceAnswer(
     id: string,
@@ -496,7 +541,12 @@ export class ApplicationService {
     }
     const application = this.updateEvidenceQuestion(row, questionId, (item) => ({
       ...item,
-      addedAt: new Date().toISOString()
+      addedAt: new Date().toISOString(),
+      addedAs: {
+        kind: input.target,
+        targetId: input.target === 'bullet' ? input.recordId : input.categoryId,
+        text: input.text.trim()
+      }
     }));
     return { application, profile: getFullProfile(db) };
   }

@@ -231,3 +231,18 @@ export function countReviewChanges(plan: TailoringPlan): number {
       .filter(bulletNeedsReview).length
   );
 }
+
+/** Plural-aware noun pair, e.g. ["experiência", "experiências"]. */
+export type NounForms = readonly [singular: string, plural: string];
+
+/**
+ * pt-BR sentence above a list of records that can be left out of the résumé,
+ * e.g. "2 projetos entram no currículo, 1 fica de fora."
+ */
+export function inclusionSummary(included: number, total: number, [one, many]: NounForms): string {
+  const excluded = total - included;
+  const kept = `${included} ${included === 1 ? `${one} entra` : `${many} entram`} no currículo`;
+  return excluded
+    ? `${kept}, ${excluded} ${excluded === 1 ? 'fica' : 'ficam'} de fora.`
+    : `${kept}.`;
+}

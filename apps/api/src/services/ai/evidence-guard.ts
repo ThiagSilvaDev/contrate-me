@@ -134,7 +134,7 @@ export function expandKnownTerms(terms: string[]): string[] {
   return [...new Set(terms.flatMap(equivalentTerms))];
 }
 
-function extractNumericTokens(text: string): string[] {
+export function extractNumericTokens(text: string): string[] {
   // "40 %" and "40%" are the same figure.
   return text.match(NUMERIC_METRIC_REGEX)?.map((value) => value.replace(/\s+/g, '')) ?? [];
 }

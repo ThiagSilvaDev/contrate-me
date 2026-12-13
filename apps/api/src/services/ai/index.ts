@@ -31,13 +31,16 @@ export {
 } from './plan-patcher.js';
 export {
   evidenceQuestionsSchema,
+  unsupportedSuggestionNumbers,
   validateEvidenceQuestions,
+  validateEvidenceSuggestion,
   type RawEvidenceQuestion
 } from './evidence-questions.js';
 export {
   analyzeJobPrompt,
   assessFitPrompt,
   evidenceQuestionsPrompt,
+  polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
   noRefinementChangesFeedback,

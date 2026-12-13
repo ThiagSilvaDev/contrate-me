@@ -9,6 +9,7 @@ import {
   differsFromOriginalText,
   getCategoryAvailableSkills,
   getMatchScoreMeta,
+  inclusionSummary,
   hasProposalAiChange,
   isSkillSelected,
   moveCategorySkill,
@@ -287,5 +288,15 @@ describe('review-metrics', () => {
     expect(differsFromOriginalText('Texto', ' Texto ')).toBe(false);
     expect(differsFromOriginalText('linha 1\nlinha 2', 'linha 1  linha 2')).toBe(false);
     expect(differsFromOriginalText('Texto', 'Editado')).toBe(true);
+  });
+});
+
+describe('inclusionSummary', () => {
+  const forms = ['projeto', 'projetos'] as const;
+
+  it('counts included and left-out records in pt-BR', () => {
+    expect(inclusionSummary(2, 3, forms)).toBe('2 projetos entram no currículo, 1 fica de fora.');
+    expect(inclusionSummary(1, 1, forms)).toBe('1 projeto entra no currículo.');
+    expect(inclusionSummary(0, 2, forms)).toBe('0 projetos entram no currículo, 2 ficam de fora.');
   });
 });

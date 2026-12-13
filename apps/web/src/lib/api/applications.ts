@@ -75,7 +75,14 @@ export const applicationsApi = {
       { answer }
     ),
 
-  /** Writes the user's own text to the Master Profile; nothing is added without this call. */
+  /** Saves the answer and asks the AI to polish it into a bullet or skill suggestion. */
+  polishEvidenceAnswer: (id: string, questionId: string, answer: string, choice?: ModelChoice) =>
+    postJson<ApplicationDetail>(
+      `/api/applications/${id}/evidence-questions/${encodeURIComponent(questionId)}/polish`,
+      { ...choice, answer }
+    ),
+
+  /** Writes the user-confirmed text to the Master Profile; nothing is added without this call. */
   addEvidenceAnswer: (id: string, questionId: string, input: AddEvidenceAnswerInput) =>
     postJson<EvidenceAnswerAddedResult>(
       `/api/applications/${id}/evidence-questions/${encodeURIComponent(questionId)}/add-to-profile`,

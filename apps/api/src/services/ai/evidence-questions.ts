@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import {
+  MAX_BULLET_CONTENT_LENGTH,
   MAX_EVIDENCE_QUESTIONS,
+  MAX_SKILL_LENGTH,
   normalizeLookupKey,
   type EvidenceQuestion,
-  type FitRequirement
+  type EvidenceSuggestion,
+  type FitRequirement,
+  type FullProfile
 } from '@contrate-me/shared';
-import type { ProjectedProfile } from './evidence-guard.js';
+import { extractNumericTokens, type ProjectedProfile } from './evidence-guard.js';
 
 const optionalId = z
   .string()
@@ -95,4 +99,74 @@ export function validateEvidenceQuestions(
       id: `question-${index + 1}`,
       ...question
     }));
+}
+
+/** What the model returns when polishing an answer; ids are checked in code. */
+export const evidenceSuggestionSchema = z.object({
+  kind: z.enum(['bullet', 'skill', 'none']),
+  text: z
+    .string()
+    .nullish()
+    .transform((value) => value?.trim() ?? ''),
+  recordId: optionalId,
+  categoryId: optionalId,
+  note: z
+    .string()
+    .nullish()
+    .transform((value) => value?.trim() ?? '')
+});
+
+export type RawEvidenceSuggestion = z.infer<typeof evidenceSuggestionSchema>;
+
+/** Numbers of the polished text that neither the answer nor the target record states. */
+export function unsupportedSuggestionNumbers(text: string, sources: string[]): string[] {
+  const known = new Set(sources.flatMap(extractNumericTokens));
+  return [...new Set(extractNumericTokens(text))].filter((token) => !known.has(token));
+}
+
+const NO_EVIDENCE_NOTE =
+  'A resposta não traz um fato que possa virar bullet ou habilidade. Você pode complementá-la e enviar de novo.';
+
+/**
+ * Turns the model output into a suggestion the UI can offer: unknown ids fall
+ * back to the question's record (or none, so the user picks), texts are capped,
+ * and an empty text becomes "none".
+ */
+export function validateEvidenceSuggestion(
+  raw: RawEvidenceSuggestion,
+  question: EvidenceQuestion,
+  profile: FullProfile,
+  now: string
+): EvidenceSuggestion {
+  const records = [...profile.experiences, ...profile.projects];
+  const none = (note: string): EvidenceSuggestion => ({
+    kind: 'none',
+    text: '',
+    note: note || NO_EVIDENCE_NOTE,
+    createdAt: now
+  });
+  const text = raw.text.trim();
+  if (raw.kind === 'none' || !text) return none(raw.kind === 'none' ? raw.note : '');
+
+  if (raw.kind === 'bullet') {
+    const recordId =
+      records.find(({ id }) => id === raw.recordId)?.id ??
+      records.find(({ id }) => id === question.recordId)?.id;
+    return {
+      kind: 'bullet',
+      text: text.slice(0, MAX_BULLET_CONTENT_LENGTH),
+      ...(recordId ? { recordId } : {}),
+      note: raw.note,
+      createdAt: now
+    };
+  }
+
+  const categoryId = profile.skillCategories.find(({ id }) => id === raw.categoryId)?.id;
+  return {
+    kind: 'skill',
+    text: text.slice(0, MAX_SKILL_LENGTH),
+    ...(categoryId ? { categoryId } : {}),
+    note: raw.note,
+    createdAt: now
+  };
 }

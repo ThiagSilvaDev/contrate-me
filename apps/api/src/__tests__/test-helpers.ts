@@ -91,6 +91,15 @@ export async function createTestApp(): Promise<TestAppContext> {
         answer: ''
       }
     ]),
+    polishEvidenceAnswer: vi.fn(
+      async (profile: FullProfile, _job: unknown, question: { recordId?: string }) => ({
+        kind: 'bullet' as const,
+        text: 'Conteinerizou a API com Docker para padronizar o deploy.',
+        recordId: question.recordId ?? profile.experiences[0]?.id,
+        note: 'Virou bullet na experiência citada.',
+        createdAt: '2026-01-01T00:00:00.000Z'
+      })
+    ),
     proposeTailoring: vi.fn(
       async (profile: FullProfile): Promise<TailoringPlan> => ({
         matchScore: 91,

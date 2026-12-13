@@ -16,6 +16,7 @@ import {
   type ModelChoice,
   type DensityPreset,
   type EvidenceQuestion,
+  type EvidenceSuggestion,
   type FitAssessment,
   type FullProfile,
   type JobAnalysis,
@@ -37,12 +38,19 @@ import {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
-import { evidenceQuestionsSchema, validateEvidenceQuestions } from './evidence-questions.js';
+import {
+  evidenceQuestionsSchema,
+  evidenceSuggestionSchema,
+  unsupportedSuggestionNumbers,
+  validateEvidenceQuestions,
+  validateEvidenceSuggestion
+} from './evidence-questions.js';
 import {
   analyzeJobPrompt,
   assessFitPrompt,
   evidenceQuestionsPrompt,
   noRefinementChangesFeedback,
+  polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
   refineTailoringPrompt,
@@ -175,6 +183,18 @@ export interface DeepSeekClientInterface {
     fit: FitAssessment,
     model: ModelChoice
   ): Promise<EvidenceQuestion[]>;
+  /**
+   * Polishes the user's answer into a bullet or a skill suggestion (or "none").
+   * Only facts from the answer are allowed; the user reviews it before saving.
+   */
+  polishEvidenceAnswer(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    question: EvidenceQuestion,
+    answer: string,
+    fit: FitAssessment | null,
+    model: ModelChoice
+  ): Promise<EvidenceSuggestion>;
   /** With `fit`, the proposal reuses that diagnosis and the user's focus choices. */
   proposeTailoring(
     profile: FullProfile,
@@ -463,6 +483,65 @@ export class DeepSeekService implements DeepSeekClientInterface {
       evidenceQuestionsSchema
     );
     return validateEvidenceQuestions(data.questions, masterProfile, fit.requirements);
+  }
+
+  async polishEvidenceAnswer(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    question: EvidenceQuestion,
+    answer: string,
+    fit: FitAssessment | null,
+    model: ModelChoice
+  ): Promise<EvidenceSuggestion> {
+    const requirement = fit?.requirements.find(({ id }) => id === question.requirementId);
+    const records = [
+      ...profile.experiences.map(({ id, role, company, bullets }) => ({
+        id,
+        label: [role, company].filter(Boolean).join(' · '),
+        bullets: bullets.map(({ content }) => content)
+      })),
+      ...profile.projects.map(({ id, name, roleOrContext, bullets }) => ({
+        id,
+        label: [name, roleOrContext].filter(Boolean).join(' · '),
+        bullets: bullets.map(({ content }) => content)
+      }))
+    ];
+    const recordText = (id: string | undefined) => {
+      const record = records.find((item) => item.id === id);
+      return record ? [record.label, ...record.bullets] : [];
+    };
+    const { data } = await this.completeJson(
+      model,
+      polishEvidenceAnswerPrompt,
+      JSON.stringify({
+        question: {
+          text: question.question,
+          why: question.why,
+          requirementId: question.requirementId,
+          recordId: question.recordId
+        },
+        answer,
+        requirement: requirement
+          ? { text: requirement.text, priority: requirement.priority, status: requirement.status }
+          : undefined,
+        records,
+        skillCategories: profile.skillCategories.map(({ id, name, skills }) => ({
+          id,
+          name,
+          skills
+        })),
+        jobAnalysis
+      }),
+      evidenceSuggestionSchema,
+      // Numbers are the easiest facts to invent; ask once for a text without them.
+      (raw) => {
+        const extra = unsupportedSuggestionNumbers(raw.text, [answer, ...recordText(raw.recordId)]);
+        return extra.length
+          ? `The text uses numbers the answer does not state (${extra.join(', ')}). Rewrite it using only numbers written in the answer, in the same JSON format.`
+          : undefined;
+      }
+    );
+    return validateEvidenceSuggestion(data, question, profile, this.now().toISOString());
   }
 
   async proposeTailoring(
