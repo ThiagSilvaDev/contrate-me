@@ -1,11 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  AddEvidenceAnswerInputSchema,
   ApplicationTrackingInputSchema,
   AssessFitInputSchema,
   CreateApplicationInputSchema,
   GenerateApplicationInputSchema,
+  GenerateEvidenceQuestionsInputSchema,
   ProposeTailoringInputSchema,
   RefineTailoringInputSchema,
+  SaveEvidenceAnswerInputSchema,
   SaveFitFocusInputSchema,
   TailoringPlanSchema,
   type GenerateProgressEvent
@@ -73,6 +76,43 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
     );
     return service.saveFitFocus(request.params.id, focus);
   });
+
+  app.post<{ Params: { id: string } }>(
+    '/api/applications/:id/evidence-questions',
+    async (request) => {
+      const input = parseBodyOrThrow(
+        GenerateEvidenceQuestionsInputSchema,
+        request.body ?? {},
+        'Parâmetros inválidos'
+      );
+      return service.generateEvidenceQuestions(request.params.id, input);
+    }
+  );
+
+  app.patch<{ Params: { id: string; questionId: string } }>(
+    '/api/applications/:id/evidence-questions/:questionId',
+    async (request) => {
+      const { answer } = parseBodyOrThrow(
+        SaveEvidenceAnswerInputSchema,
+        request.body,
+        'Resposta inválida'
+      );
+      return service.saveEvidenceAnswer(request.params.id, request.params.questionId, answer);
+    }
+  );
+
+  // The answer reaches the Master Profile only through this explicit user action.
+  app.post<{ Params: { id: string; questionId: string } }>(
+    '/api/applications/:id/evidence-questions/:questionId/add-to-profile',
+    async (request) => {
+      const input = parseBodyOrThrow(
+        AddEvidenceAnswerInputSchema,
+        request.body,
+        'Texto inválido para o perfil'
+      );
+      return service.addEvidenceAnswer(request.params.id, request.params.questionId, input);
+    }
+  );
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/propose', async (request) => {
     const input = parseBodyOrThrow(

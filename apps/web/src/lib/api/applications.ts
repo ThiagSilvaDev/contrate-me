@@ -1,4 +1,5 @@
 import type {
+  AddEvidenceAnswerInput,
   ApplicationAnalytics,
   ApplicationDetail,
   ApplicationSummary,
@@ -6,6 +7,7 @@ import type {
   ApplicationTrackingStatus,
   ModelChoice,
   DensityPreset,
+  EvidenceAnswerAddedResult,
   GenerateProgressEvent,
   RequirementFocus,
   TailoringPlan
@@ -63,6 +65,22 @@ export const applicationsApi = {
 
   saveFitFocus: (id: string, focus: Record<string, RequirementFocus>) =>
     patchJson<ApplicationDetail>(`/api/applications/${id}/fit`, { focus }),
+
+  generateEvidenceQuestions: (id: string, choice?: ModelChoice) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/evidence-questions`, { ...choice }),
+
+  saveEvidenceAnswer: (id: string, questionId: string, answer: string) =>
+    patchJson<ApplicationDetail>(
+      `/api/applications/${id}/evidence-questions/${encodeURIComponent(questionId)}`,
+      { answer }
+    ),
+
+  /** Writes the user's own text to the Master Profile; nothing is added without this call. */
+  addEvidenceAnswer: (id: string, questionId: string, input: AddEvidenceAnswerInput) =>
+    postJson<EvidenceAnswerAddedResult>(
+      `/api/applications/${id}/evidence-questions/${encodeURIComponent(questionId)}/add-to-profile`,
+      input
+    ),
 
   proposeTailoring: (id: string, choice?: ModelChoice) =>
     postJson<ApplicationDetail>(`/api/applications/${id}/propose`, { ...choice }),

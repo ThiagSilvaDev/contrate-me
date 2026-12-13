@@ -124,15 +124,17 @@ Rules:
 
 An **Application** is one attempt to apply to one job. It aggregates, as JSON columns, the artifacts of each pipeline stage:
 
-| Field                                                   | Produced by                                       | Type                 |
-| ------------------------------------------------------- | ------------------------------------------------- | -------------------- |
-| `rawJobText`, `jobUrl`                                  | user / scraper                                    | text                 |
-| `jobAnalysisJson`                                       | `analyzeJob`                                      | `JobAnalysis`        |
-| `tailoringPlanJson`                                     | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`      |
-| `tailoredDataJson`                                      | `buildResumeDataFromPlan`                         | `TailoredResumeData` |
-| `docxPath`, `pdfPath`, `pageCount`                      | Document export                                   | disk / ints / text   |
-| `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                          | enums                |
-| `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)          | `[{id, name, body}]` |
+| Field                                                   | Produced by                                       | Type                  |
+| ------------------------------------------------------- | ------------------------------------------------- | --------------------- |
+| `rawJobText`, `jobUrl`                                  | user / scraper                                    | text                  |
+| `jobAnalysisJson`                                       | `analyzeJob`                                      | `JobAnalysis`         |
+| `fitAssessmentJson`                                     | `assessFit`, user focus                           | `FitAssessment`       |
+| `evidenceQuestionsJson`                                 | `askEvidenceQuestions`, user answers              | `EvidenceQuestionSet` |
+| `tailoringPlanJson`                                     | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`       |
+| `tailoredDataJson`                                      | `buildResumeDataFromPlan`                         | `TailoredResumeData`  |
+| `docxPath`, `pdfPath`, `pageCount`                      | Document export                                   | disk / ints / text    |
+| `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                          | enums                 |
+| `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)          | `[{id, name, body}]`  |
 
 ### 2.3 Tailoring Plan
 
@@ -206,13 +208,15 @@ stateDiagram-v2
 
 Preconditions enforced by `ApplicationService`:
 
-| Operation           | Requires                                      | Error                                                                      |
-| ------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
-| Create              | `jobUrl` **or** `rawJobText`; text ≥ 40 chars | 400 / 422 (`MANUAL_PASTE_REQUIRED`, `BLOCKED_PRIVATE_HOST`, `INVALID_URL`) |
-| Propose             | Job analysis present                          | 400                                                                        |
-| Refine              | Job analysis **and** an existing plan         | 400                                                                        |
-| Generate            | Approved plan for an existing application     | 400 / 500                                                                  |
-| Download DOCX / PDF | `docxPath` / `pdfPath` present                | 404                                                                        |
+| Operation           | Requires                                                                                   | Error                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Create              | `jobUrl` **or** `rawJobText`; text ≥ 40 chars                                              | 400 / 422 (`MANUAL_PASTE_REQUIRED`, `BLOCKED_PRIVATE_HOST`, `INVALID_URL`) |
+| Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400                                                                        |
+| Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404                                                                        |
+| Propose             | Job analysis present                                                                       | 400                                                                        |
+| Refine              | Job analysis **and** an existing plan                                                      | 400                                                                        |
+| Generate            | Approved plan for an existing application                                                  | 400 / 500                                                                  |
+| Download DOCX / PDF | `docxPath` / `pdfPath` present                                                             | 404                                                                        |
 
 Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `deepseek-flash` with reasoning `off`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
 
@@ -236,6 +240,7 @@ A resume line may only assert what the Master Profile already supports.
 6. **Skills are a subset.** `proposedSkills` is matched (case/accent-insensitive via `normalizeLookupKey`) against the category's own skills; anything else is discarded. An explicitly empty list clears the category's skills; use `included: false` to hide a category.
 7. **Rejection is safe and reported.** A rejected rewrite leaves the current text untouched (visibility toggles in the same patch still apply). The user never receives text that failed the guard. The guard reports each rejection (item id and reason); proposals and refinements retry once with that list, and a refinement that still kept some rewrites out says so in its history note.
 8. **Education, certifications and languages are never rewritten** — only selected/deselected. The initial proposal never changes these selections; only a refinement may.
+9. **Evidence questions never write the profile.** An **Evidence Question** (`EvidenceQuestion`: `id`, optional `requirementId`, `recordId`, `bulletId`, pt-BR `question` and `why`, the user's `answer`, `addedAt`) asks the candidate for facts that could prove a partial or missing requirement or give scope to a relevant bullet. Questions must be neutral: they never suggest an answer or presume a skill. Only questions with valid ids survive (at most 8, must-have gaps first, then highlighted requirements). The user's edited text enters the Master Profile only through "Adicionar ao perfil" (a new bullet appended to an experience or project, or a skill appended to an existing category, deduplicated). Adding it never reruns the diagnosis or the proposal; the user reassesses when ready.
 
 ### 4.2 Scoring
 
@@ -342,6 +347,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Schema/contract validity          | `packages/shared/src/schemas/*`, `completeJson` (Zod + 1 retry)            |
 | Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                               |
 | Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                                 |
+| Evidence question id validity     | `apps/api/src/services/ai/evidence-questions.ts`                           |
 | Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                          |
 | Text resolution                   | `packages/shared/src/domain/proposal.ts`                                   |
 | Plan → resume materialization     | `apps/api/src/services/resume-builder.ts`                                  |

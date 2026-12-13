@@ -15,6 +15,7 @@ import {
   withPlanHeadline,
   type ModelChoice,
   type DensityPreset,
+  type EvidenceQuestion,
   type FitAssessment,
   type FullProfile,
   type JobAnalysis,
@@ -36,9 +37,11 @@ import {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
+import { evidenceQuestionsSchema, validateEvidenceQuestions } from './evidence-questions.js';
 import {
   analyzeJobPrompt,
   assessFitPrompt,
+  evidenceQuestionsPrompt,
   noRefinementChangesFeedback,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
@@ -162,6 +165,16 @@ export interface DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     model: ModelChoice
   ): Promise<FitAssessment>;
+  /**
+   * Questions whose answers could add evidence the profile lacks for this job.
+   * Only questions that reference existing ids survive.
+   */
+  askEvidenceQuestions(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    fit: FitAssessment,
+    model: ModelChoice
+  ): Promise<EvidenceQuestion[]>;
   /** With `fit`, the proposal reuses that diagnosis and the user's focus choices. */
   proposeTailoring(
     profile: FullProfile,
@@ -423,6 +436,33 @@ export class DeepSeekService implements DeepSeekClientInterface {
       reasoningContent,
       assessedAt: new Date().toISOString()
     };
+  }
+
+  async askEvidenceQuestions(
+    profile: FullProfile,
+    jobAnalysis: JobAnalysis,
+    fit: FitAssessment,
+    model: ModelChoice
+  ): Promise<EvidenceQuestion[]> {
+    const masterProfile = projectProfile(profile);
+    const requirements = fit.requirements.map(
+      ({ id, text, priority, status, evidenceIds, focus, note }) => ({
+        id,
+        text,
+        priority,
+        status,
+        evidenceIds,
+        focus,
+        note
+      })
+    );
+    const { data } = await this.completeJson(
+      model,
+      evidenceQuestionsPrompt,
+      JSON.stringify({ masterProfile, jobAnalysis, requirements }),
+      evidenceQuestionsSchema
+    );
+    return validateEvidenceQuestions(data.questions, masterProfile, fit.requirements);
   }
 
   async proposeTailoring(

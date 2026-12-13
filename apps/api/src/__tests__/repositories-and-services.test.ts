@@ -282,6 +282,7 @@ describe('repositories and helpers', () => {
           refinementHistory: []
         })
       ),
+      askEvidenceQuestions: vi.fn(async () => []),
       refineTailoring: vi.fn(async (_p, _a, plan: TailoringPlan) => plan)
     };
 

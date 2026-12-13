@@ -30,8 +30,14 @@ export {
   type PlanPatch
 } from './plan-patcher.js';
 export {
+  evidenceQuestionsSchema,
+  validateEvidenceQuestions,
+  type RawEvidenceQuestion
+} from './evidence-questions.js';
+export {
   analyzeJobPrompt,
   assessFitPrompt,
+  evidenceQuestionsPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
   noRefinementChangesFeedback,

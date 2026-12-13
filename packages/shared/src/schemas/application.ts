@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_JOB_TEXT_LENGTH } from '../domain/constants.js';
+import { MAX_JOB_TEXT_LENGTH, MAX_SKILL_LENGTH } from '../domain/constants.js';
 import {
   DEFAULT_RESUME_SECTION_ORDER,
   ResumeSectionKeySchema,
@@ -7,6 +7,7 @@ import {
 } from '../domain/resume-sections.js';
 
 import {
+  BulletInputSchema,
   CertificationInputSchema,
   EducationInputSchema,
   ExperienceInputSchema,
@@ -14,6 +15,7 @@ import {
   ProfileInputSchema,
   ProjectInputSchema
 } from './profile.js';
+import type { FullProfile } from './profile.js';
 import { AppliedInstructionSkillSchema, InstructionSkillIdsSchema } from './instruction-skills.js';
 import { DeepSeekModelSchema, ReasoningEffortSchema, withLegacyReasoning } from './ai-model.js';
 
@@ -311,6 +313,67 @@ export const SaveFitFocusInputSchema = z.object({
   focus: z.record(z.string(), RequirementFocusSchema)
 });
 
+/** Upper bound of evidence questions kept per generation. */
+export const MAX_EVIDENCE_QUESTIONS = 8;
+export const MAX_EVIDENCE_ANSWER_LENGTH = 2000;
+
+/**
+ * A question the AI asks so the candidate can add evidence the Master Profile
+ * lacks. It points at a diagnosis requirement and/or a profile record (experience
+ * or project) and bullet. The answer is the user's own text and only enters the
+ * profile through an explicit "add to profile" action.
+ */
+export const EvidenceQuestionSchema = z.object({
+  id: z.string(),
+  requirementId: z.string().optional(),
+  /** Experience or project id. */
+  recordId: z.string().optional(),
+  bulletId: z.string().optional(),
+  /** User-facing question, in pt-BR. */
+  question: z.string(),
+  /** Short pt-BR reason why an answer would strengthen the résumé. */
+  why: z.string().default(''),
+  answer: z.string().default(''),
+  /** When the user added an answer to the Master Profile. */
+  addedAt: z.string().optional()
+});
+
+/** The latest generated questions of an application, with the user's answers. */
+export const EvidenceQuestionSetSchema = z.object({
+  questions: z.array(EvidenceQuestionSchema).default([]),
+  generatedAt: z.string()
+});
+
+export const GenerateEvidenceQuestionsInputSchema = z.preprocess(
+  withLegacyReasoning,
+  ModelChoiceInputSchema
+);
+
+export const SaveEvidenceAnswerInputSchema = z.object({
+  answer: z.string().max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
+});
+
+/**
+ * Adds the user's (edited) answer to the Master Profile: as a new bullet of an
+ * experience or project, or as a skill of an existing category.
+ */
+export const AddEvidenceAnswerInputSchema = z.discriminatedUnion('target', [
+  z.object({
+    target: z.literal('bullet'),
+    recordId: z.string().min(1),
+    text: BulletInputSchema.shape.content
+  }),
+  z.object({
+    target: z.literal('skill'),
+    categoryId: z.string().min(1),
+    text: z
+      .string()
+      .trim()
+      .min(1, 'Informe a habilidade')
+      .max(MAX_SKILL_LENGTH, `A habilidade deve ter no máximo ${MAX_SKILL_LENGTH} caracteres.`)
+  })
+]);
+
 export const RefineTailoringInputSchema = z.preprocess(
   withLegacyReasoning,
   ModelChoiceInputSchema.extend({
@@ -398,7 +461,8 @@ export const ApplicationDetailSchema = ApplicationSummarySchema.extend({
   fitAssessment: FitAssessmentSchema.nullable().optional(),
   tailoringPlan: TailoringPlanSchema.nullable(),
   tailoredData: TailoredResumeDataSchema.nullable(),
-  appliedInstructionSkills: z.array(AppliedInstructionSkillSchema).optional()
+  appliedInstructionSkills: z.array(AppliedInstructionSkillSchema).optional(),
+  evidenceQuestions: EvidenceQuestionSetSchema.nullable().optional()
 });
 
 export const GenerateProgressEventSchema = z.object({
@@ -429,3 +493,12 @@ export type TailoredResumeData = z.infer<typeof TailoredResumeDataSchema>;
 export type ApplicationSummary = z.infer<typeof ApplicationSummarySchema>;
 export type ApplicationDetail = z.infer<typeof ApplicationDetailSchema>;
 export type GenerateProgressEvent = z.infer<typeof GenerateProgressEventSchema>;
+export type EvidenceQuestion = z.infer<typeof EvidenceQuestionSchema>;
+export type EvidenceQuestionSet = z.infer<typeof EvidenceQuestionSetSchema>;
+export type AddEvidenceAnswerInput = z.infer<typeof AddEvidenceAnswerInputSchema>;
+
+/** Response of adding an answer: the updated application and Master Profile. */
+export interface EvidenceAnswerAddedResult {
+  application: ApplicationDetail;
+  profile: FullProfile;
+}

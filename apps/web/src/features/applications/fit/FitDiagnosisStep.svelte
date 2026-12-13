@@ -33,6 +33,7 @@
     sortRequirements
   } from './fit-evidence.js';
   import { FIT_STATUS, FOCUS_OPTIONS, PRIORITY_LABEL } from './fit-presentation.js';
+  import EvidenceQuestionsPanel from './EvidenceQuestionsPanel.svelte';
 
   interface Props {
     application: ApplicationDetail;
@@ -63,6 +64,7 @@
   let assessing = $state(false);
   let proposing = $state(false);
   let savingFocusId = $state<string | null>(null);
+  let questionsBusy = $state(false);
   // Focus edited after the current proposal was made: the review does not reflect it yet.
   let focusChangedSincePlan = $state(false);
 
@@ -73,7 +75,7 @@
   const counts = $derived(countFit(fit?.requirements ?? []));
   const evidenceIndex = $derived(buildEvidenceIndex(profile));
   const hasPlan = $derived(Boolean(application.tailoringPlan));
-  const working = $derived(assessing || proposing || savingFocusId !== null);
+  const working = $derived(assessing || proposing || savingFocusId !== null || questionsBusy);
 
   const groups = $derived.by(() => {
     const sorted = sortRequirements(fit?.requirements ?? []);
@@ -413,6 +415,18 @@
         </ul>
       </section>
     {/each}
+
+    {#if canEditFocus && fit.requirements.length}
+      <EvidenceQuestionsPanel
+        {application}
+        {profile}
+        requirements={fit.requirements}
+        {selectedModel}
+        disabled={Boolean(blockedReason)}
+        bind:busy={questionsBusy}
+        {onUpdated}
+      />
+    {/if}
 
     {#if fit.requirements.length || fit.reasoningContent}
       <div class="text-muted-foreground px-1 text-xs">

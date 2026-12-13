@@ -126,6 +126,8 @@ export const applications = sqliteTable('applications', {
   rawJobText: text('raw_job_text').notNull(),
   jobAnalysisJson: text('job_analysis_json'),
   fitAssessmentJson: text('fit_assessment_json'),
+  /** Latest evidence questions and the user's answers (`EvidenceQuestionSet`). */
+  evidenceQuestionsJson: text('evidence_questions_json'),
   tailoringPlanJson: text('tailoring_plan_json'),
   /** Denormalized from the plan so list queries don't parse every plan JSON. */
   matchScore: integer('match_score'),

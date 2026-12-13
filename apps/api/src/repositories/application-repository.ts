@@ -5,6 +5,7 @@ import {
   ApplicationOutcomeSchema,
   DEFAULT_MODEL_CHOICE,
   DeepSeekModelSchema,
+  EvidenceQuestionSetSchema,
   JobAnalysisSchema,
   ReasoningEffortSchema,
   fitMatchScore,
@@ -18,6 +19,7 @@ import type {
   ApplicationStatus,
   ApplicationSummary,
   DensityPreset,
+  EvidenceQuestionSet,
   JobAnalysis,
   ModelChoice,
   TailoredResumeData,
@@ -45,6 +47,12 @@ export function parseJsonOrNull<T>(raw: string | null): T | null {
  */
 export function parseJobAnalysis(raw: string | null): JobAnalysis | null {
   const parsed = JobAnalysisSchema.safeParse(parseJsonOrNull<unknown>(raw));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Stored evidence questions; unreadable JSON counts as none. */
+export function parseEvidenceQuestions(raw: string | null): EvidenceQuestionSet | null {
+  const parsed = EvidenceQuestionSetSchema.safeParse(parseJsonOrNull<unknown>(raw));
   return parsed.success ? parsed.data : null;
 }
 
@@ -143,7 +151,8 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
     appliedInstructionSkills: appliedInstructionSkillSnapshots(row).map(({ id, name }) => ({
       id,
       name
-    }))
+    })),
+    evidenceQuestions: parseEvidenceQuestions(row.evidenceQuestionsJson)
   };
 }
 

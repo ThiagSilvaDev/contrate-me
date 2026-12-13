@@ -20,6 +20,7 @@ import {
 import {
   analyzeJobPrompt,
   assessFitPrompt,
+  evidenceQuestionsPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
   refineTailoringPrompt
@@ -951,6 +952,7 @@ describe('tailoring prompts', () => {
   const prompts = {
     analyzeJobPrompt,
     assessFitPrompt,
+    evidenceQuestionsPrompt,
     proposeTailoringPrompt,
     proposeFromFitPrompt,
     refineTailoringPrompt

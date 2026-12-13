@@ -74,25 +74,30 @@ Layering: routes call services, services call repositories. Services do not touc
 
 All endpoints are under `/api`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
 
-| Method           | Path                                  | Description                                                  |
-| :--------------- | :------------------------------------ | :----------------------------------------------------------- |
-| `GET`            | `/api/health`                         | API, database, and PDF exporter availability                 |
-| `GET` / `PUT`    | `/api/settings`                       | Read or update settings (key is masked)                      |
-| `GET` / `PUT`    | `/api/profile`                        | Read or update the basic Master Profile                      |
-| `POST`           | `/api/profile/{section}`              | Create an item                                               |
-| `PUT` / `DELETE` | `/api/profile/{section}/:id`          | Update or delete an item                                     |
-| `GET` / `POST`   | `/api/instruction-skills`             | List or import instruction skills (`SKILL.md`)               |
-| `PATCH`          | `/api/instruction-skills/:id`         | Update `enabled` and/or `name`                               |
-| `DELETE`         | `/api/instruction-skills/:id`         | Delete a saved skill (applications keep their copy)          |
-| `GET` / `POST`   | `/api/applications`                   | List or create applications (optional `instructionSkillIds`) |
-| `GET` / `DELETE` | `/api/applications/:id`               | Fetch or delete one application                              |
-| `POST`           | `/api/applications/:id/propose`       | Generate tailoring proposal with DeepSeek                    |
-| `PATCH`          | `/api/applications/:id/plan`          | Save review decisions                                        |
-| `POST`           | `/api/applications/:id/refine`        | Refine the proposal from a natural-language instruction      |
-| `POST`           | `/api/applications/:id/generate`      | Generate DOCX and optionally PDF (SSE progress)              |
-| `GET`            | `/api/applications/:id/download/docx` | Download the Word document                                   |
-| `GET`            | `/api/applications/:id/docx-text`     | Read the text extracted from the Word document               |
-| `GET`            | `/api/applications/:id/download/pdf`  | Download or inline-view the PDF (`?inline=`)                 |
+| Method           | Path                                                                  | Description                                                        |
+| :--------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------- |
+| `GET`            | `/api/health`                                                         | API, database, and PDF exporter availability                       |
+| `GET` / `PUT`    | `/api/settings`                                                       | Read or update settings (key is masked)                            |
+| `GET` / `PUT`    | `/api/profile`                                                        | Read or update the basic Master Profile                            |
+| `POST`           | `/api/profile/{section}`                                              | Create an item                                                     |
+| `PUT` / `DELETE` | `/api/profile/{section}/:id`                                          | Update or delete an item                                           |
+| `GET` / `POST`   | `/api/instruction-skills`                                             | List or import instruction skills (`SKILL.md`)                     |
+| `PATCH`          | `/api/instruction-skills/:id`                                         | Update `enabled` and/or `name`                                     |
+| `DELETE`         | `/api/instruction-skills/:id`                                         | Delete a saved skill (applications keep their copy)                |
+| `GET` / `POST`   | `/api/applications`                                                   | List or create applications (optional `instructionSkillIds`)       |
+| `GET` / `DELETE` | `/api/applications/:id`                                               | Fetch or delete one application                                    |
+| `POST`           | `/api/applications/:id/assess`                                        | Diagnose each job requirement against the profile                  |
+| `PATCH`          | `/api/applications/:id/fit`                                           | Save the focus chosen per requirement                              |
+| `POST`           | `/api/applications/:id/evidence-questions`                            | Ask questions whose answers could add evidence (needs a diagnosis) |
+| `PATCH`          | `/api/applications/:id/evidence-questions/:questionId`                | Save the user's answer                                             |
+| `POST`           | `/api/applications/:id/evidence-questions/:questionId/add-to-profile` | Append the user's edited text to the profile as a bullet or skill  |
+| `POST`           | `/api/applications/:id/propose`                                       | Generate tailoring proposal with DeepSeek                          |
+| `PATCH`          | `/api/applications/:id/plan`                                          | Save review decisions                                              |
+| `POST`           | `/api/applications/:id/refine`                                        | Refine the proposal from a natural-language instruction            |
+| `POST`           | `/api/applications/:id/generate`                                      | Generate DOCX and optionally PDF (SSE progress)                    |
+| `GET`            | `/api/applications/:id/download/docx`                                 | Download the Word document                                         |
+| `GET`            | `/api/applications/:id/docx-text`                                     | Read the text extracted from the Word document                     |
+| `GET`            | `/api/applications/:id/download/pdf`                                  | Download or inline-view the PDF (`?inline=`)                       |
 
 `{section}` is one of `experiences`, `projects`, `educations`, `skills`, `certifications`, `languages`.
 
@@ -107,6 +112,7 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 
 - **Truthfulness**: AI output keeps the profile's original language and every rewrite points at existing profile record IDs. Nothing is invented. The evidence guard and plan patcher in `services/ai/` enforce this.
 - **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
+- **Answers enter the profile only by user action**: evidence questions are suggestions. `add-to-profile` stores only the text in its request body, and nothing reruns the diagnosis or proposal afterwards.
 - **Skills never authorize facts**: instruction skills reach only the proposal and refinement prompts, as `instructionSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
 - **Secrets**: the DeepSeek key never appears in API responses.
 

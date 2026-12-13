@@ -10,8 +10,13 @@ import {
   type ApplicationSummary,
   type ApplicationTracking,
   type ApplicationTrackingStatus,
+  type AddEvidenceAnswerInput,
   type AssessFitInputSchema,
   type CreateApplicationInputSchema,
+  type EvidenceAnswerAddedResult,
+  type EvidenceQuestion,
+  type EvidenceQuestionSet,
+  type GenerateEvidenceQuestionsInputSchema,
   type ModelChoice,
   type FitAssessment,
   type GenerateApplicationInputSchema,
@@ -30,7 +35,11 @@ import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
 import { HttpError } from '../lib/http-error.js';
 import * as applicationRepo from '../repositories/application-repository.js';
 import type { ApplicationRow } from '../repositories/application-repository.js';
-import { getFullProfile } from '../repositories/profile-repository.js';
+import {
+  appendRecordBullet,
+  appendSkill,
+  getFullProfile
+} from '../repositories/profile-repository.js';
 import {
   getDefaultSectionOrder,
   getEffectiveDefaultModel,
@@ -59,6 +68,7 @@ export type ProposeTailoringInput = z.infer<typeof ProposeTailoringInputSchema>;
 export type AssessFitInput = z.infer<typeof AssessFitInputSchema>;
 export type RefineTailoringInput = z.infer<typeof RefineTailoringInputSchema>;
 export type GenerateApplicationInput = z.infer<typeof GenerateApplicationInputSchema>;
+export type GenerateEvidenceQuestionsInput = z.infer<typeof GenerateEvidenceQuestionsInputSchema>;
 
 export interface ApplicationServiceDeps {
   db: AppDatabase;
@@ -161,6 +171,23 @@ function carryFocus(next: FitAssessment, previous: FitAssessment | null): FitAss
       focus: focus.get(normalizeLookupKey(item.text)) ?? item.focus
     }))
   };
+}
+
+/** Regenerated questions keep the answers given to the same question before. */
+function carryAnswers(
+  next: EvidenceQuestion[],
+  previous: EvidenceQuestionSet | null
+): EvidenceQuestion[] {
+  if (!previous) return next;
+  const byText = new Map(
+    previous.questions.map((item) => [normalizeLookupKey(item.question), item])
+  );
+  return next.map((item) => {
+    const prior = byText.get(normalizeLookupKey(item.question));
+    return prior
+      ? { ...item, answer: prior.answer, ...(prior.addedAt ? { addedAt: prior.addedAt } : {}) }
+      : item;
+  });
 }
 
 const TRACKING_MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;
@@ -376,6 +403,102 @@ export class ApplicationService {
       updatedAt: new Date().toISOString()
     })!;
     return applicationRepo.toDetail(updated);
+  }
+
+  async generateEvidenceQuestions(
+    id: string,
+    input: GenerateEvidenceQuestionsInput
+  ): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+    const jobAnalysis = requireJobAnalysis(row);
+    const fit = rowFit(row);
+    if (!fit) {
+      throw new HttpError(400, 'Faça o diagnóstico da vaga antes de gerar perguntas.');
+    }
+    const model = resolveModel(input, row);
+    const questions = await deepseek.askEvidenceQuestions(
+      getFullProfile(db),
+      jobAnalysis,
+      fit,
+      model
+    );
+    // Answers saved while the model was running belong to the current row, not the stale one.
+    const current = this.requireRow(id);
+    const set: EvidenceQuestionSet = {
+      questions: carryAnswers(
+        questions,
+        applicationRepo.parseEvidenceQuestions(current.evidenceQuestionsJson)
+      ),
+      generatedAt: new Date().toISOString()
+    };
+    const updated = applicationRepo.updateById(db, row.id, {
+      evidenceQuestionsJson: JSON.stringify(set),
+      ...modelColumns(model),
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
+  }
+
+  private updateEvidenceQuestion(
+    row: ApplicationRow,
+    questionId: string,
+    change: (question: EvidenceQuestion) => EvidenceQuestion
+  ): ApplicationDetail {
+    const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
+    if (!set?.questions.some(({ id }) => id === questionId)) {
+      throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
+    }
+    const next: EvidenceQuestionSet = {
+      ...set,
+      questions: set.questions.map((item) => (item.id === questionId ? change(item) : item))
+    };
+    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+      evidenceQuestionsJson: JSON.stringify(next),
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
+  }
+
+  saveEvidenceAnswer(id: string, questionId: string, answer: string): ApplicationDetail {
+    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => ({
+      ...item,
+      answer
+    }));
+  }
+
+  /**
+   * Writes the user's own text to the Master Profile, the only way an answer
+   * becomes evidence. The text is never generated: it comes from the request.
+   */
+  addEvidenceAnswer(
+    id: string,
+    questionId: string,
+    input: AddEvidenceAnswerInput
+  ): EvidenceAnswerAddedResult {
+    const { db } = this.deps;
+    const row = this.requireRow(id);
+    const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
+    if (!set?.questions.some(({ id: itemId }) => itemId === questionId)) {
+      throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
+    }
+    const added =
+      input.target === 'bullet'
+        ? appendRecordBullet(db, input.recordId, input.text)
+        : appendSkill(db, input.categoryId, input.text);
+    if (!added) {
+      throw new HttpError(
+        404,
+        input.target === 'bullet'
+          ? 'Experiência ou projeto não encontrado no Perfil Mestre.'
+          : 'Categoria de habilidades não encontrada no Perfil Mestre.'
+      );
+    }
+    const application = this.updateEvidenceQuestion(row, questionId, (item) => ({
+      ...item,
+      addedAt: new Date().toISOString()
+    }));
+    return { application, profile: getFullProfile(db) };
   }
 
   async proposeTailoring(id: string, input: ProposeTailoringInput): Promise<ApplicationDetail> {

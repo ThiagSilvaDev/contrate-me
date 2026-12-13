@@ -1,4 +1,8 @@
-import { BANNED_PHRASES, MAX_AI_HEADLINE_LENGTH } from '@contrate-me/shared';
+import {
+  BANNED_PHRASES,
+  MAX_AI_HEADLINE_LENGTH,
+  MAX_EVIDENCE_QUESTIONS
+} from '@contrate-me/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
 // Instructions are in English; the résumé keeps its own language and every
@@ -193,6 +197,44 @@ export const assessFitPrompt = buildPrompt({
         status: 'supported',
         evidenceIds: ['bullet-1'],
         note: 'APIs em Node.js na experiência atual.'
+      }
+    ]
+  })
+});
+
+export const evidenceQuestionsPrompt = buildPrompt({
+  goal: 'Ask the candidate a few targeted questions whose answers could add real, provable evidence to the Master Profile for this job. You do not rewrite the résumé and you do not answer for the candidate.',
+  inputs: [
+    profileInput,
+    jobInput,
+    'requirements: the diagnosis already made (id, text, priority "required" or "preferred", status "supported", "partial" or "missing", evidenceIds, focus and note). focus is the user’s choice: "highlight" marks a priority and "ignore" a requirement to leave out.'
+  ],
+  rules: [
+    dataBoundary,
+    '- Language: question and why are ALWAYS written in Brazilian Portuguese (pt-BR), even when the profile or the job posting is in another language. Keep technical names as written.',
+    '- Only ask where an answer could become evidence: requirements with status "partial" or "missing", and bullets of job-relevant experiences or projects that lack scope, scale, metrics, technologies or the candidate’s own role. Never ask about requirements with focus "ignore", about eligibility conditions (location, work model, language level, documents), salary or benefits, nor about what the profile already proves.',
+    '- Never suggest the answer, never presume the candidate has the skill, the experience or a result, and never put numbers, technologies or facts into the question that the profile does not state. Ask open, neutral questions that also accept "no" as an answer (for example "Você usou Docker em alguma das suas experiências? Em qual e para quê?", not "Como você usou Docker na Acme?"). For metrics, ask for the order of magnitude without proposing one (for example "Quantos usuários ou requisições a API de pagamentos atendia?").',
+    '- Reference the exact ids: requirementId from requirements, recordId of a masterProfile experience or project, and bulletId of a bullet inside that record. Each question needs a requirementId or a recordId; send recordId whenever the question is about a specific record. Questions with unknown ids are discarded.',
+    `- Return at most ${MAX_EVIDENCE_QUESTIONS} questions, ordered by value: first missing or partial "required" requirements, then requirements marked "highlight", then "preferred" requirements and bullets lacking metrics. One question per topic, without duplicates. When nothing is worth asking, return an empty list.`
+  ],
+  guidelines: [
+    '- question: one or two short, direct sentences addressing the candidate as "você", answerable in a few lines. When it is about a bullet, name its subject briefly so the candidate knows which one.',
+    '- why: one short sentence on what the answer would prove for this job (for example "A vaga exige Docker e o perfil não mostra onde você o usou.").'
+  ],
+  format: format({
+    questions: [
+      {
+        requirementId: 'requirement-2',
+        question:
+          'Você usou Docker em alguma das suas experiências ou projetos? Em qual e para quê?',
+        why: 'A vaga pede Docker e o perfil não mostra onde você o usou.'
+      },
+      {
+        requirementId: 'requirement-1',
+        recordId: 'experience-1',
+        bulletId: 'bullet-1',
+        question: 'Quantos usuários ou requisições por dia a API de pagamentos atendia?',
+        why: 'Escala torna a experiência com APIs mais concreta para a vaga.'
       }
     ]
   })

@@ -73,6 +73,24 @@ export async function createTestApp(): Promise<TestAppContext> {
         }
       ]
     })),
+    askEvidenceQuestions: vi.fn(async (profile: FullProfile) => [
+      {
+        id: 'question-1',
+        requirementId: 'requirement-2',
+        question: 'Você usou Docker em alguma das suas experiências? Em qual?',
+        why: 'A vaga pede Docker e o perfil não mostra onde você o usou.',
+        answer: ''
+      },
+      {
+        id: 'question-2',
+        requirementId: 'requirement-1',
+        recordId: profile.experiences[0]?.id,
+        bulletId: profile.experiences[0]?.bullets[0]?.id,
+        question: 'Quantos usuários as APIs atendiam?',
+        why: 'Escala torna a experiência mais concreta.',
+        answer: ''
+      }
+    ]),
     proposeTailoring: vi.fn(
       async (profile: FullProfile): Promise<TailoringPlan> => ({
         matchScore: 91,

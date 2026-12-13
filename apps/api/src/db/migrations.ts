@@ -465,6 +465,15 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
           WHERE key = 'defaultModel' AND value IN ('deepseek-chat', 'deepseek-reasoner');
       `);
     }
+  },
+  {
+    version: 16,
+    name: 'add_application_evidence_questions',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'applications', 'evidence_questions_json')) {
+        sqlite.exec('ALTER TABLE applications ADD COLUMN evidence_questions_json TEXT');
+      }
+    }
   }
 ];
 

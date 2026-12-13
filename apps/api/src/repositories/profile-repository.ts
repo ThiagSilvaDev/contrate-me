@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
+import { normalizeLookupKey } from '@contrate-me/shared';
 import type {
   CertificationInput,
   EducationInput,
@@ -369,6 +370,72 @@ export function updateSkillCategory(
       sortOrder: input.sortOrder
     })
     .where(eq(skillCategories.id, id))
+    .run();
+  return true;
+}
+
+const hasContent = (rows: Array<{ content: string }>, content: string) =>
+  rows.some((row) => normalizeLookupKey(row.content) === normalizeLookupKey(content));
+
+/**
+ * Appends one bullet at the end of an experience or project, keeping the ids and
+ * order of the existing bullets; the same text is not added twice. Returns false
+ * when no such record exists.
+ */
+export function appendRecordBullet(db: AppDatabase, recordId: string, content: string): boolean {
+  return db.transaction((tx) => {
+    if (tx.select().from(experiences).where(eq(experiences.id, recordId)).get()) {
+      const rows = tx
+        .select()
+        .from(experienceBullets)
+        .where(eq(experienceBullets.experienceId, recordId))
+        .all();
+      if (hasContent(rows, content)) return true;
+      tx.insert(experienceBullets)
+        .values({
+          id: crypto.randomUUID(),
+          experienceId: recordId,
+          content,
+          sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
+        })
+        .run();
+      return true;
+    }
+    if (tx.select().from(projects).where(eq(projects.id, recordId)).get()) {
+      const rows = tx
+        .select()
+        .from(projectBullets)
+        .where(eq(projectBullets.projectId, recordId))
+        .all();
+      if (hasContent(rows, content)) return true;
+      tx.insert(projectBullets)
+        .values({
+          id: crypto.randomUUID(),
+          projectId: recordId,
+          content,
+          sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
+        })
+        .run();
+      return true;
+    }
+    return false;
+  });
+}
+
+/** Appends a skill to a category unless it is already listed. False when the category is missing. */
+export function appendSkill(db: AppDatabase, categoryId: string, skill: string): boolean {
+  const existing = db
+    .select()
+    .from(skillCategories)
+    .where(eq(skillCategories.id, categoryId))
+    .get();
+  if (!existing) return false;
+  const skills = safeParseStringArray(existing.skillsJson);
+  const key = normalizeLookupKey(skill);
+  if (skills.some((item) => normalizeLookupKey(item) === key)) return true;
+  db.update(skillCategories)
+    .set({ skillsJson: JSON.stringify([...skills, skill]) })
+    .where(eq(skillCategories.id, categoryId))
     .run();
   return true;
 }
