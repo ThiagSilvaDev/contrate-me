@@ -36,24 +36,22 @@ export function planFitFields(
   return {
     matchScore: fit.matchScore,
     strategySummary: fit.strategySummary,
-    requirementAssessments: fit.requirements.map(
-      ({ requirement, priority, status, evidenceIds }) => ({
-        requirement,
-        priority,
-        status,
-        evidenceIds
-      })
-    ),
+    requirementAssessments: fit.requirements.map(({ text, priority, status, evidenceIds }) => ({
+      text,
+      priority,
+      status,
+      evidenceIds
+    })),
     strengths: fit.requirements
       .filter(({ status }) => status === 'supported')
-      .map(({ requirement }) => requirement),
-    gaps: fit.requirements.flatMap(({ requirement, status }) =>
+      .map(({ text }) => text),
+    gaps: fit.requirements.flatMap(({ text, status }) =>
       status === 'supported'
         ? []
         : [
             status === 'partial'
-              ? `Evidência parcial de ${requirement}`
-              : `Sem evidência no perfil de ${requirement}`
+              ? `Evidência parcial de ${text}`
+              : `Sem evidência no perfil de ${text}`
           ]
     )
   };

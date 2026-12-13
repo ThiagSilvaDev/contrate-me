@@ -3,7 +3,10 @@
     MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
     type InstructionSkill
   } from '@contrate-me/shared';
-  import { SKILL_SELECTION_LIMIT_MESSAGE, toggleSkillSelection } from './skill-selection.js';
+  import {
+    INSTRUCTION_SKILL_SELECTION_LIMIT_MESSAGE,
+    toggleInstructionSkillSelection
+  } from './instruction-skill-selection.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 
   interface Props {
@@ -19,7 +22,7 @@
   const activeCount = $derived(skills.filter((skill) => skill.enabled).length);
 
   function toggle(id: string, checked: boolean) {
-    const next = toggleSkillSelection(selected, id, checked);
+    const next = toggleInstructionSkillSelection(selected, id, checked);
     limitWarning = next.blocked;
     onchange(next.selected);
   }
@@ -60,7 +63,7 @@
     class={['text-xs', limitWarning ? 'text-warning font-medium' : 'text-muted-foreground']}
   >
     {#if limitWarning}
-      {SKILL_SELECTION_LIMIT_MESSAGE} Desmarque uma para escolher outra.
+      {INSTRUCTION_SKILL_SELECTION_LIMIT_MESSAGE} Desmarque uma para escolher outra.
     {:else if activeCount > MAX_INSTRUCTION_SKILLS_PER_APPLICATION}
       Você tem {activeCount} skills ativas; só as {MAX_INSTRUCTION_SKILLS_PER_APPLICATION} primeiras
       vieram marcadas.

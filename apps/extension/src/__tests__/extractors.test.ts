@@ -23,7 +23,7 @@ describe('extension extractors', () => {
       sourceLabel: 'Seleção',
       url: 'https://example.com/vaga',
       title: 'Vaga Especial',
-      text: selection
+      rawJobText: selection
     });
   });
 
@@ -56,9 +56,9 @@ describe('extension extractors', () => {
     expect(result.url).toBe('https://www.linkedin.com/jobs/view/4492647173/');
     expect(result.title).toBe('Engenheira de Software Sênior');
     expect(result.company).toBe('Acme Brasil');
-    expect(result.text).toContain('Cargo: Engenheira de Software Sênior');
-    expect(result.text).toContain('Empresa: Acme Brasil');
-    expect(result.text).toContain('TypeScript, Node.js, PostgreSQL');
+    expect(result.rawJobText).toContain('Cargo: Engenheira de Software Sênior');
+    expect(result.rawJobText).toContain('Empresa: Acme Brasil');
+    expect(result.rawJobText).toContain('TypeScript, Node.js, PostgreSQL');
   });
 
   it('isolates only the selected job description on obfuscated LinkedIn split-pane search pages', () => {
@@ -107,13 +107,13 @@ describe('extension extractors', () => {
     expect(result.source).toBe('linkedin');
     expect(result.title).toBe('Estagiário em Desenvolvimento de Software');
     expect(result.company).toBe('4DF Connect');
-    expect(result.text).toContain('JavaScript e TypeScript');
-    expect(result.text).not.toContain('66 resultados');
-    expect(result.text).not.toContain('Mottu');
-    expect(result.text).not.toContain('Pesquise vagas mais rápido com Premium');
-    expect(result.text).not.toContain('9.940 seguidores');
-    expect(result.text).not.toContain('Maria Samara');
-    expect(result.text).not.toMatch(/…\s*mais$/);
+    expect(result.rawJobText).toContain('JavaScript e TypeScript');
+    expect(result.rawJobText).not.toContain('66 resultados');
+    expect(result.rawJobText).not.toContain('Mottu');
+    expect(result.rawJobText).not.toContain('Pesquise vagas mais rápido com Premium');
+    expect(result.rawJobText).not.toContain('9.940 seguidores');
+    expect(result.rawJobText).not.toContain('Maria Samara');
+    expect(result.rawJobText).not.toMatch(/…\s*mais$/);
   });
 
   it('extracts LinkedIn SDUI detail column with expandable-text-box and stable links', () => {
@@ -157,12 +157,12 @@ describe('extension extractors', () => {
       title: 'Estágio em Desenvolvimento de Soluções',
       company: 'Brasoftware'
     });
-    expect(result.text).toContain('Cargo: Estágio em Desenvolvimento de Soluções');
-    expect(result.text).toContain('Empresa: Brasoftware');
-    expect(result.text).toContain('Venha fazer parte do Time Brasoftware!');
-    expect(result.text).not.toContain('Maria Samara');
-    expect(result.text).not.toContain('… mais');
-    expect(result.text).not.toContain('fundada em 1987');
+    expect(result.rawJobText).toContain('Cargo: Estágio em Desenvolvimento de Soluções');
+    expect(result.rawJobText).toContain('Empresa: Brasoftware');
+    expect(result.rawJobText).toContain('Venha fazer parte do Time Brasoftware!');
+    expect(result.rawJobText).not.toContain('Maria Samara');
+    expect(result.rawJobText).not.toContain('… mais');
+    expect(result.rawJobText).not.toContain('fundada em 1987');
   });
 
   it('keeps a posting’s own "Sobre a empresa" section inside a LinkedIn description element', () => {
@@ -187,8 +187,8 @@ describe('extension extractors', () => {
 
     const result = extractJobFromDocument(doc, url);
     expect(result.source).toBe('linkedin');
-    expect(result.text).toContain('Somos uma fintech com 200 pessoas.');
-    expect(result.text).toContain('TypeScript avançado');
+    expect(result.rawJobText).toContain('Somos uma fintech com 200 pessoas.');
+    expect(result.rawJobText).toContain('TypeScript avançado');
   });
 
   it('reads SDUI title and company from the selected job column, not the results list', () => {
@@ -227,7 +227,7 @@ describe('extension extractors', () => {
       title: 'Vaga Certa',
       company: 'Empresa Certa'
     });
-    expect(result.text).not.toContain('Empresa da Lista');
+    expect(result.rawJobText).not.toContain('Empresa da Lista');
   });
 
   it('extracts Gupy, Greenhouse, Workday, and Indeed job postings', () => {
@@ -250,7 +250,7 @@ describe('extension extractors', () => {
       title: 'Pessoa Desenvolvedora Full-Stack',
       company: 'Tech Gupy'
     });
-    expect(gupy.text).toContain('Svelte, TypeScript');
+    expect(gupy.rawJobText).toContain('Svelte, TypeScript');
 
     const workdayUrl = 'https://corp.wd5.myworkdayjobs.com/en-US/careers/job/Backend-Dev_R123';
     const workdayDoc = createDoc(
@@ -269,7 +269,7 @@ describe('extension extractors', () => {
       source: 'workday',
       title: 'Backend Engineer'
     });
-    expect(workday.text).toContain('Kubernetes');
+    expect(workday.rawJobText).toContain('Kubernetes');
   });
 
   it('extracts schema.org JobPosting JSON-LD when no portal rule matches', () => {
@@ -300,7 +300,7 @@ describe('extension extractors', () => {
       title: 'Staff Backend Engineer',
       company: 'Acme Dev'
     });
-    expect(result.text).toContain('distributed systems');
+    expect(result.rawJobText).toContain('distributed systems');
   });
 
   it('falls back to generic main content extraction', () => {
@@ -324,8 +324,8 @@ describe('extension extractors', () => {
     const result = extractJobFromDocument(doc, url);
     expect(result.source).toBe('generic');
     expect(result.title).toBe('Frontend Engineer');
-    expect(result.text).toContain('Svelte 5, TypeScript');
-    expect(result.text).not.toContain('Copyright 2026');
+    expect(result.rawJobText).toContain('Svelte 5, TypeScript');
+    expect(result.rawJobText).not.toContain('Copyright 2026');
   });
 
   it('normalizes LinkedIn URLs and extension base URLs safely', () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,7 +10,7 @@ import {
   ExperienceBulletInputSchema,
   CreateApplicationInputSchema,
   formatPeriod,
-  ImportSkillInputSchema,
+  ImportInstructionSkillInputSchema,
   InstructionSkillSchema,
   matchTier,
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
@@ -18,8 +19,8 @@ import {
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MAX_JOB_TEXT_LENGTH,
   MAX_SAVED_INSTRUCTION_SKILLS,
-  parseSkillMarkdown,
-  UpdateSkillInputSchema,
+  parseInstructionSkillMarkdown,
+  UpdateInstructionSkillInputSchema,
   planMatchScore,
   MIN_JOB_TEXT_LENGTH,
   normalizeLookupKey,
@@ -242,7 +243,7 @@ describe('plan profile drift', () => {
     sortOrder: 0
   });
   const profile = {
-    profile: { summary: ' Resumo ' },
+    basics: { summary: ' Resumo ' },
     experiences: [
       { id: 'exp-1', bullets: [bullet('b-1', 'Criou APIs REST.'), bullet('b-3', 'Novo bullet.')] },
       { id: 'exp-new', bullets: [] }
@@ -462,7 +463,7 @@ describe('match score helpers', () => {
       planMatchScore({
         matchScore: 55,
         requirementAssessments: [
-          { requirement: 'Node.js', priority: 'required', status: 'partial', evidenceIds: ['a'] }
+          { text: 'Node.js', priority: 'required', status: 'partial', evidenceIds: ['a'] }
         ]
       })
     ).toBe(55);
@@ -518,14 +519,74 @@ describe('applications.match_score migration', () => {
   });
 });
 
+describe('rename_stored_json_fields migration', () => {
+  it('renames stored profile/requirement keys, keeps export hashes valid, and is idempotent', () => {
+    const sqlite = new Database(':memory:');
+    try {
+      runMigrations(sqlite);
+      sqlite.pragma('user_version = 13');
+      sqlite
+        .prepare("INSERT INTO profiles (id, full_name, updated_at) VALUES ('p', 'Ana', 'now')")
+        .run();
+      const oldPlan = JSON.stringify({
+        matchScore: 50,
+        requirementAssessments: [
+          { requirement: 'Docker', priority: 'required', status: 'missing', evidenceIds: [] }
+        ],
+        resumeEdits: { profile: { headline: 'Dev' } }
+      });
+      const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+      const insert = sqlite.prepare(
+        `INSERT INTO applications (id, profile_id, raw_job_text, fit_assessment_json, tailoring_plan_json,
+           tailored_data_json, pdf_plan_hash, docx_plan_hash, created_at, updated_at)
+         VALUES (?, 'p', 'job', ?, ?, ?, ?, ?, 'now', 'now')`
+      );
+      insert.run(
+        'legacy',
+        JSON.stringify({ requirements: [{ id: 'requirement-1', requirement: 'Docker' }] }),
+        oldPlan,
+        JSON.stringify({ profile: { fullName: 'Ana' } }),
+        hash(oldPlan),
+        'stale-hash'
+      );
+      insert.run('broken', '{not json', null, null, null, null);
+
+      runMigrations(sqlite);
+      const read = () =>
+        sqlite.prepare('SELECT * FROM applications ORDER BY id').all() as Array<
+          Record<string, string | null>
+        >;
+      const [broken, legacy] = read();
+      expect(broken.fit_assessment_json).toBe('{not json');
+      expect(JSON.parse(legacy.fit_assessment_json!).requirements).toEqual([
+        { id: 'requirement-1', text: 'Docker' }
+      ]);
+      const plan = JSON.parse(legacy.tailoring_plan_json!);
+      expect(plan.requirementAssessments[0]).toMatchObject({ text: 'Docker' });
+      expect(plan.requirementAssessments[0]).not.toHaveProperty('requirement');
+      expect(plan.resumeEdits).toEqual({ basics: { headline: 'Dev' } });
+      expect(JSON.parse(legacy.tailored_data_json!)).toEqual({ basics: { fullName: 'Ana' } });
+      expect(legacy.pdf_plan_hash).toBe(hash(legacy.tailoring_plan_json!));
+      expect(legacy.docx_plan_hash).toBe('stale-hash');
+
+      const migrated = read();
+      sqlite.pragma('user_version = 13');
+      runMigrations(sqlite);
+      expect(read()).toEqual(migrated);
+    } finally {
+      sqlite.close();
+    }
+  });
+});
+
 describe('SKILL.md parser', () => {
   const parsed = (content: string, fileName?: string) => {
-    const result = parseSkillMarkdown(content, fileName);
+    const result = parseInstructionSkillMarkdown(content, fileName);
     if (!result.ok) throw new Error(`expected success, got: ${result.error}`);
     return result.skill;
   };
   const failure = (content: string, fileName?: string) => {
-    const result = parseSkillMarkdown(content, fileName);
+    const result = parseInstructionSkillMarkdown(content, fileName);
     if (result.ok) throw new Error('expected an error');
     return result.error;
   };
@@ -578,7 +639,7 @@ describe('SKILL.md parser', () => {
     expect(failure('---\nname: x\n---\n   \n')).toMatch(/está vazia/);
     expect(failure('')).toMatch(/está vazia/);
     const atLimit = `# T\n${'x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH - 4)}`;
-    expect(parseSkillMarkdown(atLimit).ok).toBe(true);
+    expect(parseInstructionSkillMarkdown(atLimit).ok).toBe(true);
     expect(failure(`${atLimit}x`)).toBe('A skill tem 10.001 caracteres. O limite é 10.000.');
   });
 
@@ -613,26 +674,29 @@ describe('SKILL.md parser', () => {
 
 describe('instruction skill schemas', () => {
   it('validates import and update inputs with pt-BR errors', () => {
-    expect(ImportSkillInputSchema.safeParse({ content: '# A\nB' }).success).toBe(true);
+    expect(ImportInstructionSkillInputSchema.safeParse({ content: '# A\nB' }).success).toBe(true);
     expect(
-      ImportSkillInputSchema.safeParse({ fileName: ' SKILL.md ', content: '# A\nB' }).data?.fileName
+      ImportInstructionSkillInputSchema.safeParse({ fileName: ' SKILL.md ', content: '# A\nB' })
+        .data?.fileName
     ).toBe('SKILL.md');
-    const tooLong = ImportSkillInputSchema.safeParse({
+    const tooLong = ImportInstructionSkillInputSchema.safeParse({
       content: 'x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH + 1)
     });
     expect(tooLong.error?.issues[0]?.message).toBe('A skill passa do limite de 10.000 caracteres.');
-    expect(ImportSkillInputSchema.safeParse({ content: '' }).error?.issues[0]?.message).toMatch(
-      /Envie um arquivo/
-    );
+    expect(
+      ImportInstructionSkillInputSchema.safeParse({ content: '' }).error?.issues[0]?.message
+    ).toMatch(/Envie um arquivo/);
 
-    expect(UpdateSkillInputSchema.safeParse({ enabled: false }).success).toBe(true);
-    expect(UpdateSkillInputSchema.safeParse({ name: '  Novo  ' }).data).toEqual({ name: 'Novo' });
-    expect(UpdateSkillInputSchema.safeParse({}).error?.issues[0]?.message).toBe(
+    expect(UpdateInstructionSkillInputSchema.safeParse({ enabled: false }).success).toBe(true);
+    expect(UpdateInstructionSkillInputSchema.safeParse({ name: '  Novo  ' }).data).toEqual({
+      name: 'Novo'
+    });
+    expect(UpdateInstructionSkillInputSchema.safeParse({}).error?.issues[0]?.message).toBe(
       'Nada para atualizar.'
     );
-    expect(UpdateSkillInputSchema.safeParse({ name: '  ' }).error?.issues[0]?.message).toBe(
-      'Informe um nome para a skill.'
-    );
+    expect(
+      UpdateInstructionSkillInputSchema.safeParse({ name: '  ' }).error?.issues[0]?.message
+    ).toBe('Informe um nome para a skill.');
   });
 
   it('accepts a stored skill with warnings', () => {

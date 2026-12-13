@@ -38,6 +38,6 @@ export function extractGeneric(doc: Document, url: string): ExtractedJob {
     sourceLabel: SOURCE_LABELS.generic,
     url,
     title,
-    text: bestText.slice(0, MAX_JOB_TEXT_LENGTH)
+    rawJobText: bestText.slice(0, MAX_JOB_TEXT_LENGTH)
   };
 }

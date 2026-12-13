@@ -28,7 +28,7 @@
 
   const sidebar = Sidebar.useSidebar();
 
-  const profileName = $derived(appState.profile?.profile.fullName.trim() || 'Perfil local');
+  const profileName = $derived(appState.profile?.basics.fullName.trim() || 'Perfil local');
   const pendingCount = $derived(appState.applications.filter(needsAttention).length);
   const listStats = $derived(computeHistoryStats(appState.applications));
   /** The list being viewed, so its shortcut is highlighted even when the URL has no tab. */
@@ -41,7 +41,7 @@
     { tab: 'closed' as const, label: 'Encerradas', count: listStats.closed }
   ] satisfies { tab: HistoryTab; label: string; count: number }[]);
   const profileInitials = $derived.by(() => {
-    const raw = appState.profile?.profile.fullName.trim();
+    const raw = appState.profile?.basics.fullName.trim();
     if (!raw) return 'PL';
     const parts = raw.split(/\s+/).filter(Boolean);
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
@@ -127,7 +127,7 @@
   );
 
   const profileSubtitle = $derived(
-    appState.profile?.profile.headline.trim() || appState.profile?.profile.email.trim() || ''
+    appState.profile?.basics.headline.trim() || appState.profile?.basics.email.trim() || ''
   );
 
   async function goTo(path: string) {

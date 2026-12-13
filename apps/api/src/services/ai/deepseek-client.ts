@@ -62,14 +62,14 @@ export interface ResumeSizeTarget {
 }
 
 /** A user's writing preference (tone, emphasis, format), imported from a SKILL.md. */
-export interface UserSkill {
+export interface PromptInstructionSkill {
   name: string;
   body: string;
 }
 
 /** Skills only reach the payload when there are any, so prompts without them stay unchanged. */
-function userSkillsField(userSkills: UserSkill[]) {
-  return userSkills.length ? { userSkills } : {};
+function instructionSkillsField(instructionSkills: PromptInstructionSkill[]) {
+  return instructionSkills.length ? { instructionSkills } : {};
 }
 
 /** Current size of a plan and, when there is a target, its word budget. */
@@ -149,7 +149,7 @@ export interface DeepSeekClientInterface {
     model: DeepSeekModel,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
-    userSkills?: UserSkill[]
+    instructionSkills?: PromptInstructionSkill[]
   ): Promise<TailoringPlan>;
   refineTailoring(
     profile: FullProfile,
@@ -160,7 +160,7 @@ export interface DeepSeekClientInterface {
     fit?: FitAssessment,
     requirementIds?: string[],
     size?: ResumeSizeTarget,
-    userSkills?: UserSkill[]
+    instructionSkills?: PromptInstructionSkill[]
   ): Promise<TailoringPlan>;
 }
 
@@ -347,9 +347,9 @@ export class DeepSeekService implements DeepSeekClientInterface {
     model: DeepSeekModel,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
-    userSkills: UserSkill[] = []
+    instructionSkills: PromptInstructionSkill[] = []
   ): Promise<TailoringPlan> {
-    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size, userSkills);
+    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size, instructionSkills);
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
     const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
@@ -362,7 +362,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         masterProfile,
         timeline: profileTimeline(profile, this.now()),
         resumeSize: resumeSize(basePlan(profile), size),
-        ...userSkillsField(userSkills)
+        ...instructionSkillsField(instructionSkills)
       }),
       proposalSchema,
       (patch) => proposal.feedback(patch)
@@ -382,13 +382,13 @@ export class DeepSeekService implements DeepSeekClientInterface {
     model: DeepSeekModel,
     fit: FitAssessment,
     size?: ResumeSizeTarget,
-    userSkills: UserSkill[] = []
+    instructionSkills: PromptInstructionSkill[] = []
   ): Promise<TailoringPlan> {
     const masterProfile = projectProfile(profile);
     const requirements = fit.requirements.map(
-      ({ id, requirement, priority, status, evidenceIds, focus }) => ({
+      ({ id, text, priority, status, evidenceIds, focus }) => ({
         id,
-        requirement,
+        text,
         priority,
         status,
         evidenceIds,
@@ -404,7 +404,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         requirements,
         masterProfile,
         resumeSize: resumeSize(basePlan(profile), size),
-        ...userSkillsField(userSkills)
+        ...instructionSkillsField(instructionSkills)
       }),
       diagnosedProposalSchema,
       (patch) => proposal.feedback(patch)
@@ -433,7 +433,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     fit?: FitAssessment,
     requirementIds: string[] = [],
     size?: ResumeSizeTarget,
-    userSkills: UserSkill[] = []
+    instructionSkills: PromptInstructionSkill[] = []
   ): Promise<TailoringPlan> {
     // Edits made for this application (role, company, dates…) are the facts this résumé states.
     const masterProfile = projectProfile(applyResumeEdits(profile, currentPlan.resumeEdits));
@@ -445,9 +445,9 @@ export class DeepSeekService implements DeepSeekClientInterface {
         status: 'missing' as const,
         evidenceIds: []
       }))
-    ).map(({ id, requirement, priority, status, evidenceIds }) => ({
+    ).map(({ id, text, priority, status, evidenceIds }) => ({
       id,
-      requirement,
+      text,
       priority,
       status,
       evidenceIds
@@ -507,7 +507,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
           selectedLanguageIds
         },
         resumeSize: resumeSize(currentPlan, size),
-        ...userSkillsField(userSkills)
+        ...instructionSkillsField(instructionSkills)
       }),
       planPatchSchema,
       (patch) => {

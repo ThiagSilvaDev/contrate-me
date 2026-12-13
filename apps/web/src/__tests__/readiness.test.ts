@@ -4,7 +4,7 @@ import { evaluateProfileReadiness } from '../lib/readiness.js';
 
 function createBaseProfile(overrides: Partial<FullProfile> = {}): FullProfile {
   return {
-    profile: {
+    basics: {
       id: 'default-profile',
       fullName: '',
       headline: '',
@@ -44,8 +44,8 @@ describe('evaluateProfileReadiness', () => {
 
   it('treats whitespace-only names and empty skill categories as incomplete', () => {
     const profile = createBaseProfile({
-      profile: {
-        ...createBaseProfile().profile,
+      basics: {
+        ...createBaseProfile().basics,
         fullName: '   '
       },
       skillCategories: [
@@ -69,8 +69,8 @@ describe('evaluateProfileReadiness', () => {
 
   it('marks profile ready for applications with name and at least one experience or project', () => {
     const withProject = createBaseProfile({
-      profile: {
-        ...createBaseProfile().profile,
+      basics: {
+        ...createBaseProfile().basics,
         fullName: 'Marina Silva'
       },
       projects: [
@@ -104,8 +104,8 @@ describe('evaluateProfileReadiness', () => {
 
   it('reaches 100% readiness when all four core sections are filled', () => {
     const completeProfile = createBaseProfile({
-      profile: {
-        ...createBaseProfile().profile,
+      basics: {
+        ...createBaseProfile().basics,
         fullName: 'Marina Silva'
       },
       experiences: [

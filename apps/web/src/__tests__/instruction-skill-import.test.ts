@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_INSTRUCTION_SKILL_CONTENT_LENGTH } from '@contrate-me/shared';
 import { ApiError } from '../lib/api/index.js';
 import {
-  SKILL_TOO_LONG_MESSAGE,
+  INSTRUCTION_SKILL_TOO_LONG_MESSAGE,
   isMarkdownFileName,
-  readSkillFile,
-  skillErrorMessage,
-  validateSkillContent
-} from '../features/settings/skill-import.js';
+  readInstructionSkillFile,
+  instructionSkillErrorMessage,
+  validateInstructionSkillContent
+} from '../features/settings/instruction-skill-import.js';
 
 class FakeFileReader {
   static nextResult: string | null = '';
@@ -47,15 +47,21 @@ afterEach(() => {
 
 describe('skill import helpers', () => {
   it('uses the same pt-BR limit message as the API', () => {
-    expect(SKILL_TOO_LONG_MESSAGE).toBe('A skill passa do limite de 10.000 caracteres.');
+    expect(INSTRUCTION_SKILL_TOO_LONG_MESSAGE).toBe(
+      'A skill passa do limite de 10.000 caracteres.'
+    );
   });
 
   it('validates pasted text before sending it', () => {
-    expect(validateSkillContent('   \n')).toBe('Cole o texto da skill ou escolha um arquivo .md.');
-    expect(validateSkillContent('x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH))).toBeNull();
-    expect(validateSkillContent('x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH + 1))).toBe(
-      SKILL_TOO_LONG_MESSAGE
+    expect(validateInstructionSkillContent('   \n')).toBe(
+      'Cole o texto da skill ou escolha um arquivo .md.'
     );
+    expect(
+      validateInstructionSkillContent('x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH))
+    ).toBeNull();
+    expect(
+      validateInstructionSkillContent('x'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH + 1))
+    ).toBe(INSTRUCTION_SKILL_TOO_LONG_MESSAGE);
   });
 
   it('accepts only .md file names', () => {
@@ -69,7 +75,7 @@ describe('skill import helpers', () => {
     stubReader('---\nname: Tom direto\n---\nEscreva frases curtas.');
     const file = fakeFile('SKILL.md', 40);
 
-    await expect(readSkillFile(file)).resolves.toEqual({
+    await expect(readInstructionSkillFile(file)).resolves.toEqual({
       fileName: 'SKILL.md',
       content: '---\nname: Tom direto\n---\nEscreva frases curtas.'
     });
@@ -78,7 +84,7 @@ describe('skill import helpers', () => {
 
   it('rejects other file types without reading them', async () => {
     stubReader('texto');
-    await expect(readSkillFile(fakeFile('skill.txt', 5))).rejects.toThrow(
+    await expect(readInstructionSkillFile(fakeFile('skill.txt', 5))).rejects.toThrow(
       'Escolha um arquivo .md.'
     );
     expect(FakeFileReader.reads).toHaveLength(0);
@@ -87,22 +93,24 @@ describe('skill import helpers', () => {
   it('rejects files that can never fit the limit without reading them', async () => {
     stubReader('texto');
     await expect(
-      readSkillFile(fakeFile('big.md', MAX_INSTRUCTION_SKILL_CONTENT_LENGTH * 4 + 1))
-    ).rejects.toThrow(SKILL_TOO_LONG_MESSAGE);
+      readInstructionSkillFile(fakeFile('big.md', MAX_INSTRUCTION_SKILL_CONTENT_LENGTH * 4 + 1))
+    ).rejects.toThrow(INSTRUCTION_SKILL_TOO_LONG_MESSAGE);
     expect(FakeFileReader.reads).toHaveLength(0);
   });
 
   it('rejects empty, too long and unreadable files with pt-BR messages', async () => {
     stubReader('  \n');
-    await expect(readSkillFile(fakeFile('vazio.md', 3))).rejects.toThrow('O arquivo está vazio.');
+    await expect(readInstructionSkillFile(fakeFile('vazio.md', 3))).rejects.toThrow(
+      'O arquivo está vazio.'
+    );
 
     stubReader('é'.repeat(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH + 1));
-    await expect(readSkillFile(fakeFile('longo.md', 20_002))).rejects.toThrow(
-      SKILL_TOO_LONG_MESSAGE
+    await expect(readInstructionSkillFile(fakeFile('longo.md', 20_002))).rejects.toThrow(
+      INSTRUCTION_SKILL_TOO_LONG_MESSAGE
     );
 
     stubReader(null, true);
-    await expect(readSkillFile(fakeFile('falha.md', 10))).rejects.toThrow(
+    await expect(readInstructionSkillFile(fakeFile('falha.md', 10))).rejects.toThrow(
       'Não foi possível ler o arquivo.'
     );
   });
@@ -112,12 +120,14 @@ describe('skill import helpers', () => {
       'Você já tem 30 skills salvas. Exclua uma antes de importar outra.',
       400
     );
-    expect(skillErrorMessage(apiError, 'Falhou.')).toBe(
+    expect(instructionSkillErrorMessage(apiError, 'Falhou.')).toBe(
       'Você já tem 30 skills salvas. Exclua uma antes de importar outra.'
     );
-    expect(skillErrorMessage(new TypeError('Failed to fetch'), 'Falhou.')).toBe('Falhou.');
-    expect(skillErrorMessage('boom', 'Falhou.')).toBe('Falhou.');
-    expect(skillErrorMessage(new Error('Escolha um arquivo .md.'), 'Falhou.')).toBe(
+    expect(instructionSkillErrorMessage(new TypeError('Failed to fetch'), 'Falhou.')).toBe(
+      'Falhou.'
+    );
+    expect(instructionSkillErrorMessage('boom', 'Falhou.')).toBe('Falhou.');
+    expect(instructionSkillErrorMessage(new Error('Escolha um arquivo .md.'), 'Falhou.')).toBe(
       'Escolha um arquivo .md.'
     );
   });

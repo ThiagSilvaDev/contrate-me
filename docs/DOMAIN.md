@@ -138,7 +138,7 @@ An **Application** is one attempt to apply to one job. It aggregates, as JSON co
 ```text
 TailoringPlan
 ├─ matchScore (0–100, app-computed)
-├─ requirementAssessments[] { requirement, priority, status, evidenceIds }
+├─ requirementAssessments[] { text, priority, status, evidenceIds }
 ├─ strengths[], gaps[]            ← derived from assessments
 ├─ strategySummary, reasoningContent
 ├─ summary                        { included, original, proposed, finalText, decision, reason }
@@ -176,11 +176,11 @@ InstructionSkill
 └─ createdAt, updatedAt
 ```
 
-- **Parsing** (`parseSkillMarkdown`, pure, shared by web preview and API): only flat `key: value` frontmatter is read (plus quoted values and `|`/`>` blocks), with no YAML dependency. `name` falls back to the file name (except the generic `SKILL.md`), then to the first `# heading`; with none of them the import fails.
+- **Parsing** (`parseInstructionSkillMarkdown`, pure, shared by web preview and API): only flat `key: value` frontmatter is read (plus quoted values and `|`/`>` blocks), with no YAML dependency. `name` falls back to the file name (except the generic `SKILL.md`), then to the first `# heading`; with none of them the import fails.
 - **Rejected imports**: content over the limit, a frontmatter that opens with `---` and never closes, an empty body, or no name.
 - **Warnings never block** an import; the body is kept as written. Codes: `tools` (`allowed-tools`/`tools` in the frontmatter), `bundled-files` (mentions `scripts/`, `references/`, `assets/`), `code-blocks` (shell or Python blocks), `relative-links`, `name-truncated`, `description-truncated`. They tell the user that tools, scripts and attached files are not available here.
 - **Limits** (`packages/shared/src/domain/constants.ts`): content ≤ 10 000 chars (`MAX_INSTRUCTION_SKILL_CONTENT_LENGTH`), name ≤ 80 and description ≤ 300 (longer values are truncated with a warning), at most 30 saved skills and 3 per application.
-- **Snapshot**: when an application is created, the chosen skills are copied into `applications.instruction_skills_json` as `[{id, name, body}]`. Editing, disabling or deleting a skill later never changes an existing application; the skills of an application cannot be changed after creation. The review shows their names (`ApplicationDetail.appliedSkills: [{id, name}]`, without the body).
+- **Snapshot**: when an application is created, the chosen skills are copied into `applications.instruction_skills_json` as `[{id, name, body}]`. Editing, disabling or deleting a skill later never changes an existing application; the skills of an application cannot be changed after creation. The review shows their names (`ApplicationDetail.appliedInstructionSkills: [{id, name}]`, without the body).
 
 ---
 
@@ -296,9 +296,9 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.8 Instruction skills
 
-- **Skills never authorize facts.** A skill may change only tone, emphasis and format. It ranks below every truthfulness rule of §4.1 and never authorizes facts, numbers, terms or ids outside the Master Profile, nor a different JSON shape. The prompt says so (`userSkills` rule in `writingRules`), but the guarantee is deterministic: every rewrite still passes the evidence guard and the plan patcher, so an invented number or unknown id is dropped even when the model obeys the skill. Known limit: the term guard knows only job and profile terms, so a technology that neither the job nor the profile names is held back by the prompt alone.
-- **Selection at creation** (`skillIds` on `POST /api/applications`): absent → the enabled skills, in import order, capped at 3; `[]` → none; an unknown id or more than 3 ids → 400 before any AI call.
-- **Where skills are used**: only the proposal (`proposeTailoring`, `proposeFromFit`) and refinement (`refineTailoring`) receive them, as `userSkills: [{name, body}]`. Job analysis and fit assessment never see them, so skills cannot change the diagnosis or the match score.
+- **Skills never authorize facts.** A skill may change only tone, emphasis and format. It ranks below every truthfulness rule of §4.1 and never authorizes facts, numbers, terms or ids outside the Master Profile, nor a different JSON shape. The prompt says so (`instructionSkills` rule in `writingRules`), but the guarantee is deterministic: every rewrite still passes the evidence guard and the plan patcher, so an invented number or unknown id is dropped even when the model obeys the skill. Known limit: the term guard knows only job and profile terms, so a technology that neither the job nor the profile names is held back by the prompt alone.
+- **Selection at creation** (`instructionSkillIds` on `POST /api/applications`): absent → the enabled skills, in import order, capped at 3; `[]` → none; an unknown id or more than 3 ids → 400 before any AI call.
+- **Where skills are used**: only the proposal (`proposeTailoring`, `proposeFromFit`) and refinement (`refineTailoring`) receive them, as `instructionSkills: [{name, body}]`. Job analysis and fit assessment never see them, so skills cannot change the diagnosis or the match score.
 - **Precedence**: a refinement instruction from the user wins over a skill.
 - Out of scope: running scripts or tools, importing folders, a marketplace, versioning, automatic skill selection, and changing the skills of an existing application.
 
@@ -328,14 +328,14 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 
 ## 7. Glossary of Invariant Owners
 
-| Invariant                         | Enforced in                                                     |
-| --------------------------------- | --------------------------------------------------------------- |
-| Schema/contract validity          | `packages/shared/src/schemas/*`, `completeJson` (Zod + 1 retry) |
-| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                    |
-| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                      |
-| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`               |
-| Text resolution                   | `packages/shared/src/domain/proposal.ts`                        |
-| Plan → resume materialization     | `apps/api/src/services/resume-builder.ts`                       |
-| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                |
-| SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                  |
-| Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseSkills`) |
+| Invariant                         | Enforced in                                                                |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| Schema/contract validity          | `packages/shared/src/schemas/*`, `completeJson` (Zod + 1 retry)            |
+| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                               |
+| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                                 |
+| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                          |
+| Text resolution                   | `packages/shared/src/domain/proposal.ts`                                   |
+| Plan → resume materialization     | `apps/api/src/services/resume-builder.ts`                                  |
+| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                           |
+| SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                             |
+| Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`) |

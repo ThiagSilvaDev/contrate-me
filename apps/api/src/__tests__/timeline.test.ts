@@ -19,7 +19,7 @@ function experience(id: string, startDate: string, endDate: string, isCurrent = 
 
 function profileWith(experiences: ReturnType<typeof experience>[]): FullProfile {
   return {
-    profile: {
+    basics: {
       id: 'default-profile',
       fullName: '',
       headline: '',

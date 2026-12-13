@@ -91,7 +91,7 @@ export function extractJsonLd(doc: Document, url: string): ExtractedJob | null {
           url,
           title,
           company,
-          text: combined
+          rawJobText: combined
         };
       }
     } catch {

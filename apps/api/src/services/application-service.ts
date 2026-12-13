@@ -4,7 +4,7 @@ import {
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MIN_JOB_TEXT_LENGTH,
   canBeSubmitted,
-  type AppliedSkillSnapshot,
+  type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
   type ApplicationStatus,
   type ApplicationSummary,
@@ -36,14 +36,18 @@ import {
   getEffectiveDefaultModel,
   getTargetPages
 } from '../repositories/settings-repository.js';
-import { listSkills } from '../repositories/skill-repository.js';
+import { listInstructionSkills } from '../repositories/instruction-skill-repository.js';
 import {
   deleteArtifact,
   persistResumeArtifact,
   readArtifact,
   sanitizeFilename
 } from './artifact-storage.js';
-import type { DeepSeekClientInterface, ResumeSizeTarget, UserSkill } from './ai/index.js';
+import type {
+  DeepSeekClientInterface,
+  ResumeSizeTarget,
+  PromptInstructionSkill
+} from './ai/index.js';
 import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
 import { buildResumeDataFromPlan } from './resume-builder.js';
@@ -95,17 +99,20 @@ function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
  * Freezes the skills a new application uses. Without a choice it takes the enabled
  * skills, up to the per-application limit; an explicit list must name saved skills.
  */
-function chooseSkills(db: AppDatabase, skillIds?: string[]): AppliedSkillSnapshot[] {
-  const saved = listSkills(db);
-  const snapshot = ({ id, name, body }: AppliedSkillSnapshot) => ({ id, name, body });
-  if (skillIds === undefined) {
+function chooseInstructionSkills(
+  db: AppDatabase,
+  instructionSkillIds?: string[]
+): AppliedInstructionSkillSnapshot[] {
+  const saved = listInstructionSkills(db);
+  const snapshot = ({ id, name, body }: AppliedInstructionSkillSnapshot) => ({ id, name, body });
+  if (instructionSkillIds === undefined) {
     return saved
       .filter(({ enabled }) => enabled)
       .slice(0, MAX_INSTRUCTION_SKILLS_PER_APPLICATION)
       .map(snapshot);
   }
   const byId = new Map(saved.map((skill) => [skill.id, skill]));
-  return [...new Set(skillIds)].map((skillId) => {
+  return [...new Set(instructionSkillIds)].map((skillId) => {
     const skill = byId.get(skillId);
     if (!skill) {
       throw new HttpError(400, 'Skill não encontrada. Atualize a lista de skills e tente de novo.');
@@ -115,8 +122,10 @@ function chooseSkills(db: AppDatabase, skillIds?: string[]): AppliedSkillSnapsho
 }
 
 /** The writing preferences sent to the proposal and refinement steps. */
-function rowUserSkills(row: ApplicationRow): UserSkill[] {
-  return applicationRepo.appliedSkillSnapshots(row).map(({ name, body }) => ({ name, body }));
+function rowInstructionSkills(row: ApplicationRow): PromptInstructionSkill[] {
+  return applicationRepo
+    .appliedInstructionSkillSnapshots(row)
+    .map(({ name, body }) => ({ name, body }));
 }
 
 function rowFit(row: ApplicationRow): FitAssessment | null {
@@ -135,13 +144,13 @@ function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
 function carryFocus(next: FitAssessment, previous: FitAssessment | null): FitAssessment {
   if (!previous) return next;
   const focus = new Map(
-    previous.requirements.map(({ requirement, focus }) => [normalizeLookupKey(requirement), focus])
+    previous.requirements.map(({ text, focus }) => [normalizeLookupKey(text), focus])
   );
   return {
     ...next,
     requirements: next.requirements.map((item) => ({
       ...item,
-      focus: focus.get(normalizeLookupKey(item.requirement)) ?? item.focus
+      focus: focus.get(normalizeLookupKey(item.text)) ?? item.focus
     }))
   };
 }
@@ -274,7 +283,7 @@ export class ApplicationService {
     const { db, config, scraper, deepseek } = this.deps;
     ensureDefaultRecords(db);
     // Resolved before any network call, so an invalid choice fails fast.
-    const skills = chooseSkills(db, input.skillIds);
+    const skills = chooseInstructionSkills(db, input.instructionSkillIds);
 
     const model = input.model ?? getEffectiveDefaultModel(db, config);
     let rawJobText = input.rawJobText;
@@ -375,7 +384,7 @@ export class ApplicationService {
       model,
       storedFit ?? undefined,
       sizeTarget(db, row),
-      rowUserSkills(row)
+      rowInstructionSkills(row)
     );
     // Without a prior diagnosis the proposal assessed the requirements itself.
     const legacyFit = fitFromPlan(plan);
@@ -424,7 +433,7 @@ export class ApplicationService {
       storedFit ?? undefined,
       input.requirementIds,
       sizeTarget(db, row),
-      rowUserSkills(row)
+      rowInstructionSkills(row)
     );
 
     const updated = applicationRepo.updateById(db, row.id, {

@@ -27,7 +27,7 @@ export function evaluateProfileReadiness(profile: FullProfile | null): ProfileRe
     };
   }
 
-  const hasBasicIdentity = Boolean(profile.profile.fullName.trim());
+  const hasBasicIdentity = Boolean(profile.basics.fullName.trim());
   const hasExperiencesOrProjects = profile.experiences.length > 0 || profile.projects.length > 0;
   const hasSkills = profile.skillCategories.some((cat) => cat.skills.length > 0);
   const hasEducation = profile.educations.length > 0;

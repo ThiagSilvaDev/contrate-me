@@ -45,10 +45,10 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
     const parsed = CreateApplicationInputSchema.safeParse(request.body);
     if (!parsed.success) {
       // The skill limit has its own message; other errors keep the generic one.
-      const skillLimit = parsed.error.issues.find(
-        (issue) => issue.path[0] === 'skillIds' && issue.code === 'too_big'
+      const instructionSkillLimit = parsed.error.issues.find(
+        (issue) => issue.path[0] === 'instructionSkillIds' && issue.code === 'too_big'
       );
-      throw new HttpError(400, skillLimit?.message ?? 'Dados inválidos', {
+      throw new HttpError(400, instructionSkillLimit?.message ?? 'Dados inválidos', {
         details: parsed.error.flatten()
       });
     }

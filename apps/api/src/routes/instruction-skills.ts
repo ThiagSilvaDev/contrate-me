@@ -1,20 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import {
-  ImportSkillInputSchema,
+  ImportInstructionSkillInputSchema,
   MAX_SAVED_INSTRUCTION_SKILLS,
-  parseSkillMarkdown,
-  UpdateSkillInputSchema
+  parseInstructionSkillMarkdown,
+  UpdateInstructionSkillInputSchema
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';
 import {
-  countSkills,
-  createSkill,
-  deleteSkill,
-  listSkills,
-  updateSkill
-} from '../repositories/skill-repository.js';
+  countInstructionSkills,
+  createInstructionSkill,
+  deleteInstructionSkill,
+  listInstructionSkills,
+  updateInstructionSkill
+} from '../repositories/instruction-skill-repository.js';
 
 const NOT_FOUND_MESSAGE = 'Skill não encontrada';
 
@@ -22,7 +22,7 @@ const NOT_FOUND_MESSAGE = 'Skill não encontrada';
  * Like `parseBodyOrThrow`, but surfaces the schema's own pt-BR message (size, empty content,
  * name) as the error; Zod's English type errors fall back to `fallbackMessage`.
  */
-function parseSkillBody<S extends z.ZodTypeAny>(
+function parseInstructionSkillBody<S extends z.ZodTypeAny>(
   schema: S,
   body: unknown,
   fallbackMessage: string
@@ -35,41 +35,45 @@ function parseSkillBody<S extends z.ZodTypeAny>(
   throw new HttpError(400, ownMessage ?? fallbackMessage, { details: parsed.error.flatten() });
 }
 
-export function registerSkillRoutes(app: FastifyInstance, db: AppDatabase): void {
-  app.get('/api/skills', async () => {
-    return listSkills(db);
+export function registerInstructionSkillRoutes(app: FastifyInstance, db: AppDatabase): void {
+  app.get('/api/instruction-skills', async () => {
+    return listInstructionSkills(db);
   });
 
-  app.post('/api/skills', async (request, reply) => {
-    const input = parseSkillBody(
-      ImportSkillInputSchema,
+  app.post('/api/instruction-skills', async (request, reply) => {
+    const input = parseInstructionSkillBody(
+      ImportInstructionSkillInputSchema,
       request.body,
       'Envie um arquivo .md ou cole o conteúdo da skill.'
     );
-    if (countSkills(db) >= MAX_SAVED_INSTRUCTION_SKILLS) {
+    if (countInstructionSkills(db) >= MAX_SAVED_INSTRUCTION_SKILLS) {
       throw new HttpError(
         400,
         `Você já tem ${MAX_SAVED_INSTRUCTION_SKILLS} skills salvas. Exclua uma antes de importar outra.`
       );
     }
-    const parsed = parseSkillMarkdown(input.content, input.fileName);
+    const parsed = parseInstructionSkillMarkdown(input.content, input.fileName);
     if (!parsed.ok) {
       throw new HttpError(400, parsed.error);
     }
-    return reply.code(201).send(createSkill(db, parsed.skill));
+    return reply.code(201).send(createInstructionSkill(db, parsed.skill));
   });
 
-  app.patch<{ Params: { id: string } }>('/api/skills/:id', async (request) => {
-    const input = parseSkillBody(UpdateSkillInputSchema, request.body, 'Dados da skill inválidos.');
-    const skill = updateSkill(db, request.params.id, input);
+  app.patch<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
+    const input = parseInstructionSkillBody(
+      UpdateInstructionSkillInputSchema,
+      request.body,
+      'Dados da skill inválidos.'
+    );
+    const skill = updateInstructionSkill(db, request.params.id, input);
     if (!skill) {
       throw new HttpError(404, NOT_FOUND_MESSAGE);
     }
     return skill;
   });
 
-  app.delete<{ Params: { id: string } }>('/api/skills/:id', async (request) => {
-    if (!deleteSkill(db, request.params.id)) {
+  app.delete<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
+    if (!deleteInstructionSkill(db, request.params.id)) {
       throw new HttpError(404, NOT_FOUND_MESSAGE);
     }
     return { ok: true };

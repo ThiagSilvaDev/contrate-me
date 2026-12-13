@@ -10,7 +10,7 @@ import { profileEvidence, type ProjectedProfile } from './evidence-guard.js';
 
 export interface JobRequirement {
   id: string;
-  requirement: string;
+  text: string;
   priority: 'required' | 'preferred';
 }
 
@@ -44,7 +44,7 @@ export function jobRequirements(job: JobAnalysis): JobRequirement[] {
       const key = normalizeLookupKey(requirement);
       if (seen.has(key)) return [];
       seen.add(key);
-      return [{ id: `requirement-${seen.size}`, requirement, priority }];
+      return [{ id: `requirement-${seen.size}`, text: requirement, priority }];
     });
   return [
     ...collect(job.mustHaveRequirements, 'required'),
@@ -57,7 +57,7 @@ export function jobRequirements(job: JobAnalysis): JobRequirement[] {
  * skill lists. They can show a requirement partially, never prove it.
  */
 function declaredEvidenceIds(profile: ProjectedProfile): Set<string> {
-  return new Set([profile.profile.id, ...profile.skillCategories.map(({ id }) => id)]);
+  return new Set([profile.basics.id, ...profile.skillCategories.map(({ id }) => id)]);
 }
 
 /**
@@ -76,7 +76,7 @@ export function evaluateFit(
   let total = 0;
   let points = 0;
   const assessed: FitRequirement[] = requirements.map((item) => {
-    const { id, requirement, priority } = item;
+    const { id, text, priority } = item;
     const assessment = byId.get(id);
     const evidenceIds = [
       ...new Set(assessment?.evidenceIds.filter((evidenceId) => evidence.has(evidenceId)))
@@ -91,7 +91,7 @@ export function evaluateFit(
     points += weight * (status === 'supported' ? 1 : status === 'partial' ? 0.5 : 0);
     return {
       id,
-      requirement,
+      text,
       priority,
       status,
       evidenceIds: status === 'missing' ? [] : evidenceIds,

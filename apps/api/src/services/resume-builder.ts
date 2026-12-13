@@ -16,9 +16,9 @@ type Profile = FullProfile;
  */
 
 function toResumeProfile(
-  profile: Profile['profile'],
+  profile: Profile['basics'],
   summary: string
-): TailoredResumeData['profile'] {
+): TailoredResumeData['basics'] {
   return {
     fullName: profile.fullName,
     headline: profile.headline,
@@ -111,7 +111,7 @@ function approvedBulletTexts(bullets: TailoringPlan['experiences'][number]['bull
 /** The whole profile, untouched (used for template previews). */
 export function buildResumeDataFromProfile(fullProfile: FullProfile): TailoredResumeData {
   return {
-    profile: toResumeProfile(fullProfile.profile, fullProfile.profile.summary),
+    basics: toResumeProfile(fullProfile.basics, fullProfile.basics.summary),
     experiences: fullProfile.experiences.map((exp) =>
       toResumeExperience(exp, bulletTexts(exp.bullets))
     ),
@@ -139,8 +139,8 @@ export function buildResumeDataFromPlan(
   const languageIds = new Set(plan.selectedLanguageIds);
 
   return {
-    profile: toResumeProfile(
-      reviewedProfile.profile,
+    basics: toResumeProfile(
+      reviewedProfile.basics,
       plan.summary.included ? resolveProposalText(plan.summary) : ''
     ),
     // Plan entries whose record no longer exists in the profile are ignored.

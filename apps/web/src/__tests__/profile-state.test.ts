@@ -21,7 +21,7 @@ import {
 
 function createSampleProfile(): FullProfile {
   return {
-    profile: {
+    basics: {
       id: 'default-profile',
       fullName: 'Marina Silva',
       headline: 'Engenheira Full-Stack',

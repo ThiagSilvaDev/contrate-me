@@ -183,7 +183,7 @@
                           row.requirement.priority === 'required' && 'font-semibold'
                         ]}
                       >
-                        {row.requirement.requirement}
+                        {row.requirement.text}
                       </span>
                       <span class="text-muted-foreground text-[11px]">
                         {PRIORITY_LABEL[row.requirement.priority]}
@@ -249,7 +249,7 @@
                   <button
                     type="button"
                     onclick={() => ask(row)}
-                    aria-label={`Pedir à IA para destacar ${row.requirement.requirement}`}
+                    aria-label={`Pedir à IA para destacar ${row.requirement.text}`}
                     title="Pedir à IA"
                     class="text-primary hover:bg-primary/10 inline-flex size-7 shrink-0 items-center justify-center self-start rounded-md transition"
                   >

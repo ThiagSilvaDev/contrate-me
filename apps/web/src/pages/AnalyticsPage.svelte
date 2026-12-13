@@ -51,7 +51,7 @@
       label: 'Taxa de resposta',
       value: responses.responseRate !== null ? `${responses.responseRate}%` : '—',
       hint: responses.submitted
-        ? `${responses.responses} de ${responses.submitted} enviadas`
+        ? `${responses.responded} de ${responses.submitted} enviadas`
         : 'Registre o primeiro envio em Candidaturas',
       detail: responses.awaiting ? `${responses.awaiting} aguardando resposta` : undefined,
       icon: MessageSquareReply,

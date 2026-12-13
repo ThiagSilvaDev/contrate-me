@@ -1,12 +1,12 @@
 import { MAX_INSTRUCTION_SKILLS_PER_APPLICATION, type InstructionSkill } from '@contrate-me/shared';
 
 /** Same pt-BR message the API returns when more than the allowed skills are sent. */
-export const SKILL_SELECTION_LIMIT_MESSAGE = `Escolha no máximo ${MAX_INSTRUCTION_SKILLS_PER_APPLICATION} skills por candidatura.`;
+export const INSTRUCTION_SKILL_SELECTION_LIMIT_MESSAGE = `Escolha no máximo ${MAX_INSTRUCTION_SKILLS_PER_APPLICATION} skills por candidatura.`;
 
-type SkillRef = Pick<InstructionSkill, 'id' | 'enabled'>;
+type InstructionSkillRef = Pick<InstructionSkill, 'id' | 'enabled'>;
 
 /** Pre-selects the active skills in list order, capped like the API default. */
-export function defaultSkillSelection(skills: readonly SkillRef[]): string[] {
+export function defaultInstructionSkillSelection(skills: readonly InstructionSkillRef[]): string[] {
   return skills
     .filter((skill) => skill.enabled)
     .slice(0, MAX_INSTRUCTION_SKILLS_PER_APPLICATION)
@@ -14,7 +14,7 @@ export function defaultSkillSelection(skills: readonly SkillRef[]): string[] {
 }
 
 /** Checks or unchecks one skill; refuses to go past the per-application limit. */
-export function toggleSkillSelection(
+export function toggleInstructionSkillSelection(
   selected: readonly string[],
   id: string,
   checked: boolean
@@ -27,9 +27,9 @@ export function toggleSkillSelection(
   return { selected: [...selected, id], blocked: false };
 }
 
-/** The skillIds to send: chosen ids that still exist, in the saved list order. */
-export function selectedSkillIds(
-  skills: readonly SkillRef[],
+/** The instructionSkillIds to send: chosen ids that still exist, in the saved list order. */
+export function selectedInstructionSkillIds(
+  skills: readonly InstructionSkillRef[],
   selected: readonly string[]
 ): string[] {
   return skills.filter((skill) => selected.includes(skill.id)).map((skill) => skill.id);

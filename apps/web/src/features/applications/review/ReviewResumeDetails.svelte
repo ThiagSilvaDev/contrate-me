@@ -21,7 +21,7 @@
     onchange(Object.keys(edits).length ? edits : undefined);
   }
 
-  function replaceRecord<K extends Exclude<keyof ResumeEdits, 'profile'>>(
+  function replaceRecord<K extends Exclude<keyof ResumeEdits, 'basics'>>(
     key: K,
     id: string,
     value: NonNullable<ResumeEdits[K]>[string] | undefined
@@ -57,9 +57,9 @@
   <div class="divide-border divide-y px-4 pb-3 sm:px-5">
     <ReviewRecordFields
       title="Identificação e contato"
-      original={profile.profile}
-      edits={plan.resumeEdits?.profile}
-      onchange={(next) => replace('profile', next)}
+      original={profile.basics}
+      edits={plan.resumeEdits?.basics}
+      onchange={(next) => replace('basics', next)}
       fields={[
         { key: 'fullName', label: 'Nome completo', required: true, max: 160 },
         { key: 'headline', label: 'Título profissional', max: 200 },

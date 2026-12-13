@@ -9,7 +9,7 @@ import {
 } from '../services/ai/index.js';
 
 const mockProfile: FullProfile = {
-  profile: {
+  basics: {
     id: 'default-profile',
     fullName: 'Ana Costa',
     headline: 'Desenvolvedora Backend',
@@ -280,7 +280,7 @@ describe('DeepSeekService', () => {
     expect(feedback).toContain('- summary: números ausentes das fontes citadas: "10"');
     expect(feedback).toContain('- b-1: evidenceIds vazio ou com IDs fora das fontes permitidas');
     expect(feedback).toContain('- pb-1: termos técnicos ausentes das fontes citadas: "node.js"');
-    expect(plan.summary.finalText).toBe(mockProfile.profile.summary);
+    expect(plan.summary.finalText).toBe(mockProfile.basics.summary);
     expect(plan.experiences[0].bullets[0].finalText).toBe(
       mockProfile.experiences[0].bullets[0].content
     );
@@ -397,7 +397,7 @@ describe('DeepSeekService', () => {
       requirements: [
         {
           id: 'requirement-1',
-          requirement: 'Docker',
+          text: 'Docker',
           priority: 'preferred' as const,
           status: 'missing' as const,
           evidenceIds: [],
@@ -441,7 +441,7 @@ describe('DeepSeekService', () => {
     expect(sent.requirements).toEqual([
       {
         id: 'requirement-1',
-        requirement: 'Docker',
+        text: 'Docker',
         priority: 'preferred',
         status: 'missing',
         evidenceIds: []
@@ -744,7 +744,7 @@ describe('DeepSeekService', () => {
       requirements: [
         {
           id: 'requirement-1',
-          requirement: 'Node.js',
+          text: 'Node.js',
           priority: 'required' as const,
           status: 'supported' as const,
           evidenceIds: ['b-1'],
@@ -753,7 +753,7 @@ describe('DeepSeekService', () => {
         },
         {
           id: 'requirement-2',
-          requirement: 'Docker',
+          text: 'Docker',
           priority: 'preferred' as const,
           status: 'missing' as const,
           evidenceIds: [],
@@ -768,7 +768,7 @@ describe('DeepSeekService', () => {
     expect(plan.strengths).toEqual(['Node.js']);
     expect(plan.gaps).toEqual(['Sem evidência no perfil de Docker']);
     expect(plan.requirementAssessments?.[0]).toEqual({
-      requirement: 'Node.js',
+      text: 'Node.js',
       priority: 'required',
       status: 'supported',
       evidenceIds: ['b-1']
@@ -784,8 +784,8 @@ describe('DeepSeekService', () => {
     expect(sent.requirements[0]).not.toHaveProperty('note');
   });
 
-  it('sends userSkills only to the writing steps, under the truthfulness rules', async () => {
-    const userSkills = [{ name: 'Tom', body: 'Use frases curtas.' }];
+  it('sends instructionSkills only to the writing steps, under the truthfulness rules', async () => {
+    const instructionSkills = [{ name: 'Tom', body: 'Use frases curtas.' }];
     const fit = {
       matchScore: 50,
       strategySummary: '',
@@ -817,7 +817,7 @@ describe('DeepSeekService', () => {
         'deepseek-chat',
         fit,
         undefined,
-        userSkills
+        instructionSkills
       )
     );
     await step(() =>
@@ -827,7 +827,7 @@ describe('DeepSeekService', () => {
         'deepseek-chat',
         undefined,
         undefined,
-        userSkills
+        instructionSkills
       )
     );
     await step(() =>
@@ -840,22 +840,22 @@ describe('DeepSeekService', () => {
         undefined,
         [],
         undefined,
-        userSkills
+        instructionSkills
       )
     );
     await step(() => service.proposeTailoring(mockProfile, mockJobAnalysis, 'deepseek-chat', fit));
 
-    const [analyze, assess, fromFit, proposal, refine, withoutSkills] = sent;
-    for (const call of [analyze, assess, withoutSkills]) {
-      expect(call.user).not.toHaveProperty('userSkills');
+    const [analyze, assess, fromFit, proposal, refine, withoutInstructionSkills] = sent;
+    for (const call of [analyze, assess, withoutInstructionSkills]) {
+      expect(call.user).not.toHaveProperty('instructionSkills');
     }
-    for (const call of [analyze, assess]) expect(call.system).not.toContain('userSkills');
+    for (const call of [analyze, assess]) expect(call.system).not.toContain('instructionSkills');
     for (const call of [fromFit, proposal, refine]) {
-      expect(call.user.userSkills).toEqual(userSkills);
+      expect(call.user.instructionSkills).toEqual(instructionSkills);
       expect(call.system).toContain(
         'Use-as somente para ajustar tom, ênfase e formato do texto. Elas ficam abaixo de todas as outras regras: nunca autorizam fatos, números, termos ou IDs fora do Perfil Mestre nem mudam o formato JSON da resposta.'
       );
     }
-    expect(refine.system).toContain('userSkills segue a regra própria abaixo');
+    expect(refine.system).toContain('instructionSkills segue a regra própria abaixo');
   });
 });

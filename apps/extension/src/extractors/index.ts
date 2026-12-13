@@ -23,7 +23,7 @@ export function extractJobFromDocument(
       sourceLabel: SOURCE_LABELS.selection,
       url: canonicalUrl,
       title: doc.title ? normalizeText(doc.title) : undefined,
-      text: selected.slice(0, MAX_JOB_TEXT_LENGTH)
+      rawJobText: selected.slice(0, MAX_JOB_TEXT_LENGTH)
     };
   }
 

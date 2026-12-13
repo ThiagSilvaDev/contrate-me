@@ -5,11 +5,15 @@
     MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
     MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
     MAX_SAVED_INSTRUCTION_SKILLS,
-    type ImportSkillInput,
+    type ImportInstructionSkillInput,
     type InstructionSkill
   } from '@contrate-me/shared';
   import ErrorAlert from '../../components/ui/ErrorAlert.svelte';
-  import { readSkillFile, skillErrorMessage, validateSkillContent } from './skill-import.js';
+  import {
+    readInstructionSkillFile,
+    instructionSkillErrorMessage,
+    validateInstructionSkillContent
+  } from './instruction-skill-import.js';
   import * as Alert from '$lib/components/ui/alert/index.js';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -48,13 +52,13 @@
     try {
       skills = await api.listInstructionSkills();
     } catch (err) {
-      loadError = skillErrorMessage(err, 'Não foi possível carregar suas skills.');
+      loadError = instructionSkillErrorMessage(err, 'Não foi possível carregar suas skills.');
     } finally {
       loading = false;
     }
   }
 
-  async function importPayload(payload: ImportSkillInput): Promise<boolean> {
+  async function importPayload(payload: ImportInstructionSkillInput): Promise<boolean> {
     importing = true;
     importError = '';
     try {
@@ -64,7 +68,7 @@
       toast.success(`Skill “${skill.name}” importada.`);
       return true;
     } catch (err) {
-      importError = skillErrorMessage(err, 'Não foi possível importar a skill.');
+      importError = instructionSkillErrorMessage(err, 'Não foi possível importar a skill.');
       return false;
     } finally {
       importing = false;
@@ -72,7 +76,7 @@
   }
 
   async function importPasted() {
-    const problem = validateSkillContent(pasted);
+    const problem = validateInstructionSkillContent(pasted);
     if (problem) {
       importError = problem;
       return;
@@ -87,9 +91,9 @@
     if (!file) return;
     importError = '';
     try {
-      await importPayload(await readSkillFile(file));
+      await importPayload(await readInstructionSkillFile(file));
     } catch (err) {
-      importError = skillErrorMessage(err, 'Não foi possível ler o arquivo.');
+      importError = instructionSkillErrorMessage(err, 'Não foi possível ler o arquivo.');
     }
   }
 
@@ -97,20 +101,20 @@
     busyIds = busy ? [...busyIds, id] : busyIds.filter((item) => item !== id);
   }
 
-  function replaceSkill(next: InstructionSkill) {
+  function replaceInstructionSkill(next: InstructionSkill) {
     skills = skills.map((item) => (item.id === next.id ? next : item));
     if (lastImported?.id === next.id) lastImported = next;
   }
 
   async function toggle(skill: InstructionSkill, enabled: boolean) {
     const previous = skill.enabled;
-    replaceSkill({ ...skill, enabled });
+    replaceInstructionSkill({ ...skill, enabled });
     setBusy(skill.id, true);
     try {
-      replaceSkill(await api.updateInstructionSkill(skill.id, { enabled }));
+      replaceInstructionSkill(await api.updateInstructionSkill(skill.id, { enabled }));
     } catch (err) {
-      replaceSkill({ ...skill, enabled: previous });
-      toast.error(skillErrorMessage(err, 'Não foi possível atualizar a skill.'));
+      replaceInstructionSkill({ ...skill, enabled: previous });
+      toast.error(instructionSkillErrorMessage(err, 'Não foi possível atualizar a skill.'));
     } finally {
       setBusy(skill.id, false);
     }
@@ -129,7 +133,7 @@
       if (lastImported?.id === skill.id) lastImported = null;
       toast.success('Skill excluída.');
     } catch (err) {
-      toast.error(skillErrorMessage(err, 'Não foi possível excluir a skill.'));
+      toast.error(instructionSkillErrorMessage(err, 'Não foi possível excluir a skill.'));
     } finally {
       setBusy(skill.id, false);
     }

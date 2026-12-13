@@ -334,6 +334,6 @@ export function extractLinkedIn(doc: Document, url: URL): ExtractedJob | null {
     url: canonicalLinkedInUrl(url.toString()),
     title,
     company,
-    text: buildFormattedJobText({ title, company, description })
+    rawJobText: buildFormattedJobText({ title, company, description })
   };
 }

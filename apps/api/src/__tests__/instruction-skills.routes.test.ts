@@ -8,7 +8,7 @@ import {
 import { DB_MIGRATIONS, getSchemaVersion, hasColumn, runMigrations } from '../db/migrations.js';
 import { createTestApp, type TestAppContext } from './test-helpers.js';
 
-const SKILL_WITH_TOOLS = [
+const INSTRUCTION_SKILL_WITH_TOOLS = [
   '---',
   'name: resume-writer',
   'description: Tom direto e focado em métricas',
@@ -31,17 +31,22 @@ describe('Instruction skill routes', () => {
     await ctx.cleanup();
   });
 
-  const importSkill = (payload: unknown) =>
-    ctx.app.inject({ method: 'POST', url: '/api/skills', payload: payload as object });
+  const importInstructionSkill = (payload: unknown) =>
+    ctx.app.inject({ method: 'POST', url: '/api/instruction-skills', payload: payload as object });
   const listNames = async () =>
-    (await ctx.app.inject({ method: 'GET', url: '/api/skills' }))
+    (await ctx.app.inject({ method: 'GET', url: '/api/instruction-skills' }))
       .json<InstructionSkill[]>()
       .map((skill) => skill.name);
 
   it('imports a SKILL.md, returns it with warnings, and lists it', async () => {
-    expect((await ctx.app.inject({ method: 'GET', url: '/api/skills' })).json()).toEqual([]);
+    expect(
+      (await ctx.app.inject({ method: 'GET', url: '/api/instruction-skills' })).json()
+    ).toEqual([]);
 
-    const res = await importSkill({ fileName: 'SKILL.md', content: SKILL_WITH_TOOLS });
+    const res = await importInstructionSkill({
+      fileName: 'SKILL.md',
+      content: INSTRUCTION_SKILL_WITH_TOOLS
+    });
     expect(res.statusCode).toBe(201);
     const skill = res.json<InstructionSkill>();
     expect(skill).toMatchObject({
@@ -53,7 +58,7 @@ describe('Instruction skill routes', () => {
     expect(skill.id).toBeTruthy();
     expect(skill.warnings.map((w) => w.code)).toEqual(['tools', 'relative-links']);
 
-    const list = (await ctx.app.inject({ method: 'GET', url: '/api/skills' })).json();
+    const list = (await ctx.app.inject({ method: 'GET', url: '/api/instruction-skills' })).json();
     expect(list).toEqual([skill]);
   });
 
@@ -70,7 +75,7 @@ describe('Instruction skill routes', () => {
       [{ content: 'Só texto, sem título' }, /Informe um nome para a skill/]
     ];
     for (const [payload, message] of cases) {
-      const res = await importSkill(payload);
+      const res = await importInstructionSkill(payload);
       expect(res.statusCode).toBe(400);
       expect(res.json().error).toMatch(message);
     }
@@ -79,10 +84,13 @@ describe('Instruction skill routes', () => {
 
   it('refuses the skill after the saved limit', async () => {
     for (let index = 1; index <= MAX_SAVED_INSTRUCTION_SKILLS; index += 1) {
-      const res = await importSkill({ fileName: `skill-${index}.md`, content: 'Instrução' });
+      const res = await importInstructionSkill({
+        fileName: `skill-${index}.md`,
+        content: 'Instrução'
+      });
       expect(res.statusCode).toBe(201);
     }
-    const res = await importSkill({ fileName: 'extra.md', content: 'Instrução' });
+    const res = await importInstructionSkill({ fileName: 'extra.md', content: 'Instrução' });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe(
       'Você já tem 30 skills salvas. Exclua uma antes de importar outra.'
@@ -92,15 +100,17 @@ describe('Instruction skill routes', () => {
 
   it('lists skills in creation order', async () => {
     for (const name of ['Primeira', 'Segunda', 'Terceira']) {
-      await importSkill({ fileName: `${name}.md`, content: 'Instrução' });
+      await importInstructionSkill({ fileName: `${name}.md`, content: 'Instrução' });
     }
     expect(await listNames()).toEqual(['Primeira', 'Segunda', 'Terceira']);
   });
 
   it('toggles enabled and renames via PATCH', async () => {
-    const skill = (await importSkill({ content: SKILL_WITH_TOOLS })).json<InstructionSkill>();
+    const skill = (
+      await importInstructionSkill({ content: INSTRUCTION_SKILL_WITH_TOOLS })
+    ).json<InstructionSkill>();
     const patch = (payload: object, id = skill.id) =>
-      ctx.app.inject({ method: 'PATCH', url: `/api/skills/${id}`, payload });
+      ctx.app.inject({ method: 'PATCH', url: `/api/instruction-skills/${id}`, payload });
 
     const disabled = await patch({ enabled: false });
     expect(disabled.statusCode).toBe(200);
@@ -125,22 +135,32 @@ describe('Instruction skill routes', () => {
     expect(missing.statusCode).toBe(404);
     expect(missing.json().error).toBe('Skill não encontrada');
 
-    const [stored] = (await ctx.app.inject({ method: 'GET', url: '/api/skills' })).json();
+    const [stored] = (
+      await ctx.app.inject({ method: 'GET', url: '/api/instruction-skills' })
+    ).json();
     expect(stored).toMatchObject({ enabled: false, name: 'Tom formal' });
   });
 
   it('deletes a skill and returns 404 for unknown ids', async () => {
     const keep = (
-      await importSkill({ fileName: 'Fica.md', content: 'A' })
+      await importInstructionSkill({ fileName: 'Fica.md', content: 'A' })
     ).json<InstructionSkill>();
-    const gone = (await importSkill({ fileName: 'Sai.md', content: 'B' })).json<InstructionSkill>();
+    const gone = (
+      await importInstructionSkill({ fileName: 'Sai.md', content: 'B' })
+    ).json<InstructionSkill>();
 
-    const res = await ctx.app.inject({ method: 'DELETE', url: `/api/skills/${gone.id}` });
+    const res = await ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/instruction-skills/${gone.id}`
+    });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true });
     expect(await listNames()).toEqual([keep.name]);
 
-    const again = await ctx.app.inject({ method: 'DELETE', url: `/api/skills/${gone.id}` });
+    const again = await ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/instruction-skills/${gone.id}`
+    });
     expect(again.statusCode).toBe(404);
     expect(again.json().error).toBe('Skill não encontrada');
   });
@@ -151,8 +171,7 @@ describe('migration 13 (instruction skills)', () => {
     const sqlite = new Database(':memory:');
     try {
       runMigrations(sqlite);
-      expect(DB_MIGRATIONS.at(-1)?.version).toBe(13);
-      expect(getSchemaVersion(sqlite)).toBe(13);
+      expect(getSchemaVersion(sqlite)).toBe(DB_MIGRATIONS.at(-1)?.version);
       expect(hasColumn(sqlite, 'instruction_skills', 'warnings_json')).toBe(true);
       expect(hasColumn(sqlite, 'applications', 'instruction_skills_json')).toBe(true);
 
@@ -165,7 +184,7 @@ describe('migration 13 (instruction skills)', () => {
       // Re-running migration 13 over an existing table keeps data and defaults.
       sqlite.pragma('user_version = 12');
       runMigrations(sqlite);
-      expect(getSchemaVersion(sqlite)).toBe(13);
+      expect(getSchemaVersion(sqlite)).toBe(DB_MIGRATIONS.at(-1)?.version);
       expect(sqlite.prepare("SELECT * FROM instruction_skills WHERE id = 's1'").get()).toEqual({
         id: 's1',
         name: 'Tom',

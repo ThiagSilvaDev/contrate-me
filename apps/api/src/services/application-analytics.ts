@@ -37,7 +37,7 @@ const EVIDENCE_RANK = { missing: 0, partial: 1, supported: 2 };
 function distinctRequirements(assessments: RequirementAssessment[]) {
   const byText = new Map<string, RequirementAssessment>();
   for (const item of assessments) {
-    const key = normalizeSearchText(item.requirement);
+    const key = normalizeSearchText(item.text);
     if (!key) continue;
 
     const previous = byText.get(key);
@@ -83,7 +83,7 @@ export function applicationAnalytics(db: AppDatabase): ApplicationAnalytics {
 
     for (const [key, item] of distinct) {
       const group = requirements.get(key) ?? {
-        label: item.requirement.trim(),
+        label: item.text.trim(),
         evaluated: 0,
         required: 0,
         missing: 0,

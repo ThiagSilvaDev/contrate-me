@@ -73,40 +73,40 @@ Layering: routes call services, services call repositories. Services do not touc
 
 All endpoints are under `/api`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
 
-| Method           | Path                                  | Description                                             |
-| :--------------- | :------------------------------------ | :------------------------------------------------------ |
-| `GET`            | `/api/health`                         | API, database, and PDF exporter availability            |
-| `GET` / `PUT`    | `/api/settings`                       | Read or update settings (key is masked)                 |
-| `GET` / `PUT`    | `/api/profile`                        | Read or update the basic Master Profile                 |
-| `POST`           | `/api/profile/{section}`              | Create an item                                          |
-| `PUT` / `DELETE` | `/api/profile/{section}/:id`          | Update or delete an item                                |
-| `GET` / `POST`   | `/api/skills`                         | List or import instruction skills (`SKILL.md`)          |
-| `PATCH`          | `/api/skills/:id`                     | Update `enabled` and/or `name`                          |
-| `DELETE`         | `/api/skills/:id`                     | Delete a saved skill (applications keep their copy)     |
-| `GET` / `POST`   | `/api/applications`                   | List or create applications (optional `skillIds`)       |
-| `GET` / `DELETE` | `/api/applications/:id`               | Fetch or delete one application                         |
-| `POST`           | `/api/applications/:id/propose`       | Generate tailoring proposal with DeepSeek               |
-| `PATCH`          | `/api/applications/:id/plan`          | Save review decisions                                   |
-| `POST`           | `/api/applications/:id/refine`        | Refine the proposal from a natural-language instruction |
-| `POST`           | `/api/applications/:id/generate`      | Generate DOCX and optionally PDF (SSE progress)         |
-| `GET`            | `/api/applications/:id/download/docx` | Download the Word document                              |
-| `GET`            | `/api/applications/:id/docx-text`     | Read the text extracted from the Word document          |
-| `GET`            | `/api/applications/:id/download/pdf`  | Download or inline-view the PDF (`?inline=`)            |
+| Method           | Path                                  | Description                                                  |
+| :--------------- | :------------------------------------ | :----------------------------------------------------------- |
+| `GET`            | `/api/health`                         | API, database, and PDF exporter availability                 |
+| `GET` / `PUT`    | `/api/settings`                       | Read or update settings (key is masked)                      |
+| `GET` / `PUT`    | `/api/profile`                        | Read or update the basic Master Profile                      |
+| `POST`           | `/api/profile/{section}`              | Create an item                                               |
+| `PUT` / `DELETE` | `/api/profile/{section}/:id`          | Update or delete an item                                     |
+| `GET` / `POST`   | `/api/instruction-skills`             | List or import instruction skills (`SKILL.md`)               |
+| `PATCH`          | `/api/instruction-skills/:id`         | Update `enabled` and/or `name`                               |
+| `DELETE`         | `/api/instruction-skills/:id`         | Delete a saved skill (applications keep their copy)          |
+| `GET` / `POST`   | `/api/applications`                   | List or create applications (optional `instructionSkillIds`) |
+| `GET` / `DELETE` | `/api/applications/:id`               | Fetch or delete one application                              |
+| `POST`           | `/api/applications/:id/propose`       | Generate tailoring proposal with DeepSeek                    |
+| `PATCH`          | `/api/applications/:id/plan`          | Save review decisions                                        |
+| `POST`           | `/api/applications/:id/refine`        | Refine the proposal from a natural-language instruction      |
+| `POST`           | `/api/applications/:id/generate`      | Generate DOCX and optionally PDF (SSE progress)              |
+| `GET`            | `/api/applications/:id/download/docx` | Download the Word document                                   |
+| `GET`            | `/api/applications/:id/docx-text`     | Read the text extracted from the Word document               |
+| `GET`            | `/api/applications/:id/download/pdf`  | Download or inline-view the PDF (`?inline=`)                 |
 
 `{section}` is one of `experiences`, `projects`, `educations`, `skills`, `certifications`, `languages`.
 
-### Instruction skills (`/api/skills`)
+### Instruction skills (`/api/instruction-skills`)
 
 Not to be confused with résumé skills (`/api/profile/skills`). An instruction skill is a writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI); see `docs/DOMAIN.md` §2.4 and §4.8.
 
-- `POST /api/skills` takes JSON `{ fileName?, content }` and returns `201` with the saved skill, including non-blocking `warnings` (tools, bundled files, shell/Python code blocks, relative links, truncated name or description). It returns `400` for content over 10 000 characters, a frontmatter without its closing `---`, an empty body, a missing name, or when 30 skills are already saved.
-- `POST /api/applications` accepts `skillIds`: absent uses the enabled skills (at most 3), `[]` uses none, and an unknown id or more than 3 ids returns `400`. The chosen skills are copied into the application; later edits or deletions do not change it. `ApplicationDetail.appliedSkills` lists their `{id, name}`.
+- `POST /api/instruction-skills` takes JSON `{ fileName?, content }` and returns `201` with the saved skill, including non-blocking `warnings` (tools, bundled files, shell/Python code blocks, relative links, truncated name or description). It returns `400` for content over 10 000 characters, a frontmatter without its closing `---`, an empty body, a missing name, or when 30 skills are already saved.
+- `POST /api/applications` accepts `instructionSkillIds`: absent uses the enabled skills (at most 3), `[]` uses none, and an unknown id or more than 3 ids returns `400`. The chosen skills are copied into the application; later edits or deletions do not change it. `ApplicationDetail.appliedInstructionSkills` lists their `{id, name}`.
 
 ## Invariants
 
 - **Truthfulness**: AI output keeps the profile's original language and every rewrite points at existing profile record IDs. Nothing is invented. The evidence guard and plan patcher in `services/ai/` enforce this.
 - **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
-- **Skills never authorize facts**: instruction skills reach only the proposal and refinement prompts, as `userSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
+- **Skills never authorize facts**: instruction skills reach only the proposal and refinement prompts, as `instructionSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
 - **Secrets**: the DeepSeek key never appears in API responses.
 
 ## Testing

@@ -1,23 +1,26 @@
-import type { SkillWarning, SkillWarningCode } from '../schemas/skills.js';
+import type {
+  InstructionSkillWarning,
+  InstructionSkillWarningCode
+} from '../schemas/instruction-skills.js';
 import {
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
   MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH,
   MAX_INSTRUCTION_SKILL_NAME_LENGTH
 } from './constants.js';
 
-export interface ParsedSkillMarkdown {
+export interface ParsedInstructionSkillMarkdown {
   name: string;
   description: string;
   /** Markdown after the frontmatter, unchanged apart from line endings and outer blank lines. */
   body: string;
-  warnings: SkillWarning[];
+  warnings: InstructionSkillWarning[];
 }
 
-export type SkillMarkdownParseResult =
-  | { ok: true; skill: ParsedSkillMarkdown }
+export type InstructionSkillMarkdownParseResult =
+  | { ok: true; skill: ParsedInstructionSkillMarkdown }
   | { ok: false; error: string };
 
-export const SKILL_WARNING_MESSAGES: Record<SkillWarningCode, string> = {
+export const INSTRUCTION_SKILL_WARNING_MESSAGES: Record<InstructionSkillWarningCode, string> = {
   tools:
     'O cabeçalho define ferramentas (allowed-tools/tools). O Contrate-me não executa ferramentas, então essa parte será ignorada.',
   'relative-links':
@@ -42,7 +45,10 @@ const EXECUTABLE_CODE_BLOCK = /^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:bash|sh|python3?)(
  * (plus quoted values and `|`/`>` blocks); `name` and `description` are kept, `allowed-tools`
  * and `tools` only raise warnings. Pure, so the web preview and the API validation agree.
  */
-export function parseSkillMarkdown(content: string, fileName?: string): SkillMarkdownParseResult {
+export function parseInstructionSkillMarkdown(
+  content: string,
+  fileName?: string
+): InstructionSkillMarkdownParseResult {
   if (content.length > MAX_INSTRUCTION_SKILL_CONTENT_LENGTH) {
     return {
       ok: false,
@@ -77,7 +83,7 @@ export function parseSkillMarkdown(content: string, fileName?: string): SkillMar
     return { ok: false, error: 'A skill está vazia: escreva as instruções abaixo do cabeçalho.' };
   }
 
-  const warnings: SkillWarningCode[] = [];
+  const warnings: InstructionSkillWarningCode[] = [];
   let name = fields.get('name') || nameFromFileName(fileName) || firstHeading(bodyLines);
   if (!name) {
     return {
@@ -108,7 +114,10 @@ export function parseSkillMarkdown(content: string, fileName?: string): SkillMar
       name,
       description,
       body,
-      warnings: warnings.map((code) => ({ code, message: SKILL_WARNING_MESSAGES[code] }))
+      warnings: warnings.map((code) => ({
+        code,
+        message: INSTRUCTION_SKILL_WARNING_MESSAGES[code]
+      }))
     }
   };
 }

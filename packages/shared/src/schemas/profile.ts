@@ -143,7 +143,7 @@ export const LanguageSchema = LanguageInputSchema.extend({
 });
 
 export const FullProfileSchema = z.object({
-  profile: ProfileSchema,
+  basics: ProfileSchema,
   experiences: z.array(ExperienceSchema),
   educations: z.array(EducationSchema),
   projects: z.array(ProjectSchema),

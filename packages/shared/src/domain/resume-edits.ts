@@ -10,7 +10,7 @@ export function applyResumeEdits(profile: FullProfile, edits?: ResumeEdits): Ful
 
   return {
     ...profile,
-    profile: { ...profile.profile, ...edits.profile },
+    basics: { ...profile.basics, ...edits.basics },
     experiences: apply(profile.experiences, edits.experiences),
     projects: apply(profile.projects, edits.projects),
     educations: apply(profile.educations, edits.educations),

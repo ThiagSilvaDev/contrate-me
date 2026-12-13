@@ -55,7 +55,7 @@ describe('Applications routes', () => {
       });
       const plan = proposed.json().tailoringPlan as TailoringPlan;
       const assessment = {
-        requirement: status === 'missing' ? 'Testes de integração' : 'testes de integracao',
+        text: status === 'missing' ? 'Testes de integração' : 'testes de integracao',
         priority: 'required' as const,
         status,
         evidenceIds: status === 'partial' ? ['evidence-1'] : []
@@ -191,7 +191,7 @@ describe('Applications routes', () => {
     experience.bullets[0].decision = 'edited';
     experience.bullets[0].finalText = 'Projetei APIs para serviços distribuídos.';
     proposedPlan.resumeEdits = {
-      profile: { headline: 'Desenvolvedora Backend', portfolioUrl: '' },
+      basics: { headline: 'Desenvolvedora Backend', portfolioUrl: '' },
       experiences: {
         [experience.id]: { role: 'Engenheira de Plataforma', subtitle: 'Equipe de Integrações' }
       }
@@ -255,7 +255,7 @@ describe('Applications routes', () => {
     expect(ctx.pdfExporter).toHaveBeenCalledWith(word.buffer);
 
     const unchangedProfile = await ctx.app.inject({ method: 'GET', url: '/api/profile' });
-    expect(unchangedProfile.json().profile.headline).toBe(profile.profile.headline);
+    expect(unchangedProfile.json().basics.headline).toBe(profile.basics.headline);
     expect(unchangedProfile.json().experiences[0].role).toBe(profile.experiences[0].role);
 
     const pdfDownload = await ctx.app.inject({
@@ -571,7 +571,7 @@ describe('Applications routes', () => {
       ...(await defaultProposal(...args)),
       matchScore: 50,
       requirementAssessments: [
-        { requirement: 'Docker', priority: 'required', status: 'partial', evidenceIds: ['x'] }
+        { text: 'Docker', priority: 'required', status: 'partial', evidenceIds: ['x'] }
       ]
     }));
     const created = await ctx.app.inject({
@@ -586,7 +586,7 @@ describe('Applications routes', () => {
     const proposed = await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
     expect(proposed.json().fitAssessment).toMatchObject({
       matchScore: 50,
-      requirements: [{ id: 'requirement-1', requirement: 'Docker', focus: 'normal' }]
+      requirements: [{ id: 'requirement-1', text: 'Docker', focus: 'normal' }]
     });
   });
 

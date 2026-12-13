@@ -26,9 +26,9 @@ export function buildEvidenceIndex(profile: FullProfile): Map<string, EvidenceRe
   const add = (ref: EvidenceRef) => index.set(ref.id, ref);
 
   add({
-    id: profile.profile.id,
+    id: profile.basics.id,
     label: 'Resumo do perfil',
-    detail: profile.profile.headline || profile.profile.summary,
+    detail: profile.basics.headline || profile.basics.summary,
     targetId: 'review-summary'
   });
   for (const exp of profile.experiences) {
@@ -132,14 +132,14 @@ export function countFit(requirements: FitRequirement[]): FitCounts {
 
 /** Instruction the AI assistant receives when the user asks for help with a requirement. */
 export function requirementInstruction(
-  requirement: Pick<FitRequirement, 'requirement' | 'status'>,
+  requirement: Pick<FitRequirement, 'text' | 'status'>,
   evidence: EvidenceRef[]
 ): string {
   const sources = [...new Set(evidence.map(({ label }) => label))].join('; ');
   if (requirement.status === 'missing') {
-    return `Procure no meu perfil fatos que comprovem "${requirement.requirement}" e dê destaque a eles. Se não houver evidência, mantenha o texto atual.`;
+    return `Procure no meu perfil fatos que comprovem "${requirement.text}" e dê destaque a eles. Se não houver evidência, mantenha o texto atual.`;
   }
-  return `Dê mais destaque ao requisito "${requirement.requirement}"${
+  return `Dê mais destaque ao requisito "${requirement.text}"${
     sources ? ` usando as evidências de ${sources}` : ''
   }, sem acrescentar fatos que não estejam no perfil.`;
 }
@@ -147,17 +147,17 @@ export function requirementInstruction(
 /** Requirements an instruction asks to highlight: those it quotes, as `requirementInstruction` does. */
 export function targetedRequirementIds(
   instruction: string,
-  requirements: Pick<FitRequirement, 'id' | 'requirement'>[]
+  requirements: Pick<FitRequirement, 'id' | 'text'>[]
 ): string[] {
   return requirements
-    .filter(({ requirement }) => requirement && instruction.includes(`"${requirement}"`))
+    .filter(({ text }) => text && instruction.includes(`"${text}"`))
     .map(({ id }) => id);
 }
 
 /** Requirements that an applied AI refinement was asked to highlight in this resume. */
 export function highlightedRequirementIds(
   plan: Pick<TailoringPlan, 'refinementHistory'>,
-  requirements: Pick<FitRequirement, 'id' | 'requirement'>[]
+  requirements: Pick<FitRequirement, 'id' | 'text'>[]
 ): Set<string> {
   return new Set(
     plan.refinementHistory.flatMap(({ instruction, note }) =>

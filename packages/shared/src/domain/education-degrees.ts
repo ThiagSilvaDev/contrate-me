@@ -5,13 +5,13 @@ export interface EducationDegreeOption {
 }
 
 export interface EducationDegreeGroup {
-  group: string;
+  title: string;
   options: readonly EducationDegreeOption[];
 }
 
 export const EDUCATION_DEGREE_GROUPS: readonly EducationDegreeGroup[] = [
   {
-    group: 'Educação Básica e Técnica',
+    title: 'Educação Básica e Técnica',
     options: [
       {
         value: 'Ensino Médio',
@@ -28,7 +28,7 @@ export const EDUCATION_DEGREE_GROUPS: readonly EducationDegreeGroup[] = [
     ]
   },
   {
-    group: 'Ensino Superior (Graduação)',
+    title: 'Ensino Superior (Graduação)',
     options: [
       {
         value: 'Bacharelado',
@@ -50,7 +50,7 @@ export const EDUCATION_DEGREE_GROUPS: readonly EducationDegreeGroup[] = [
     ]
   },
   {
-    group: 'Pós-Graduação (Stricto Sensu)',
+    title: 'Pós-Graduação (Stricto Sensu)',
     options: [
       {
         value: 'Mestrado',

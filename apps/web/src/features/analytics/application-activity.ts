@@ -75,11 +75,11 @@ export function funnelStages(items: readonly ApplicationSummary[]) {
 
 export function responseOutcomes(items: readonly ApplicationSummary[]) {
   const submitted = items.filter(({ tracking }) => tracking.submittedAt).length;
-  const responses = items.filter(({ tracking }) => tracking.submittedAt && tracking.respondedAt);
+  const responded = items.filter(({ tracking }) => tracking.submittedAt && tracking.respondedAt);
   return {
     submitted,
-    responses: responses.length,
+    responded: responded.length,
     awaiting: items.filter(isAwaitingResponse).length,
-    responseRate: submitted ? Math.round((responses.length / submitted) * 100) : null
+    responseRate: submitted ? Math.round((responded.length / submitted) * 100) : null
   };
 }

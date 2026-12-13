@@ -64,7 +64,7 @@
     message: 'As alterações não salvas serão perdidas.'
   };
 
-  const basic = $derived(data ? toBasicProfileForm(data.profile) : createEmptyBasicProfile());
+  const basic = $derived(data ? toBasicProfileForm(data.basics) : createEmptyBasicProfile());
   const otherSkillCategories = $derived(
     data?.skillCategories.filter(
       (category) => editor?.type !== 'skillCategory' || category.id !== editor.item?.id
@@ -112,7 +112,7 @@
   }
 
   function openEditBasicModal() {
-    basicDraft = toBasicProfileForm(data ? data.profile : { ...basic, id: '', updatedAt: '' });
+    basicDraft = toBasicProfileForm(data ? data.basics : { ...basic, id: '', updatedAt: '' });
     initialBasic = JSON.stringify(basicDraft);
     editingBasic = true;
   }

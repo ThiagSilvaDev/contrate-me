@@ -6,7 +6,7 @@ import {
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION
 } from '../domain/constants.js';
 
-export const SkillWarningCodeSchema = z.enum([
+export const InstructionSkillWarningCodeSchema = z.enum([
   'tools',
   'relative-links',
   'bundled-files',
@@ -16,8 +16,8 @@ export const SkillWarningCodeSchema = z.enum([
 ]);
 
 /** Non-blocking notice about SKILL.md parts the app ignores; the body is stored as is. */
-export const SkillWarningSchema = z.object({
-  code: SkillWarningCodeSchema,
+export const InstructionSkillWarningSchema = z.object({
+  code: InstructionSkillWarningCodeSchema,
   message: z.string()
 });
 
@@ -28,12 +28,12 @@ export const InstructionSkillSchema = z.object({
   body: z.string().min(1),
   /** Enabled skills come preselected when creating an application. */
   enabled: z.boolean(),
-  warnings: z.array(SkillWarningSchema),
+  warnings: z.array(InstructionSkillWarningSchema),
   createdAt: z.string(),
   updatedAt: z.string()
 });
 
-export const ImportSkillInputSchema = z.object({
+export const ImportInstructionSkillInputSchema = z.object({
   fileName: z.string().trim().max(255).optional(),
   content: z
     .string()
@@ -44,7 +44,7 @@ export const ImportSkillInputSchema = z.object({
     )
 });
 
-export const UpdateSkillInputSchema = z
+export const UpdateInstructionSkillInputSchema = z
   .object({
     enabled: z.boolean().optional(),
     name: z
@@ -62,7 +62,7 @@ export const UpdateSkillInputSchema = z
   });
 
 /** Skill IDs chosen for a new application. Absent means the enabled skills. */
-export const ApplicationSkillIdsSchema = z
+export const InstructionSkillIdsSchema = z
   .array(z.string().trim().min(1, 'Skill inválida.'))
   .max(
     MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
@@ -70,19 +70,22 @@ export const ApplicationSkillIdsSchema = z
   );
 
 /** A skill as frozen on an application at creation time. */
-export const AppliedSkillSnapshotSchema = z.object({
+export const AppliedInstructionSkillSnapshotSchema = z.object({
   id: z.string(),
   name: z.string(),
   body: z.string()
 });
 
 /** What the review screen shows about the skills an application used. */
-export const AppliedSkillSchema = AppliedSkillSnapshotSchema.pick({ id: true, name: true });
+export const AppliedInstructionSkillSchema = AppliedInstructionSkillSnapshotSchema.pick({
+  id: true,
+  name: true
+});
 
-export type SkillWarningCode = z.infer<typeof SkillWarningCodeSchema>;
-export type SkillWarning = z.infer<typeof SkillWarningSchema>;
+export type InstructionSkillWarningCode = z.infer<typeof InstructionSkillWarningCodeSchema>;
+export type InstructionSkillWarning = z.infer<typeof InstructionSkillWarningSchema>;
 export type InstructionSkill = z.infer<typeof InstructionSkillSchema>;
-export type ImportSkillInput = z.infer<typeof ImportSkillInputSchema>;
-export type UpdateSkillInput = z.infer<typeof UpdateSkillInputSchema>;
-export type AppliedSkillSnapshot = z.infer<typeof AppliedSkillSnapshotSchema>;
-export type AppliedSkill = z.infer<typeof AppliedSkillSchema>;
+export type ImportInstructionSkillInput = z.infer<typeof ImportInstructionSkillInputSchema>;
+export type UpdateInstructionSkillInput = z.infer<typeof UpdateInstructionSkillInputSchema>;
+export type AppliedInstructionSkillSnapshot = z.infer<typeof AppliedInstructionSkillSnapshotSchema>;
+export type AppliedInstructionSkill = z.infer<typeof AppliedInstructionSkillSchema>;

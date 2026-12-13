@@ -4,7 +4,7 @@ export {
   type DeepSeekClientInterface,
   type DeepSeekServiceOptions,
   type ResumeSizeTarget,
-  type UserSkill
+  type PromptInstructionSkill
 } from './deepseek-client.js';
 export {
   containsTerm,

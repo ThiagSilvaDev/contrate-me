@@ -14,7 +14,7 @@ import {
   ProfileInputSchema,
   ProjectInputSchema
 } from './profile.js';
-import { AppliedSkillSchema, ApplicationSkillIdsSchema } from './skills.js';
+import { AppliedInstructionSkillSchema, InstructionSkillIdsSchema } from './instruction-skills.js';
 
 export { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema, type ResumeSectionKey };
 
@@ -99,14 +99,14 @@ export const RefinementEntrySchema = z.object({
 });
 
 const RequirementAssessmentSchema = z.object({
-  requirement: z.string(),
+  text: z.string(),
   priority: z.enum(['required', 'preferred']),
   status: z.enum(['supported', 'partial', 'missing']),
   evidenceIds: z.array(z.string())
 });
 
 export const ResumeEditsSchema = z.object({
-  profile: ProfileInputSchema.omit({ summary: true }).partial().optional(),
+  basics: ProfileInputSchema.omit({ summary: true }).partial().optional(),
   experiences: z
     .record(ExperienceInputSchema.omit({ bullets: true, sortOrder: true }).partial())
     .optional(),
@@ -159,7 +159,7 @@ export const TailoringPlanSchema = z.object({
 });
 
 export const TailoredResumeDataSchema = z.object({
-  profile: z.object({
+  basics: z.object({
     fullName: z.string(),
     headline: z.string().default(''),
     email: z.string().default(''),
@@ -245,7 +245,7 @@ export const CreateApplicationInputSchema = z
       .optional()
       .default(''),
     model: DeepSeekModelSchema.optional(),
-    skillIds: ApplicationSkillIdsSchema.optional()
+    instructionSkillIds: InstructionSkillIdsSchema.optional()
   })
   .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
     message: 'Informe uma URL de vaga ou cole o texto da descrição.'
@@ -347,7 +347,7 @@ export const ApplicationDetailSchema = ApplicationSummarySchema.extend({
   fitAssessment: FitAssessmentSchema.nullable().optional(),
   tailoringPlan: TailoringPlanSchema.nullable(),
   tailoredData: TailoredResumeDataSchema.nullable(),
-  appliedSkills: z.array(AppliedSkillSchema).optional()
+  appliedInstructionSkills: z.array(AppliedInstructionSkillSchema).optional()
 });
 
 export const GenerateProgressEventSchema = z.object({

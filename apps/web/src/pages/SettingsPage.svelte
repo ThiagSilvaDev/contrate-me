@@ -2,7 +2,7 @@
   import PageHeader from '../components/layout/PageHeader.svelte';
   import GeneralSettings from '../features/settings/GeneralSettings.svelte';
   import SectionOrderSettings from '../features/settings/SectionOrderSettings.svelte';
-  import SkillsSettings from '../features/settings/SkillsSettings.svelte';
+  import InstructionSkillsSettings from '../features/settings/InstructionSkillsSettings.svelte';
   import { router, type SettingsTab } from '../lib/router.svelte.js';
 
   import { appState } from '$lib/app-state.svelte.js';
@@ -15,7 +15,7 @@
   const tabs = [
     { id: 'general', label: 'Geral', path: '/settings' },
     { id: 'section-order', label: 'Ordem das seções', path: '/settings/section-order' },
-    { id: 'skills', label: 'Skills de IA', path: '/settings/skills' }
+    { id: 'instruction-skills', label: 'Skills de IA', path: '/settings/instruction-skills' }
   ] as const;
 </script>
 
@@ -58,8 +58,8 @@
 
   {#if tab === 'section-order'}
     <SectionOrderSettings />
-  {:else if tab === 'skills'}
-    <SkillsSettings />
+  {:else if tab === 'instruction-skills'}
+    <InstructionSkillsSettings />
   {:else}
     <GeneralSettings />
   {/if}

@@ -137,9 +137,11 @@ export const NEUTRAL_TONE = TONES.neutral;
 /* ------------------------------- AI skills -------------------------------- */
 
 /** "Skills de IA usadas: A, B" for the review; null when none (or an old application). */
-export function appliedSkillsLabel(
-  application: Pick<ApplicationDetail, 'appliedSkills'>
+export function appliedInstructionSkillsLabel(
+  application: Pick<ApplicationDetail, 'appliedInstructionSkills'>
 ): string | null {
-  const names = (application.appliedSkills ?? []).map((skill) => skill.name.trim()).filter(Boolean);
+  const names = (application.appliedInstructionSkills ?? [])
+    .map((skill) => skill.name.trim())
+    .filter(Boolean);
   return names.length ? `Skills de IA usadas: ${names.join(', ')}` : null;
 }

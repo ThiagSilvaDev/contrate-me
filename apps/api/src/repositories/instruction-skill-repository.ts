@@ -1,18 +1,18 @@
 import { asc, count, eq, sql } from 'drizzle-orm';
 import {
-  SkillWarningSchema,
+  InstructionSkillWarningSchema,
   type InstructionSkill,
-  type ParsedSkillMarkdown,
-  type UpdateSkillInput
+  type ParsedInstructionSkillMarkdown,
+  type UpdateInstructionSkillInput
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
 import { instructionSkills } from '../db/schema.js';
 
-type SkillRow = typeof instructionSkills.$inferSelect;
+type InstructionSkillRow = typeof instructionSkills.$inferSelect;
 
-const WarningsSchema = SkillWarningSchema.array();
+const WarningsSchema = InstructionSkillWarningSchema.array();
 
-function toSkill(row: SkillRow): InstructionSkill {
+function toInstructionSkill(row: InstructionSkillRow): InstructionSkill {
   let warnings: InstructionSkill['warnings'] = [];
   try {
     const parsed = WarningsSchema.safeParse(JSON.parse(row.warningsJson));
@@ -32,26 +32,29 @@ function toSkill(row: SkillRow): InstructionSkill {
   };
 }
 
-function getSkillRow(db: AppDatabase, id: string): SkillRow | undefined {
+function getInstructionSkillRow(db: AppDatabase, id: string): InstructionSkillRow | undefined {
   return db.select().from(instructionSkills).where(eq(instructionSkills.id, id)).get();
 }
 
-export function listSkills(db: AppDatabase): InstructionSkill[] {
+export function listInstructionSkills(db: AppDatabase): InstructionSkill[] {
   return db
     .select()
     .from(instructionSkills)
     .orderBy(asc(instructionSkills.createdAt), asc(sql`rowid`))
     .all()
-    .map(toSkill);
+    .map(toInstructionSkill);
 }
 
-export function countSkills(db: AppDatabase): number {
+export function countInstructionSkills(db: AppDatabase): number {
   return db.select({ total: count() }).from(instructionSkills).get()?.total ?? 0;
 }
 
-export function createSkill(db: AppDatabase, skill: ParsedSkillMarkdown): InstructionSkill {
+export function createInstructionSkill(
+  db: AppDatabase,
+  skill: ParsedInstructionSkillMarkdown
+): InstructionSkill {
   const now = new Date().toISOString();
-  const row: SkillRow = {
+  const row: InstructionSkillRow = {
     id: crypto.randomUUID(),
     name: skill.name,
     description: skill.description,
@@ -62,15 +65,15 @@ export function createSkill(db: AppDatabase, skill: ParsedSkillMarkdown): Instru
     updatedAt: now
   };
   db.insert(instructionSkills).values(row).run();
-  return toSkill(row);
+  return toInstructionSkill(row);
 }
 
-export function updateSkill(
+export function updateInstructionSkill(
   db: AppDatabase,
   id: string,
-  input: UpdateSkillInput
+  input: UpdateInstructionSkillInput
 ): InstructionSkill | null {
-  if (!getSkillRow(db, id)) return null;
+  if (!getInstructionSkillRow(db, id)) return null;
   db.update(instructionSkills)
     .set({
       ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
@@ -79,9 +82,9 @@ export function updateSkill(
     })
     .where(eq(instructionSkills.id, id))
     .run();
-  return toSkill(getSkillRow(db, id)!);
+  return toInstructionSkill(getInstructionSkillRow(db, id)!);
 }
 
-export function deleteSkill(db: AppDatabase, id: string): boolean {
+export function deleteInstructionSkill(db: AppDatabase, id: string): boolean {
   return db.delete(instructionSkills).where(eq(instructionSkills.id, id)).run().changes > 0;
 }

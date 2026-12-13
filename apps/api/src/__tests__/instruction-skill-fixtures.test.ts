@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
-  parseSkillMarkdown,
+  parseInstructionSkillMarkdown,
   type InstructionSkill
 } from '@contrate-me/shared';
 import { createTestApp, type TestAppContext } from './test-helpers.js';
 
 /** Synthetic SKILL.md acceptance fixtures; real user skills never live in the repository. */
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/skills/${name}`, import.meta.url), 'utf8');
+  readFileSync(new URL(`./fixtures/instruction-skills/${name}`, import.meta.url), 'utf8');
 
 describe('SKILL.md acceptance fixtures', () => {
   let ctx: TestAppContext;
@@ -25,7 +25,7 @@ describe('SKILL.md acceptance fixtures', () => {
   const importFixture = (fileName: string) =>
     ctx.app.inject({
       method: 'POST',
-      url: '/api/skills',
+      url: '/api/instruction-skills',
       payload: { fileName, content: fixture(fileName) }
     });
 
@@ -47,13 +47,15 @@ describe('SKILL.md acceptance fixtures', () => {
     const res = await importFixture('malformed.md');
     expect(res.statusCode).toBe(400);
     expect(res.json<{ error: string }>().error).toContain('não tem a linha "---" que o fecha');
-    expect((await ctx.app.inject({ method: 'GET', url: '/api/skills' })).json()).toEqual([]);
+    expect(
+      (await ctx.app.inject({ method: 'GET', url: '/api/instruction-skills' })).json()
+    ).toEqual([]);
   });
 
   it('rejects a skill over the content limit', async () => {
     const content = fixture('too-large.md');
     expect(content.length).toBeGreaterThan(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH);
-    expect(parseSkillMarkdown(content, 'too-large.md')).toMatchObject({ ok: false });
+    expect(parseInstructionSkillMarkdown(content, 'too-large.md')).toMatchObject({ ok: false });
 
     const res = await importFixture('too-large.md');
     expect(res.statusCode).toBe(400);

@@ -105,7 +105,7 @@ export function basePlan(profile: FullProfile): TailoringPlan {
     strengths: [],
     gaps: [],
     strategySummary: '',
-    summary: createInitialTextProposal(profile.profile.summary),
+    summary: createInitialTextProposal(profile.basics.summary),
     experiences: profile.experiences.map((record) => ({
       ...createBaseRecordPlan(record),
       company: record.company,

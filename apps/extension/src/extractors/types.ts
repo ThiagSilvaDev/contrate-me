@@ -16,7 +16,7 @@ export interface ExtractedJob {
   source: ExtractorSource;
   sourceLabel: string;
   url: string;
-  text: string;
+  rawJobText: string;
   title?: string;
   company?: string;
 }

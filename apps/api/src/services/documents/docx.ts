@@ -65,7 +65,7 @@ function sectionContent(data: TailoredResumeData): Record<ResumeSectionKey, stri
     formatPeriod(entry.startDate, entry.endDate, { isCurrent: entry.isCurrent });
   const bullets = (items: string[]) => items.map((item) => paragraph(item, 'Bullet')).join('');
   return {
-    summary: paragraph(data.profile.summary),
+    summary: paragraph(data.basics.summary),
     experiences: data.experiences
       .map(
         (entry) =>
@@ -161,15 +161,15 @@ export function renderResumeDocx(
   density: DensityPreset,
   order: ResumeSectionKey[]
 ): Buffer {
-  const { profile } = data;
+  const { basics } = data;
   const compact = density === 'compact';
   const margin = compact ? 810 : 1080;
   const section = sectionContent(data);
-  const contacts = join([profile.email, profile.phone, profile.location]);
-  const links = join([profile.linkedinUrl, profile.githubUrl, profile.portfolioUrl]);
+  const contacts = join([basics.email, basics.phone, basics.location]);
+  const links = join([basics.linkedinUrl, basics.githubUrl, basics.portfolioUrl]);
   const body =
-    paragraph(profile.fullName, 'ResumeName') +
-    paragraph(profile.headline) +
+    paragraph(basics.fullName, 'ResumeName') +
+    paragraph(basics.headline) +
     paragraph(contacts, 'Contact') +
     paragraph(links, 'Contact') +
     normalizeSectionOrder(order)

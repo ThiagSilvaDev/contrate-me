@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { appliedSkillsLabel } from '../features/applications/presentation.js';
+import { appliedInstructionSkillsLabel } from '../features/applications/presentation.js';
 
 describe('applied skills in the review', () => {
   it('lists the skills used by the application', () => {
     expect(
-      appliedSkillsLabel({
-        appliedSkills: [
+      appliedInstructionSkillsLabel({
+        appliedInstructionSkills: [
           { id: 'a', name: 'Tom direto' },
           { id: 'b', name: 'Foco em resultados' }
         ]
@@ -14,8 +14,10 @@ describe('applied skills in the review', () => {
   });
 
   it('shows nothing without skills or for old applications without a snapshot', () => {
-    expect(appliedSkillsLabel({ appliedSkills: [] })).toBeNull();
-    expect(appliedSkillsLabel({})).toBeNull();
-    expect(appliedSkillsLabel({ appliedSkills: [{ id: 'a', name: '  ' }] })).toBeNull();
+    expect(appliedInstructionSkillsLabel({ appliedInstructionSkills: [] })).toBeNull();
+    expect(appliedInstructionSkillsLabel({})).toBeNull();
+    expect(
+      appliedInstructionSkillsLabel({ appliedInstructionSkills: [{ id: 'a', name: '  ' }] })
+    ).toBeNull();
   });
 });

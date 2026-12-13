@@ -54,7 +54,7 @@ export const applicationsApi = {
     rawJobText?: string;
     model?: DeepSeekModel;
     /** Omitted = the API uses the active skills; [] = none. */
-    skillIds?: string[];
+    instructionSkillIds?: string[];
   }) => postJson<ApplicationDetail>('/api/applications', payload),
 
   assessFit: (id: string, model?: DeepSeekModel) =>

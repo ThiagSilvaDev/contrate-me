@@ -126,6 +126,6 @@ export function extractFromPortal(doc: Document, url: URL): ExtractedJob | null 
     url: url.toString(),
     title,
     company,
-    text: buildFormattedJobText({ title, company, description })
+    rawJobText: buildFormattedJobText({ title, company, description })
   };
 }

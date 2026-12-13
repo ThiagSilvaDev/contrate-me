@@ -114,7 +114,7 @@ async function extractActiveTab(): Promise<void> {
     if (extracted) {
       sourceBadgeEl.textContent = extracted.sourceLabel;
       jobUrlInput.value = extracted.url;
-      jobTextArea.value = extracted.text.slice(0, MAX_JOB_TEXT_LENGTH);
+      jobTextArea.value = extracted.rawJobText.slice(0, MAX_JOB_TEXT_LENGTH);
 
       if (extracted.title || extracted.company) {
         detectedTitleEl.textContent = extracted.title ?? '';

@@ -28,7 +28,7 @@ const sameSkills = (a: string[], b: string[]) => {
 
 export function planProfileDrift(plan: TailoringPlan, profile: FullProfile): PlanProfileDrift {
   const drift: PlanProfileDrift = { changed: 0, added: 0, removed: 0 };
-  if (!sameText(plan.summary.original, profile.profile.summary)) drift.changed += 1;
+  if (!sameText(plan.summary.original, profile.basics.summary)) drift.changed += 1;
 
   const compareRecords = (planned: PlanRecord[], current: ProfileRecord[]) => {
     const currentById = new Map(current.map((record) => [record.id, record]));

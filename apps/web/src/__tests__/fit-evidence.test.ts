@@ -19,7 +19,7 @@ import { diffPlans, visiblePlanIds } from '../features/applications/review/plan-
 import { createEmptyTailoringPlan } from '../features/applications/review/review-metrics.js';
 
 const profile: FullProfile = {
-  profile: {
+  basics: {
     id: 'profile-1',
     fullName: 'Ana',
     headline: 'Backend',
@@ -62,7 +62,7 @@ const requirement = (
   evidenceIds: string[] = []
 ): FitRequirement => ({
   id,
-  requirement: id,
+  text: id,
   status,
   priority,
   evidenceIds,
@@ -150,11 +150,11 @@ describe('fit evidence', () => {
     const plan = createEmptyTailoringPlan();
     plan.matchScore = 40;
     plan.requirementAssessments = [
-      { requirement: 'Docker', priority: 'required', status: 'missing', evidenceIds: [] }
+      { text: 'Docker', priority: 'required', status: 'missing', evidenceIds: [] }
     ];
     expect(resolveFit({ fitAssessment: undefined, tailoringPlan: plan })).toMatchObject({
       matchScore: 40,
-      requirements: [{ id: 'requirement-1', requirement: 'Docker', focus: 'normal' }]
+      requirements: [{ id: 'requirement-1', text: 'Docker', focus: 'normal' }]
     });
     expect(resolveFit({ fitAssessment: null, tailoringPlan: null })).toBeNull();
   });
@@ -222,15 +222,12 @@ describe('plan changes', () => {
 
 describe('requirement highlights', () => {
   const requirements = [
-    { id: 'requirement-1', requirement: 'Boa comunicação' },
-    { id: 'requirement-2', requirement: 'Docker' }
+    { id: 'requirement-1', text: 'Boa comunicação' },
+    { id: 'requirement-2', text: 'Docker' }
   ];
 
   it('targets the requirements a generated instruction quotes', () => {
-    const instruction = requirementInstruction(
-      { requirement: 'Boa comunicação', status: 'partial' },
-      []
-    );
+    const instruction = requirementInstruction({ text: 'Boa comunicação', status: 'partial' }, []);
     expect(targetedRequirementIds(instruction, requirements)).toEqual(['requirement-1']);
     expect(targetedRequirementIds('Deixe os bullets concisos.', requirements)).toEqual([]);
   });

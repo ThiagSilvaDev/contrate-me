@@ -27,10 +27,10 @@ const NUMERIC_METRIC_REGEX = /\d+(?:[.,]\d+)*\s*%?/g;
 
 export function projectProfile(profile: FullProfile) {
   return {
-    profile: {
-      id: profile.profile.id,
-      headline: profile.profile.headline,
-      summary: profile.profile.summary
+    basics: {
+      id: profile.basics.id,
+      headline: profile.basics.headline,
+      summary: profile.basics.summary
     },
     experiences: profile.experiences.map(
       ({ id, company, role, startDate, endDate, isCurrent, bullets }) => ({
@@ -92,7 +92,7 @@ export function recordEvidence(
 
 export function profileEvidence(profile: ProjectedProfile): Evidence[] {
   return [
-    { id: profile.profile.id, text: [profile.profile.headline, profile.profile.summary].join(' ') },
+    { id: profile.basics.id, text: [profile.basics.headline, profile.basics.summary].join(' ') },
     ...profile.experiences.flatMap(recordEvidence),
     ...profile.projects.flatMap(recordEvidence),
     ...[

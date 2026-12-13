@@ -131,7 +131,7 @@ export function getFullProfile(db: AppDatabase): FullProfile {
     .all();
 
   return {
-    profile: {
+    basics: {
       id: profileRow.id,
       fullName: profileRow.fullName,
       headline: profileRow.headline,

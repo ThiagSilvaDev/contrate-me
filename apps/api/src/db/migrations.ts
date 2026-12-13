@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { planMatchScore, type TailoringPlan } from '@contrate-me/shared';
 
@@ -152,6 +153,41 @@ export function hasColumn(sqlite: Database.Database, table: string, column: stri
 
 export function getSchemaVersion(sqlite: Database.Database): number {
   return Number(sqlite.pragma('user_version', { simple: true }) ?? 0);
+}
+
+type JsonRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Renames `from` to `to` unless `to` is already there, so a re-run is a no-op. */
+function renameKey(value: unknown, from: string, to: string): void {
+  if (isRecord(value) && from in value && !(to in value)) {
+    value[to] = value[from];
+    delete value[from];
+  }
+}
+
+function renameEach(items: unknown, from: string, to: string): void {
+  if (Array.isArray(items)) for (const item of items) renameKey(item, from, to);
+}
+
+/** Rewrites a stored JSON column with `rewrite`; unreadable legacy JSON is left as is. */
+function rewriteJson(json: string, rewrite: (value: JsonRecord) => void): string {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!isRecord(value)) return json;
+    rewrite(value);
+    return JSON.stringify(value);
+  } catch {
+    return json;
+  }
+}
+
+// Frozen copy of the artifact hash: a migration must not change if the app's hash does.
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
 }
 
 export const DB_MIGRATIONS: readonly DbMigration[] = [
@@ -360,6 +396,49 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
       // Snapshot of the skills chosen when the application was created (filled by SK-03).
       if (!hasColumn(sqlite, 'applications', 'instruction_skills_json')) {
         sqlite.exec('ALTER TABLE applications ADD COLUMN instruction_skills_json TEXT');
+      }
+    }
+  },
+  {
+    version: 14,
+    name: 'rename_stored_json_fields',
+    // Stored JSON follows the renamed contracts: profile -> basics, requirement -> text.
+    up: (sqlite) => {
+      const rows = sqlite
+        .prepare(
+          'SELECT id, fit_assessment_json, tailoring_plan_json, tailored_data_json, pdf_plan_hash, docx_plan_hash FROM applications'
+        )
+        .all() as Array<{
+        id: string;
+        fit_assessment_json: string | null;
+        tailoring_plan_json: string | null;
+        tailored_data_json: string | null;
+        pdf_plan_hash: string | null;
+        docx_plan_hash: string | null;
+      }>;
+      const update = sqlite.prepare(
+        'UPDATE applications SET fit_assessment_json = ?, tailoring_plan_json = ?, tailored_data_json = ?, pdf_plan_hash = ?, docx_plan_hash = ? WHERE id = ?'
+      );
+      for (const row of rows) {
+        const fit =
+          row.fit_assessment_json &&
+          rewriteJson(row.fit_assessment_json, (value) =>
+            renameEach(value.requirements, 'requirement', 'text')
+          );
+        const plan =
+          row.tailoring_plan_json &&
+          rewriteJson(row.tailoring_plan_json, (value) => {
+            renameEach(value.requirementAssessments, 'requirement', 'text');
+            renameKey(value.resumeEdits, 'profile', 'basics');
+          });
+        const data =
+          row.tailored_data_json &&
+          rewriteJson(row.tailored_data_json, (value) => renameKey(value, 'profile', 'basics'));
+        // Exports built from the old plan JSON still match the same plan after the rename.
+        const oldHash = row.tailoring_plan_json && sha256(row.tailoring_plan_json);
+        const newHash = plan && sha256(plan);
+        const carry = (hash: string | null) => (hash && hash === oldHash ? newHash : hash);
+        update.run(fit, plan, data, carry(row.pdf_plan_hash), carry(row.docx_plan_hash), row.id);
       }
     }
   }

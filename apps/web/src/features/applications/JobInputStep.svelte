@@ -4,8 +4,11 @@
   import JobAnalysisSummary from './job/JobAnalysisSummary.svelte';
   import JobSubmissionForm from './job/JobSubmissionForm.svelte';
   import PreflightBanner from './job/PreflightBanner.svelte';
-  import SkillPicker from './job/SkillPicker.svelte';
-  import { defaultSkillSelection, selectedSkillIds } from './job/skill-selection.js';
+  import InstructionSkillPicker from './job/InstructionSkillPicker.svelte';
+  import {
+    defaultInstructionSkillSelection,
+    selectedInstructionSkillIds
+  } from './job/instruction-skill-selection.js';
   import { ApiError, api } from '../../lib/api/index.js';
   import type { ProfileReadiness } from '../../lib/readiness.js';
   import { router } from '../../lib/router.svelte.js';
@@ -39,8 +42,8 @@
 
   // AI skills for the new application. 'failed' falls back to the API default (active skills).
   let skills = $state<InstructionSkill[]>([]);
-  let skillsState = $state<'loading' | 'ready' | 'failed'>('loading');
-  let chosenSkillIds = $state<string[]>([]);
+  let instructionSkillsState = $state<'loading' | 'ready' | 'failed'>('loading');
+  let chosenInstructionSkillIds = $state<string[]>([]);
 
   onMount(() => {
     if (application) return;
@@ -48,11 +51,11 @@
       .listInstructionSkills()
       .then((list) => {
         skills = list;
-        chosenSkillIds = defaultSkillSelection(list);
-        skillsState = 'ready';
+        chosenInstructionSkillIds = defaultInstructionSkillSelection(list);
+        instructionSkillsState = 'ready';
       })
       .catch(() => {
-        skillsState = 'failed';
+        instructionSkillsState = 'failed';
       });
   });
 
@@ -78,7 +81,10 @@
       const created = await api.createApplication({
         ...payload,
         model: selectedModel,
-        skillIds: skillsState === 'ready' ? selectedSkillIds(skills, chosenSkillIds) : undefined
+        instructionSkillIds:
+          instructionSkillsState === 'ready'
+            ? selectedInstructionSkillIds(skills, chosenInstructionSkillIds)
+            : undefined
       });
 
       analyzePhase = 'assessment';
@@ -133,14 +139,14 @@
       {onModelChange}
       onSubmit={submitJob}
     >
-      {#if skillsState === 'ready' && skills.length > 0}
-        <SkillPicker
+      {#if instructionSkillsState === 'ready' && skills.length > 0}
+        <InstructionSkillPicker
           {skills}
-          selected={chosenSkillIds}
+          selected={chosenInstructionSkillIds}
           disabled={analyzing}
-          onchange={(next) => (chosenSkillIds = next)}
+          onchange={(next) => (chosenInstructionSkillIds = next)}
         />
-      {:else if skillsState === 'failed'}
+      {:else if instructionSkillsState === 'failed'}
         <p class="text-muted-foreground text-xs">
           Não foi possível carregar suas skills de IA. As skills ativas serão usadas.
         </p>

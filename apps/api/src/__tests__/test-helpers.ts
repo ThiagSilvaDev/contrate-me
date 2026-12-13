@@ -53,7 +53,7 @@ export async function createTestApp(): Promise<TestAppContext> {
       requirements: [
         {
           id: 'requirement-1',
-          requirement: 'TypeScript',
+          text: 'TypeScript',
           priority: 'required' as const,
           status: 'supported' as const,
           evidenceIds: profile.experiences.slice(0, 1).map(({ id }) => id),
@@ -62,7 +62,7 @@ export async function createTestApp(): Promise<TestAppContext> {
         },
         {
           id: 'requirement-2',
-          requirement: 'Docker',
+          text: 'Docker',
           priority: 'preferred' as const,
           status: 'missing' as const,
           evidenceIds: [],
@@ -79,7 +79,7 @@ export async function createTestApp(): Promise<TestAppContext> {
         strategySummary: 'Focar nos resultados de performance e Docker.',
         summary: {
           included: true,
-          original: profile.profile.summary,
+          original: profile.basics.summary,
           proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
           reason: 'Alinhado à vaga',
           decision: 'approved',

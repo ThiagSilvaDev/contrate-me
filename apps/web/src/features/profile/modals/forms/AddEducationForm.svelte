@@ -39,8 +39,8 @@
         {#if hasLegacyDegree}
           <option value={draft.degree}>{draft.degree}</option>
         {/if}
-        {#each EDUCATION_DEGREE_GROUPS as group (group.group)}
-          <optgroup label={group.group}>
+        {#each EDUCATION_DEGREE_GROUPS as group (group.title)}
+          <optgroup label={group.title}>
             {#each group.options as option (option.value)}
               <option value={option.value}>{option.label}</option>
             {/each}

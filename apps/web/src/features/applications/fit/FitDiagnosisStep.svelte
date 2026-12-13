@@ -184,7 +184,7 @@
 {#snippet focusControl(requirement: FitRequirement)}
   <div
     role="radiogroup"
-    aria-label={`Foco da proposta para ${requirement.requirement}`}
+    aria-label={`Foco da proposta para ${requirement.text}`}
     class="border-border bg-muted/50 inline-flex shrink-0 rounded-lg border p-0.5"
   >
     {#each FOCUS_OPTIONS as option (option.value)}
@@ -367,7 +367,7 @@
                       requirement.priority === 'required' ? 'font-semibold' : 'font-medium'
                     ]}
                   >
-                    {requirement.requirement}
+                    {requirement.text}
                   </span>
                   <span
                     class={[

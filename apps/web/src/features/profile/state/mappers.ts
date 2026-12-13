@@ -112,7 +112,7 @@ export function createEmptyBasicProfile(): ProfileInput {
   };
 }
 
-export function toBasicProfileForm(profile: FullProfile['profile']): ProfileInput {
+export function toBasicProfileForm(profile: FullProfile['basics']): ProfileInput {
   return {
     fullName: profile.fullName,
     headline: profile.headline,

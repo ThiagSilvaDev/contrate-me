@@ -134,7 +134,7 @@ describe('analytics-metrics helpers', () => {
     ]);
     expect(responseOutcomes(items)).toEqual({
       submitted: 2,
-      responses: 1,
+      responded: 1,
       awaiting: 1,
       responseRate: 50
     });
