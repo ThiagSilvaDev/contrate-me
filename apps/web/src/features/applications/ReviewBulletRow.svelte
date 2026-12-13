@@ -1,9 +1,10 @@
 <script lang="ts">
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
   import { Sparkles } from '@lucide/svelte';
-  import type { ProposalDecision } from '@contrate-me/shared';
+  import type { ProposalDecision, WritingLintWarning } from '@contrate-me/shared';
   import EditableDiffField from './review/EditableDiffField.svelte';
   import ProposalVersionToggle from './review/ProposalVersionToggle.svelte';
+  import WritingLintHints from './review/WritingLintHints.svelte';
   import { differsFromOriginalText, hasProposalAiChange } from './review/review-metrics.js';
   import { quoteForInstruction, useReviewAssist } from './review/review-assist.svelte.js';
   import { reviewItemId } from './fit/fit-evidence.js';
@@ -22,9 +23,11 @@
     bullet: BulletModel;
     /** Record name used in assistant instructions. */
     recordLabel?: string;
+    /** Writing hints for the bullet's resolved text. */
+    warnings?: WritingLintWarning[];
   }
 
-  let { bullet = $bindable(), recordLabel = '' }: Props = $props();
+  let { bullet = $bindable(), recordLabel = '', warnings = [] }: Props = $props();
 
   const hasAiChange = $derived(hasProposalAiChange(bullet.original, bullet.proposed));
   const differsFromOriginal = $derived(differsFromOriginalText(bullet.original, bullet.finalText));
@@ -63,6 +66,7 @@
         ariaLabel="Texto final do bullet"
         showCount={false}
       />
+      <WritingLintHints {warnings} />
     </div>
   {:else}
     <p class="text-muted-foreground min-w-0 truncate py-1 text-xs line-through">

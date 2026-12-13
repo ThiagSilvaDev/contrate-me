@@ -1,10 +1,19 @@
 <script lang="ts">
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { tick, untrack } from 'svelte';
-  import { ArrowRight, Ellipsis, FileText, IdCard, Save, Sparkles } from '@lucide/svelte';
+  import {
+    ArrowRight,
+    Ellipsis,
+    FileText,
+    IdCard,
+    Save,
+    Sparkles,
+    TriangleAlert
+  } from '@lucide/svelte';
   import {
     applyResumeEdits,
     hasPlanProfileDrift,
+    lintPlan,
     MAX_PROFILE_HEADLINE_LENGTH,
     MAX_PROFILE_SUMMARY_LENGTH,
     NO_REFINEMENT_CHANGES_NOTE,
@@ -130,6 +139,8 @@
     )
   );
   const decisionSummary = $derived(computeDecisionSummary(plan));
+  // Writing hints never block saving or generating the résumé.
+  const writingWarningCount = $derived(lintPlan(plan).length);
   const keywordCoverage = $derived(
     computeKeywordCoverage(plan, application.jobAnalysis?.keywords ?? [])
   );
@@ -529,6 +540,7 @@
           bind:item={plan.headline}
           id="review-headline"
           itemId="headline"
+          lintKind="headline"
           title="Título Profissional"
           icon={IdCard}
           versionLabel="Versão do título"
@@ -541,6 +553,7 @@
         bind:item={plan.summary}
         id="review-summary"
         itemId="summary"
+        lintKind="summary"
         title="Resumo Profissional"
         icon={FileText}
         versionLabel="Versão do resumo"
@@ -593,6 +606,16 @@
           <strong class="text-foreground font-semibold">{decisionSummary.original}</strong>
           {decisionSummary.original === 1 ? 'original' : 'originais'}
         </span>
+        {#if writingWarningCount > 0}
+          <span
+            class="text-warning inline-flex items-center gap-1"
+            title="Clichês, bullets longos ou curtos e outros pontos de escrita para revisar. Não impede gerar o currículo."
+          >
+            <TriangleAlert class="size-3.5" aria-hidden="true" />
+            {writingWarningCount}
+            {writingWarningCount === 1 ? 'sugestão de escrita' : 'sugestões de escrita'}
+          </span>
+        {/if}
       {/if}
     </div>
     <div class="flex items-center gap-2">

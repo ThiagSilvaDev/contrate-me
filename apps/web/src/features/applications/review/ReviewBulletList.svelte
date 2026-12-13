@@ -2,7 +2,7 @@
   import { ChevronDown } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { BulletProposal } from '@contrate-me/shared';
+  import { lintBullets, type BulletProposal } from '@contrate-me/shared';
   import ReviewBulletRow from '../ReviewBulletRow.svelte';
   import { useReviewAssist } from './review-assist.svelte.js';
   import { bulletNeedsReview } from './review-metrics.js';
@@ -30,6 +30,7 @@
         Boolean(assist?.changed(bullet.id))
     )
   );
+  const warnings = $derived(lintBullets(bullets));
   const hiddenCount = $derived(listed.filter((shown) => !shown).length);
 
   $effect(() => {
@@ -57,7 +58,11 @@
   <div class="mt-1.5 space-y-0.5">
     {#each bullets as _, index (bullets[index].id)}
       {#if listed[index]}
-        <ReviewBulletRow bind:bullet={bullets[index]} {recordLabel} />
+        <ReviewBulletRow
+          bind:bullet={bullets[index]}
+          {recordLabel}
+          warnings={warnings.filter(({ itemId }) => itemId === bullets[index].id)}
+        />
       {/if}
     {/each}
     {#if hiddenCount > 0}
