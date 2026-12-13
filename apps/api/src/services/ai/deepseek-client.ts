@@ -290,13 +290,13 @@ export class DeepSeekService implements DeepSeekClientInterface {
       // Only the content is sent back: DeepSeek rejects reasoning_content as input.
       const answer = {
         role: 'assistant' as const,
-        content: rawContent.trim() ? rawContent : '(resposta vazia)'
+        content: rawContent.trim() ? rawContent : '(empty response)'
       };
 
       try {
-        if (result?.finish_reason === 'length') throw new Error('Resposta truncada');
+        if (result?.finish_reason === 'length') throw new Error('Truncated response');
         // DeepSeek's JSON mode may answer with blank content; that is retried like bad JSON.
-        if (!rawContent.trim()) throw new Error('Resposta vazia');
+        if (!rawContent.trim()) throw new Error('Empty response');
         const jsonStr = extractJsonString(rawContent);
         const parsed = JSON.parse(jsonStr);
         const validated = schema.parse(parsed);
@@ -311,23 +311,29 @@ export class DeepSeekService implements DeepSeekClientInterface {
         first = { data: validated, reasoningContent: choice?.reasoning_content };
         messages.push(answer, { role: 'user', content: feedback });
       } catch (err) {
+        // lastError reaches the user (pt-BR); modelError is the English feedback for the model.
+        let modelError: string;
         if (result?.finish_reason === 'length') {
           lastError = 'Resposta truncada';
+          modelError = 'truncated response';
         } else if (!rawContent.trim()) {
           lastError = 'A resposta veio vazia';
+          modelError = 'the response was empty';
         } else if (err instanceof ZodError) {
-          lastError = err.issues
-            .map(({ path, code }) => `${path.join('.') || 'resposta'} (${code})`)
-            .join(', ');
+          const issues = (root: string) =>
+            err.issues.map(({ path, code }) => `${path.join('.') || root} (${code})`).join(', ');
+          lastError = issues('resposta');
+          modelError = issues('response');
         } else {
           lastError = 'O conteúdo não é um objeto JSON válido';
+          modelError = 'the content is not a valid JSON object';
         }
         const truncated = result?.finish_reason === 'length';
         messages.push(answer, {
           role: 'user',
           content: truncated
-            ? 'A resposta anterior foi truncada. Refaça a tarefa retornando apenas o mínimo necessário (somente os itens que realmente mudam) e textos mais curtos, no formato JSON solicitado.'
-            : `A resposta anterior falhou na validação: ${lastError}. Corrija e retorne apenas o objeto JSON válido no formato solicitado, usando os dados enviados.`
+            ? 'The previous response was truncated. Redo the task returning only the minimum needed (only the items that actually change) and shorter texts, in the requested JSON format.'
+            : `The previous response failed validation: ${modelError}. Fix it and return only the valid JSON object in the requested format, using the data provided.`
         });
       }
     }
@@ -358,14 +364,16 @@ export class DeepSeekService implements DeepSeekClientInterface {
   ): Promise<FitAssessment> {
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
+    // Payload order in every step: profile first (shared cache prefix across calls),
+    // job data next, and the most task-specific fields last.
     const { data, reasoningContent } = await this.completeJson(
       model,
       assessFitPrompt,
       JSON.stringify({
-        jobAnalysis,
-        requirements,
         masterProfile,
-        timeline: profileTimeline(profile, this.now())
+        timeline: profileTimeline(profile, this.now()),
+        jobAnalysis,
+        requirements
       }),
       fitSchema
     );
@@ -393,10 +401,10 @@ export class DeepSeekService implements DeepSeekClientInterface {
       model,
       proposeTailoringPrompt,
       JSON.stringify({
-        jobAnalysis,
-        requirements,
         masterProfile,
         timeline: profileTimeline(profile, this.now()),
+        jobAnalysis,
+        requirements,
         resumeSize: resumeSize(basePlan(profile), size),
         ...instructionSkillsField(instructionSkills)
       }),
@@ -436,9 +444,9 @@ export class DeepSeekService implements DeepSeekClientInterface {
       model,
       proposeFromFitPrompt,
       JSON.stringify({
+        masterProfile,
         jobAnalysis,
         requirements,
-        masterProfile,
         resumeSize: resumeSize(basePlan(profile), size),
         ...instructionSkillsField(instructionSkills)
       }),
@@ -524,11 +532,10 @@ export class DeepSeekService implements DeepSeekClientInterface {
       model,
       refineTailoringPrompt,
       JSON.stringify({
-        userInstruction,
+        masterProfile,
         jobAnalysis,
         requirements,
         ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
-        masterProfile,
         currentPlan: {
           summary: text(summary),
           experiences: experiences.map(record),
@@ -543,7 +550,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
           selectedLanguageIds
         },
         resumeSize: resumeSize(currentPlan, size),
-        ...instructionSkillsField(instructionSkills)
+        ...instructionSkillsField(instructionSkills),
+        userInstruction
       }),
       planPatchSchema,
       (patch) => {

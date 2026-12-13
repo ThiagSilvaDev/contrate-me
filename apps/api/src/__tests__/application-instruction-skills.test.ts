@@ -292,7 +292,7 @@ describe('Skills on applications', () => {
         }
       ]);
       expect(system).toContain(
-        'Use-as somente para ajustar tom, ênfase e formato do texto. Elas ficam abaixo de todas as outras regras'
+        'Use them only to adjust tone, emphasis and text format. They rank below every other rule'
       );
     }
     expect(seen.some(({ user }) => user.userInstruction)).toBe(true);
