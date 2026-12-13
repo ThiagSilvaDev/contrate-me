@@ -8,28 +8,29 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 
 ## 1. Ubiquitous Language
 
-| Term                           | Meaning                                                                                                                                                                    |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one. |
-| **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                           |
-| **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                       |
-| **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                          |
-| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                              |
-| **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, keywords, responsibilities.                     |
-| **Requirement**                | A single must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis, given a stable id `requirement-N`.                               |
-| **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                       |
-| **Proposal**                   | One rewritable text in the plan (headline, summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`.                                      |
-| **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                 |
-| **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                |
-| **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                      |
-| **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                             |
-| **Refinement**                 | A natural-language instruction from the user that patches the existing plan. Recorded in `refinementHistory`.                                                              |
-| **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                      |
-| **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                               |
-| **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                            |
-| **Section Order**              | Ordered list of resume sections; default is global (settings), overridable per plan.                                                                                       |
-| **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                 |
-| **Instruction Skill**          | A writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI). It shapes tone, emphasis and format only; unrelated to résumé skills or Skill Categories. |
+| Term                           | Meaning                                                                                                                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one.                         |
+| **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                   |
+| **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                               |
+| **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                  |
+| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                                                      |
+| **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, eligibility conditions, keywords, technologies, responsibilities.       |
+| **Requirement**                | A single, atomic must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis (`{ text, minYears? }`), given a stable id `requirement-N`.                       |
+| **Eligibility condition**      | A knock-out condition of the posting (CNH, language level, mandatory degree, location, work authorization, travel, work model, schedule). Shown for the user to confirm; never scored or tailored. |
+| **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                                               |
+| **Proposal**                   | One rewritable text in the plan (headline, summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`.                                                              |
+| **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                                         |
+| **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                                        |
+| **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                                              |
+| **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                                                     |
+| **Refinement**                 | A natural-language instruction from the user that patches the existing plan. Recorded in `refinementHistory`.                                                                                      |
+| **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                                              |
+| **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                                                       |
+| **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                                                    |
+| **Section Order**              | Ordered list of resume sections; default is global (settings), overridable per plan.                                                                                                               |
+| **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                                         |
+| **Instruction Skill**          | A writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI). It shapes tone, emphasis and format only; unrelated to résumé skills or Skill Categories.                         |
 
 ---
 
@@ -249,6 +250,7 @@ matchScore = round(100 × Σpoints / Σweight)        (0 if there are no require
 - An assessment counts only if it cites at least one **existing** evidence id; otherwise it is downgraded to `missing`.
 - Unassessed requirements are `missing`.
 - Self-declared evidence proves a requirement only partially: when every cited id is the profile itself (headline and summary) or a skill category, a `supported` assessment is capped at `partial`. Its note is kept, because its evidence still stands.
+- Minimum years: when a requirement has `minYears` and the assessment cites computed timeline items (`timeline-total`, `timeline-<term>`), a `supported` status whose highest cited years fall below `minYears` is capped at `partial`. Only cited timeline items count: the app never infers years the model did not cite, and it never upgrades a status. Evidence and note are kept.
 - Time requirements ("5+ anos com …") are assessed with a `timeline` computed in code (`apps/api/src/services/ai/timeline.ts`): the reference date, each experience's and project's duration in months, and total professional experience with overlapping periods counted once. Free-text dates are parsed tolerantly ("2023", "Mar 2023", "03/2023", "2023-03"); a year without a month counts as mid-year and is flagged `approximate`. The timeline is not evidence a rewrite may cite.
 - If the job has no assessable requirements the score is **not shown** (`planMatchScore` returns `null`). The score is also stored in `applications.match_score` so the history list doesn't parse every plan.
 - Tiers (`matchTier`): `high` ≥ 80, `good` ≥ 60, otherwise `partial`. UI labels and colors for tiers and statuses live in one module, `apps/web/src/features/applications/presentation.ts`.
@@ -257,7 +259,9 @@ matchScore = round(100 × Σpoints / Σweight)        (0 if there are no require
 
 ### 4.3 What is _not_ a requirement
 
-`filterResumeGaps` removes working conditions that a resume cannot satisfy or evidence — **schedule/shift availability, salary/compensation expectations, and remote/hybrid/on-site arrangement**. They are filtered both at analysis time and when building the requirement list, so they never lower the match score.
+Eligibility conditions — **driver's license, required language level, mandatory degree or registration, location/relocation, work authorization, travel availability, work model (remote/hybrid/on-site) and schedule** — are extracted into the analysis's `eligibility` list. The user confirms them in "Condições da vaga"; they never become requirements, so they never lower the match score and never steer tailoring. Salary and benefits are neither.
+
+As a safety net, `filterResumeGaps` / `splitJobConditions` also catch **schedule/shift availability, salary/compensation expectations, and remote/hybrid/on-site arrangement** by regex: at analysis time such items move from the requirements to `eligibility`, and they are dropped again when building the requirement list (which also covers analyses stored before `eligibility` existed).
 
 ### 4.4 Review semantics
 

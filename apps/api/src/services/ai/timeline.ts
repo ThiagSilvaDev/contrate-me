@@ -204,7 +204,8 @@ export function timelineEvidence(
   if (total >= 1) {
     evidence.push({
       id: TIMELINE_TOTAL_EVIDENCE_ID,
-      text: yearsText(total, 'de experiência profissional', 'of professional experience')
+      text: yearsText(total, 'de experiência profissional', 'of professional experience'),
+      years: total
     });
   }
   const used = new Set([TIMELINE_TOTAL_EVIDENCE_ID]);
@@ -224,7 +225,8 @@ export function timelineEvidence(
         years,
         `de experiência com ${term.trim()}`,
         `of experience with ${term.trim()}`
-      )
+      ),
+      years
     });
   }
   return evidence;

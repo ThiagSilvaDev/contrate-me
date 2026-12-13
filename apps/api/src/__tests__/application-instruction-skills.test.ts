@@ -185,8 +185,9 @@ describe('Skills on applications', () => {
       location: 'Remoto',
       seniority: 'Sênior',
       summary: 'TypeScript, Node.js, Docker e Kubernetes.',
-      mustHaveRequirements: ['TypeScript', 'Kubernetes'],
-      niceToHaveRequirements: ['Liderança'],
+      mustHaveRequirements: [{ text: 'TypeScript' }, { text: 'Kubernetes' }],
+      niceToHaveRequirements: [{ text: 'Liderança' }],
+      eligibility: [],
       keywords: ['TypeScript', 'Node.js', 'Docker', 'Kubernetes'],
       technologies: ['TypeScript', 'Node.js', 'Docker', 'Kubernetes'],
       responsibilities: ['Liderar a equipe']

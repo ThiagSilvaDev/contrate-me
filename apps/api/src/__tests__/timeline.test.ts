@@ -121,7 +121,8 @@ describe('timelineEvidence', () => {
     expect(timelineEvidence(profile, now, [])).toEqual([
       {
         id: 'timeline-total',
-        text: '3 anos de experiência profissional (3 years of professional experience)'
+        text: '3 anos de experiência profissional (3 years of professional experience)',
+        years: 3
       }
     ]);
   });
@@ -137,15 +138,18 @@ describe('timelineEvidence', () => {
     ).toEqual([
       {
         id: 'timeline-total',
-        text: '3 anos de experiência profissional (3 years of professional experience)'
+        text: '3 anos de experiência profissional (3 years of professional experience)',
+        years: 3
       },
       {
         id: 'timeline-node-js',
-        text: '2 anos de experiência com Node.js (2 years of experience with Node.js)'
+        text: '2 anos de experiência com Node.js (2 years of experience with Node.js)',
+        years: 2
       },
       {
         id: 'timeline-python',
-        text: '1 ano de experiência com Python (1 year of experience with Python)'
+        text: '1 ano de experiência com Python (1 year of experience with Python)',
+        years: 1
       }
     ]);
   });
@@ -155,7 +159,8 @@ describe('timelineEvidence', () => {
     expect(timelineEvidence(profileWith([experience('exp-1', '2020', '2023')]), now, [])).toEqual([
       {
         id: 'timeline-total',
-        text: '2 anos de experiência profissional (2 years of professional experience)'
+        text: '2 anos de experiência profissional (2 years of professional experience)',
+        years: 2
       }
     ]);
     expect(timelineEvidence(profileWith([experience('exp-1', '2023', '2023')]), now, [])).toEqual(

@@ -141,7 +141,7 @@ function rowFit(row: ApplicationRow): FitAssessment | null {
 }
 
 function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
-  const jobAnalysis = applicationRepo.parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson);
+  const jobAnalysis = applicationRepo.parseJobAnalysis(row.jobAnalysisJson);
   if (!jobAnalysis) {
     throw new HttpError(400, 'Análise da vaga ausente para esta candidatura.');
   }
@@ -423,7 +423,7 @@ export class ApplicationService {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
 
-    const jobAnalysis = applicationRepo.parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson);
+    const jobAnalysis = applicationRepo.parseJobAnalysis(row.jobAnalysisJson);
     const currentPlan = applicationRepo.parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
     if (!jobAnalysis || !currentPlan) {
       throw new HttpError(400, 'Gere primeiro a proposta de adaptação antes de refinar.');

@@ -5,6 +5,7 @@ import {
   ApplicationOutcomeSchema,
   DEFAULT_MODEL_CHOICE,
   DeepSeekModelSchema,
+  JobAnalysisSchema,
   ReasoningEffortSchema,
   fitMatchScore,
   planMatchScore
@@ -36,6 +37,15 @@ export function parseJsonOrNull<T>(raw: string | null): T | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Reads a stored analysis through the current schema, so analyses saved before a
+ * contract change (plain-string requirements, no eligibility) keep working.
+ */
+export function parseJobAnalysis(raw: string | null): JobAnalysis | null {
+  const parsed = JobAnalysisSchema.safeParse(parseJsonOrNull<unknown>(raw));
+  return parsed.success ? parsed.data : null;
 }
 
 /**
@@ -126,7 +136,7 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
     pdfExportError: row.pdfExportError,
     pdfMatchesPlan: row.pdfPlanHash ? row.pdfPlanHash === contentHash(row.tailoringPlanJson) : null,
     rawJobText: row.rawJobText,
-    jobAnalysis: parseJsonOrNull<JobAnalysis>(row.jobAnalysisJson),
+    jobAnalysis: parseJobAnalysis(row.jobAnalysisJson),
     fitAssessment: parseJsonOrNull<FitAssessment>(row.fitAssessmentJson),
     tailoringPlan: parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson),
     tailoredData: parseJsonOrNull<TailoredResumeData>(row.tailoredDataJson),

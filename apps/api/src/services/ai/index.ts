@@ -43,6 +43,7 @@ export {
   evaluateRequirements,
   filterResumeGaps,
   jobRequirements,
+  splitJobConditions,
   type JobRequirement,
   type RawRequirementAssessment
 } from './requirement-scoring.js';

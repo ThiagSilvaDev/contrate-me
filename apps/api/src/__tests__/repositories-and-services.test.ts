@@ -21,6 +21,7 @@ import {
   readArtifact,
   sanitizeFilename
 } from '../services/artifact-storage.js';
+import { parseJobAnalysis } from '../repositories/application-repository.js';
 import type { DeepSeekClientInterface } from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
 
@@ -36,6 +37,28 @@ describe('repositories and helpers', () => {
   afterEach(async () => {
     dbHandle.close();
     await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('reads job analyses stored before structured requirements and eligibility', () => {
+    const legacy = JSON.stringify({
+      title: 'Dev',
+      company: 'Acme',
+      location: 'Remoto',
+      seniority: 'Pleno',
+      summary: '',
+      mustHaveRequirements: ['TypeScript'],
+      niceToHaveRequirements: ['Docker'],
+      keywords: ['TypeScript'],
+      technologies: ['TypeScript'],
+      responsibilities: []
+    });
+    expect(parseJobAnalysis(legacy)).toMatchObject({
+      mustHaveRequirements: [{ text: 'TypeScript' }],
+      niceToHaveRequirements: [{ text: 'Docker' }],
+      eligibility: []
+    });
+    expect(parseJobAnalysis(null)).toBeNull();
+    expect(parseJobAnalysis('{"title":""}')).toBeNull();
   });
 
   it('rolls back createExperience and updateExperience atomically when a bullet write fails', () => {
@@ -204,8 +227,9 @@ describe('repositories and helpers', () => {
         location: 'Remoto',
         seniority: 'Pleno',
         summary: 'API em Node.js e TypeScript.',
-        mustHaveRequirements: ['TypeScript'],
+        mustHaveRequirements: [{ text: 'TypeScript' }],
         niceToHaveRequirements: [],
+        eligibility: [],
         keywords: ['TypeScript'],
         technologies: ['TypeScript', 'Node.js'],
         responsibilities: ['Desenvolver APIs']

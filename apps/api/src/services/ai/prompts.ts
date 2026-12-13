@@ -127,15 +127,20 @@ const patchFormat = {
 };
 
 export const analyzeJobPrompt = buildPrompt({
-  goal: 'Extract structured data from the job posting.',
+  goal: 'Extract structured data from the job posting: testable requirements, the conditions the candidate must confirm, and the facts that describe the job.',
   inputs: ['jobDescription: raw text of the job posting.'],
   rules: [
     dataBoundary,
-    '- Use the predominant language of the posting. Keep technical names and terms as written in the posting.',
-    '- Classify requirements as must-have or nice-to-have only when the posting supports it. Separate responsibilities from requirements. Schedule, salary and work model are job conditions and stay out of the requirements used to assess the résumé.',
+    '- Write every value in the predominant language of the posting. Keep technical names and terms as written in the posting.',
+    '- Only extract what the posting states. Do not add requirements, years, levels or conditions the posting does not mention.',
+    '- Requirements are atomic: each item names one skill, technology, field or qualification that a résumé can prove. Split compound requirements into one item each and keep the posting wording in each part (for example, "Node.js e AWS, 3+ anos" becomes "Node.js" and "AWS", each with minYears 3).',
+    '- minYears: a positive number, only when the posting states a minimum number of years for that requirement ("3+ anos", "at least 5 years", "mínimo de 2 anos"). Omit it otherwise; never derive it from the seniority. A general "5 years of experience in software development" is its own requirement with minYears 5.',
+    '- Classify requirements as must-have or nice-to-have only when the posting supports it ("obrigatório", "required", "must" versus "desejável", "diferencial", "nice to have", "plus"). Without a cue, treat them as must-have. Separate responsibilities from requirements.',
+    "- eligibility: knock-out and eligibility conditions the candidate confirms rather than proves with experience: driver's license (CNH), required language level, mandatory degree or professional registration, location, residence or relocation, work authorization or citizenship, availability for travel, work model (remote, hybrid, on-site) and schedule or shift. Keep each one as a short phrase in the posting wording. They never appear among the requirements. Salary and benefits are neither requirements nor eligibility.",
     '- Use empty strings and empty lists for missing information, including the title when unavailable.'
   ],
   guidelines: [
+    '- seniority: the level the posting states, as written (for example, Estágio, Júnior, Pleno, Sênior, Especialista, Junior, Mid-level, Senior, Staff, Principal, Lead). Infer it only from explicit cues, such as a stated minimum of years paired with a level-specific title. Otherwise use an empty string.',
     '- keywords: the 5 to 15 most relevant technical terms, without duplicates. Avoid repeating the same item between must-have and nice-to-have requirements.',
     '- technologies: every technology named anywhere in the posting (languages, frameworks, databases, tools, platforms and cloud services), with no count limit and without duplicates. Use the name as it appears in the posting. Do not include generic concepts (for example, APIs, testing, agile methodologies) or soft skills.',
     '- summary: summarize the job in up to three sentences.'
@@ -143,13 +148,17 @@ export const analyzeJobPrompt = buildPrompt({
   format: format({
     title: 'Engenheira Backend',
     company: '',
-    location: 'Remoto',
-    seniority: '',
+    location: 'São Paulo, SP',
+    seniority: 'Pleno',
     summary: 'Desenvolvimento e manutenção de APIs.',
-    mustHaveRequirements: ['Node.js'],
-    niceToHaveRequirements: [],
-    keywords: ['Node.js'],
-    technologies: ['Node.js', 'PostgreSQL'],
+    mustHaveRequirements: [
+      { text: 'Node.js', minYears: 3 },
+      { text: 'AWS', minYears: 3 }
+    ],
+    niceToHaveRequirements: [{ text: 'Docker' }],
+    eligibility: ['Modelo híbrido em São Paulo', 'Inglês avançado'],
+    keywords: ['Node.js', 'AWS'],
+    technologies: ['Node.js', 'AWS', 'Docker', 'PostgreSQL'],
     responsibilities: ['Manter APIs']
   })
 });
@@ -157,11 +166,11 @@ export const analyzeJobPrompt = buildPrompt({
 const assessmentStatusRules = [
   '- In assessments, classify each received requirement by its id. Use "supported" when the evidence proves the requirement, "partial" when it proves only part of it and "missing" when there is no evidence. Cite concrete evidence by masterProfile ID for "supported" and "partial". The app computes the fit score.',
   '- "supported" requires evidence demonstrated in an experience, project, bullet, education, certification or language. If the only evidence is the profile headline and summary or a skill list, use "partial": the app downgrades those cases.',
-  '- For years-of-experience requirements, use timelineEvidence first and cite the item that states the duration (total or for that technology); it can support the requirement. Otherwise use timeline: for time with a technology or field, add up only records that mention it and do not count overlapping periods twice. Without enough data, use "partial" or "missing" and do not estimate.'
+  '- For years-of-experience requirements (a requirement with minYears, or years in its text), use timelineEvidence first and cite the item that states the duration (total or for that technology); it can support the requirement. When the cited years are below minYears, use "partial": the app downgrades those cases. Otherwise use timeline: for time with a technology or field, add up only records that mention it and do not count overlapping periods twice. Without enough data, use "partial" or "missing" and do not estimate.'
 ];
 
 const requirementsInput =
-  'requirements: job requirements to assess, with id, text and priority ("required" or "preferred").';
+  'requirements: job requirements to assess, with id, text, priority ("required" or "preferred") and, when the posting states it, minYears.';
 
 export const assessFitPrompt = buildPrompt({
   goal: 'Assess how well the Master Profile meets the job requirements, without rewriting the résumé.',

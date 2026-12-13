@@ -5,6 +5,7 @@ import {
   MAX_JOB_TEXT_LENGTH,
   NO_REFINEMENT_CHANGES_NOTE,
   applyResumeEdits,
+  normalizeLookupKey,
   fitFromPlan,
   planContentSize,
   planFitFields,
@@ -47,8 +48,8 @@ import {
 import {
   evaluateFit,
   evaluateRequirements,
-  filterResumeGaps,
-  jobRequirements
+  jobRequirements,
+  splitJobConditions
 } from './requirement-scoring.js';
 import { profileTimeline, timelineEvidence } from './timeline.js';
 
@@ -374,10 +375,23 @@ export class DeepSeekService implements DeepSeekClientInterface {
       JSON.stringify({ jobDescription: rawJobText.slice(0, MAX_JOB_TEXT_LENGTH) }),
       JobAnalysisSchema
     );
+    // Conditions the prompt left among the requirements move to eligibility.
+    const mustHave = splitJobConditions(data.mustHaveRequirements);
+    const niceToHave = splitJobConditions(data.niceToHaveRequirements);
+    const eligibility = new Map<string, string>();
+    for (const condition of [
+      ...data.eligibility.map((condition) => condition.trim()).filter(Boolean),
+      ...mustHave.conditions,
+      ...niceToHave.conditions
+    ]) {
+      const key = normalizeLookupKey(condition);
+      if (!eligibility.has(key)) eligibility.set(key, condition);
+    }
     return {
       ...data,
-      mustHaveRequirements: filterResumeGaps(data.mustHaveRequirements),
-      niceToHaveRequirements: filterResumeGaps(data.niceToHaveRequirements)
+      mustHaveRequirements: mustHave.requirements,
+      niceToHaveRequirements: niceToHave.requirements,
+      eligibility: [...eligibility.values()]
     };
   }
 

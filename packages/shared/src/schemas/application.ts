@@ -29,14 +29,38 @@ export const ApplicationStatusSchema = z.enum([
   'failed'
 ]);
 
+/**
+ * One testable requirement of a posting. Analyses stored before requirements
+ * became objects hold plain strings; they still parse, without `minYears`.
+ */
+export const JobRequirementItemSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? { text: value } : value),
+  z.object({
+    text: z.string(),
+    /** Minimum years of experience the posting states for this requirement. */
+    minYears: z
+      .number()
+      .positive()
+      .nullish()
+      .catch(undefined)
+      .transform((years) => years ?? undefined)
+  })
+);
+
 export const JobAnalysisSchema = z.object({
   title: z.string().min(1),
   company: z.string().default(''),
   location: z.string().default(''),
   seniority: z.string().default(''),
   summary: z.string().default(''),
-  mustHaveRequirements: z.array(z.string()).default([]),
-  niceToHaveRequirements: z.array(z.string()).default([]),
+  mustHaveRequirements: z.array(JobRequirementItemSchema).default([]),
+  niceToHaveRequirements: z.array(JobRequirementItemSchema).default([]),
+  /**
+   * Knock-out and eligibility conditions (driver's license, language level,
+   * mandatory degree, location, work authorization, travel, work model…). The
+   * user confirms them; they never enter the fit score or the tailoring.
+   */
+  eligibility: z.array(z.string()).default([]),
   keywords: z.array(z.string()).default([]),
   /** Every technology the posting names; the evidence guard checks rewrites against it. */
   technologies: z.array(z.string()).default([]),
@@ -389,6 +413,7 @@ export type DensityPreset = z.infer<typeof DensityPresetSchema>;
 export type ProposalDecision = z.infer<typeof ProposalDecisionSchema>;
 export type ApplicationStatus = z.infer<typeof ApplicationStatusSchema>;
 export type JobAnalysis = z.infer<typeof JobAnalysisSchema>;
+export type JobRequirementItem = z.infer<typeof JobRequirementItemSchema>;
 export type BulletProposal = z.infer<typeof BulletProposalSchema>;
 export type ExperienceProposal = z.infer<typeof ExperienceProposalSchema>;
 export type ProjectProposal = z.infer<typeof ProjectProposalSchema>;

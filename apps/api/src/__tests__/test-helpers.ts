@@ -41,8 +41,9 @@ export async function createTestApp(): Promise<TestAppContext> {
       location: 'Remoto',
       seniority: 'Sênior',
       summary: 'Desenvolvimento em TypeScript, Node.js e Docker.',
-      mustHaveRequirements: ['TypeScript', 'Node.js'],
-      niceToHaveRequirements: ['Docker'],
+      mustHaveRequirements: [{ text: 'TypeScript' }, { text: 'Node.js' }],
+      niceToHaveRequirements: [{ text: 'Docker' }],
+      eligibility: [],
       keywords: ['TypeScript', 'Node.js', 'Docker'],
       technologies: ['TypeScript', 'Node.js', 'Docker'],
       responsibilities: ['Criar APIs e interfaces']

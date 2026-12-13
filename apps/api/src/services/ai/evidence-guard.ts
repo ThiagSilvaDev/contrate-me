@@ -10,6 +10,8 @@ import {
 export interface Evidence {
   id: string;
   text: string;
+  /** Whole years stated by a computed timeline item (see `timelineEvidence`). */
+  years?: number;
 }
 
 export interface TextPatchInput {

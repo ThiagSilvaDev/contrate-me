@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge } from '$lib/components/ui/badge/index.js';
-  import { ArrowRight, Check, CircleCheck, ExternalLink, Star } from '@lucide/svelte';
-  import type { ApplicationDetail } from '@contrate-me/shared';
+  import { ArrowRight, Check, CircleCheck, ExternalLink, ListChecks, Star } from '@lucide/svelte';
+  import type { ApplicationDetail, JobRequirementItem } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
 
   interface Props {
@@ -26,15 +26,27 @@
   });
 </script>
 
-{#snippet requirementList(requirements: string[], Marker: typeof Check, markerTone: string)}
+{#snippet requirementList(
+  requirements: JobRequirementItem[],
+  Marker: typeof Check,
+  markerTone: string
+)}
   <ul class="text-muted-foreground mt-3 flex flex-col gap-3 text-sm leading-snug">
     {#each requirements as requirement, index (index)}
       <li class="flex items-start gap-2">
         <Marker class={`mt-px size-4 shrink-0 ${markerTone}`} aria-hidden="true" />
         <span class="min-w-0 wrap-break-word">
-          {#each keywordPattern ? requirement.split(keywordPattern) : [requirement] as part, partIndex (partIndex)}
+          {#each keywordPattern ? requirement.text.split(keywordPattern) : [requirement.text] as part, partIndex (partIndex)}
             {#if partIndex % 2 === 1}<strong class="font-semibold">{part}</strong>{:else}{part}{/if}
           {/each}
+          {#if requirement.minYears}
+            <Badge
+              variant="secondary"
+              class="bg-accent text-accent-foreground ml-1 h-auto px-1.5 align-middle text-[10px] font-semibold"
+            >
+              {requirement.minYears}+ {requirement.minYears === 1 ? 'ano' : 'anos'}
+            </Badge>
+          {/if}
         </span>
       </li>
     {/each}
@@ -117,6 +129,34 @@
         <p class="text-muted-foreground mt-2 text-xs">Nenhum requisito desejável separado.</p>
       {/if}
     </div>
+
+    {#if analysis.eligibility.length > 0}
+      <div class="border-border bg-muted/70 rounded-xl border p-4">
+        <div class="border-border flex items-center justify-between gap-2 border-b pb-2">
+          <h4 class="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            Condições da vaga
+          </h4>
+          <Badge
+            variant="secondary"
+            class="bg-muted text-muted-foreground h-auto px-2 text-[10px] font-semibold"
+          >
+            {analysis.eligibility.length}
+          </Badge>
+        </div>
+        <p class="text-muted-foreground mt-2 text-xs">
+          Confirme se você atende antes de se candidatar. Essas condições não entram no score de
+          aderência nem na adaptação do currículo.
+        </p>
+        <ul class="text-muted-foreground mt-3 flex flex-col gap-3 text-sm leading-snug">
+          {#each analysis.eligibility as condition, index (index)}
+            <li class="flex items-start gap-2">
+              <ListChecks class="text-muted-foreground mt-px size-4 shrink-0" aria-hidden="true" />
+              <span class="min-w-0 wrap-break-word">{condition}</span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   </div>
 
   {#if analysis.keywords.length > 0}
