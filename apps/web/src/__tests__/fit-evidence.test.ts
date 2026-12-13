@@ -124,6 +124,18 @@ describe('fit evidence', () => {
     ]);
   });
 
+  it('keeps computed timeline evidence visible next to the summary', () => {
+    const index = buildEvidenceIndex(profile);
+    expect(resolveEvidence({ evidenceIds: ['timeline-total'] }, index)).toEqual([
+      {
+        id: 'timeline-total',
+        label: 'Tempo de experiência',
+        detail: 'Calculado a partir das datas das experiências do perfil.',
+        targetId: 'review-summary'
+      }
+    ]);
+  });
+
   it('puts required gaps first and counts proven required items', () => {
     const items = [
       requirement('ok', 'supported', 'required'),

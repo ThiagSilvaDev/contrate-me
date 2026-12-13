@@ -6,7 +6,7 @@ import {
   type JobAnalysis,
   type RequirementFocus
 } from '@contrate-me/shared';
-import { profileEvidence, type ProjectedProfile } from './evidence-guard.js';
+import { profileEvidence, type Evidence, type ProjectedProfile } from './evidence-guard.js';
 
 export interface JobRequirement {
   id: string;
@@ -60,17 +60,28 @@ function declaredEvidenceIds(profile: ProjectedProfile): Set<string> {
   return new Set([profile.basics.id, ...profile.skillCategories.map(({ id }) => id)]);
 }
 
+export interface EvaluateFitOptions {
+  focus?: (requirement: JobRequirement) => RequirementFocus;
+  /**
+   * Computed years of experience (see `timelineEvidence`). They derive from the
+   * experience records' dates, so, unlike declared evidence, they can support a
+   * years-of-experience requirement on their own.
+   */
+  timeline?: Evidence[];
+}
+
 /**
- * Scores the AI assessments, keeping only evidence that exists in the profile.
- * A requirement backed only by self-declared evidence is at most `partial`.
+ * Scores the AI assessments, keeping only evidence that exists in the profile or
+ * the computed timeline. A requirement backed only by self-declared evidence is
+ * at most `partial`.
  */
 export function evaluateFit(
   requirements: JobRequirement[],
   assessments: RawRequirementAssessment[],
   profile: ProjectedProfile,
-  focus: (requirement: JobRequirement) => RequirementFocus = () => 'normal'
+  { focus = () => 'normal', timeline = [] }: EvaluateFitOptions = {}
 ): { matchScore: number; requirements: FitRequirement[] } {
-  const evidence = new Set(profileEvidence(profile).map(({ id }) => id));
+  const evidence = new Set([...profileEvidence(profile), ...timeline].map(({ id }) => id));
   const declared = declaredEvidenceIds(profile);
   const byId = new Map(assessments.map((item) => [item.id, item]));
   let total = 0;
@@ -110,9 +121,10 @@ export function evaluateFit(
 export function evaluateRequirements(
   requirements: JobRequirement[],
   assessments: RawRequirementAssessment[],
-  profile: ProjectedProfile
+  profile: ProjectedProfile,
+  timeline: Evidence[] = []
 ) {
-  const fit = evaluateFit(requirements, assessments, profile);
+  const fit = evaluateFit(requirements, assessments, profile, { timeline });
   const { requirementAssessments, strengths, gaps, matchScore } = planFitFields({
     ...fit,
     strategySummary: '',

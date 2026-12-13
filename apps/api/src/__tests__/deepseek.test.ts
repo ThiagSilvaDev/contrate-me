@@ -974,6 +974,154 @@ describe('prompt payload order', () => {
     const { service, create } = mockService(completion({ strategySummary: '', assessments: [] }));
     await service.assessFit(mockProfile, mockJobAnalysis, FLASH);
     const keys = Object.keys(JSON.parse(create.mock.calls[0][0].messages[1].content));
-    expect(keys).toEqual(['masterProfile', 'timeline', 'jobAnalysis', 'requirements']);
+    expect(keys).toEqual([
+      'masterProfile',
+      'timeline',
+      'jobAnalysis',
+      'timelineEvidence',
+      'requirements'
+    ]);
+  });
+});
+
+describe('timeline evidence', () => {
+  // exp-1 runs from "2022" (year only) to now: 4 whole years as a lower bound.
+  function serviceAt(...responses: ReturnType<typeof completion>[]) {
+    const create = vi.fn();
+    for (const response of responses) create.mockResolvedValueOnce(response);
+    const service = new DeepSeekService({
+      getApiKey: () => 'sk-test',
+      baseUrl: 'https://api.deepseek.com',
+      clientFactory: () =>
+        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
+      now: () => new Date(2026, 11, 4)
+    });
+    return { service, create };
+  }
+
+  const yearsSummary =
+    'Desenvolvedora backend com 4 anos de experiência em APIs Node.js e PostgreSQL.';
+
+  it('sends computed years in every proposal and refine call', async () => {
+    const { service, create } = serviceAt(
+      completion({ assessments: [] }),
+      completion({}),
+      completion({}),
+      completion({})
+    );
+    const fit = await service.assessFit(mockProfile, mockJobAnalysis, FLASH);
+    await service.proposeTailoring(mockProfile, mockJobAnalysis, FLASH, fit);
+    await service.refineTailoring(
+      mockProfile,
+      mockJobAnalysis,
+      basePlan(mockProfile),
+      'Encurte.',
+      FLASH
+    );
+    const expected = [
+      {
+        id: 'timeline-total',
+        text: '4 anos de experiência profissional (4 years of professional experience)'
+      },
+      {
+        id: 'timeline-node-js',
+        text: '4 anos de experiência com Node.js (4 years of experience with Node.js)'
+      },
+      {
+        id: 'timeline-postgresql',
+        text: '4 anos de experiência com PostgreSQL (4 years of experience with PostgreSQL)'
+      }
+    ];
+    for (const call of create.mock.calls) {
+      expect(JSON.parse(call[0].messages[1].content).timelineEvidence).toEqual(expected);
+    }
+  });
+
+  it('accepts a summary that cites the computed years', async () => {
+    const { service } = serviceAt(
+      completion({
+        assessments: [],
+        summary: { proposed: yearsSummary, evidenceIds: ['timeline-total', 'b-1'] }
+      })
+    );
+    const plan = await service.proposeTailoring(mockProfile, mockJobAnalysis, FLASH);
+    expect(plan.summary.finalText).toBe(yearsSummary);
+  });
+
+  it('rejects years that are uncited or differ from the computed number', async () => {
+    const { service, create } = serviceAt(
+      completion({
+        summary: { proposed: yearsSummary, evidenceIds: ['b-1'] }
+      }),
+      completion({
+        summary: {
+          proposed: yearsSummary.replace('4 anos', '5 anos'),
+          evidenceIds: ['timeline-total', 'b-1']
+        }
+      })
+    );
+    const plan = await service.refineTailoring(
+      mockProfile,
+      mockJobAnalysis,
+      basePlan(mockProfile),
+      'Cite meus anos de experiência.',
+      FLASH
+    );
+    expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
+      '- summary: numbers missing from the cited sources: "4"'
+    );
+    expect(plan.summary.finalText).toBe(mockProfile.basics.summary);
+  });
+
+  it('rejects a bullet that cites the computed years', async () => {
+    const { service, create } = serviceAt(
+      completion({
+        experiences: [
+          {
+            id: 'exp-1',
+            bullets: [
+              {
+                id: 'b-1',
+                proposed: 'Construiu APIs em Node.js e PostgreSQL por 4 anos.',
+                evidenceIds: ['b-1', 'timeline-node-js']
+              }
+            ]
+          }
+        ]
+      }),
+      completion({})
+    );
+    const plan = await service.refineTailoring(
+      mockProfile,
+      mockJobAnalysis,
+      basePlan(mockProfile),
+      'Cite meus anos com Node.js.',
+      FLASH
+    );
+    expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
+      '- b-1: empty evidenceIds or IDs outside the sources allowed for this item'
+    );
+    expect(plan.experiences[0].bullets[0].finalText).toBe(
+      'Construiu APIs em Node.js e PostgreSQL.'
+    );
+  });
+
+  it('lets assessments support a duration requirement with computed years', async () => {
+    const { service } = serviceAt(
+      completion({
+        assessments: [
+          { id: 'requirement-1', status: 'supported', evidenceIds: ['timeline-node-js'] }
+        ]
+      })
+    );
+    const fit = await service.assessFit(
+      mockProfile,
+      { ...mockJobAnalysis, mustHaveRequirements: ['3 anos de Node.js'] },
+      FLASH
+    );
+    expect(fit.requirements[0]).toMatchObject({
+      status: 'supported',
+      evidenceIds: ['timeline-node-js']
+    });
   });
 });

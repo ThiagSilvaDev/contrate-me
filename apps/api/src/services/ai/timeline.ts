@@ -1,10 +1,17 @@
-import { normalizeSearchText, type FullProfile } from '@contrate-me/shared';
+import {
+  TIMELINE_EVIDENCE_PREFIX,
+  normalizeLookupKey,
+  normalizeSearchText,
+  type FullProfile
+} from '@contrate-me/shared';
+import { containsTerm, type Evidence } from './evidence-guard.js';
 
 /**
  * Durations computed from the free-text profile dates, so the model does not do
  * date arithmetic (or guess today's date) when it assesses time requirements.
- * The timeline is sent beside the profile, not inside it: it is never evidence
- * a rewrite may cite, because approximate durations must not become résumé claims.
+ * The timeline itself is context, never citable: its approximate durations must
+ * not become résumé claims. `timelineEvidence` derives the citable part, whole
+ * years that are a guaranteed lower bound.
  */
 
 export interface ResumeMonth {
@@ -53,9 +60,9 @@ export function parseResumeMonth(value: string): ResumeMonth | null {
   return { year, month: named ?? null };
 }
 
-/** Months since year 0; a year without a month counts as mid-year. */
-function monthIndex({ year, month }: ResumeMonth): number {
-  return year * 12 + (month ?? 7) - 1;
+/** Months since year 0; a year without a month counts as `fallbackMonth` (mid-year by default). */
+function monthIndex({ year, month }: ResumeMonth, fallbackMonth = 7): number {
+  return year * 12 + (month ?? fallbackMonth) - 1;
 }
 
 interface Interval {
@@ -64,15 +71,23 @@ interface Interval {
   approximate: boolean;
 }
 
-function interval(
-  record: { startDate: string; endDate: string; isCurrent: boolean },
-  today: ResumeMonth
-): Interval | null {
+interface DatedRecord {
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+}
+
+/**
+ * The record's span. A `conservative` span is a lower bound: a year-only start
+ * counts from December and a year-only end up to January, so "2020 – 2023" spans
+ * Dec 2020 – Jan 2023 and "2023 – 2023" spans nothing.
+ */
+function interval(record: DatedRecord, today: ResumeMonth, conservative = false): Interval | null {
   const start = parseResumeMonth(record.startDate);
   const end = record.isCurrent ? today : parseResumeMonth(record.endDate);
   if (!start || !end) return null;
-  const startIndex = monthIndex(start);
-  const endIndex = monthIndex(end);
+  const startIndex = monthIndex(start, conservative ? 12 : 7);
+  const endIndex = monthIndex(end, conservative ? 1 : 7);
   if (endIndex < startIndex) return null;
   return {
     start: startIndex,
@@ -98,8 +113,12 @@ function unionMonths(intervals: Interval[]): number {
   return merged.reduce((total, span) => total + months(span), 0);
 }
 
+function todayOf(now: Date): ResumeMonth {
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
 export function profileTimeline(profile: FullProfile, now: Date) {
-  const today: ResumeMonth = { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const today = todayOf(now);
   const describe = (records: FullProfile['experiences'] | FullProfile['projects']) =>
     records.flatMap((record) => {
       const span = interval(record, today);
@@ -131,3 +150,82 @@ export function profileTimeline(profile: FullProfile, now: Date) {
 }
 
 export type ProfileTimeline = ReturnType<typeof profileTimeline>;
+
+/** Id of the evidence item with the total professional experience. */
+export const TIMELINE_TOTAL_EVIDENCE_ID = `${TIMELINE_EVIDENCE_PREFIX}total`;
+
+interface TimelineExperience extends DatedRecord {
+  role: string;
+  bullets: { content: string }[];
+}
+
+/**
+ * States whole years in both résumé languages, so the model copies the number in
+ * the profile's language and the guard finds it either way.
+ */
+function yearsText(years: number, pt: string, en: string): string {
+  return `${years} ${years === 1 ? 'ano' : 'anos'} ${pt} (${years} ${years === 1 ? 'year' : 'years'} ${en})`;
+}
+
+/** Whole years covered by the records, without counting overlaps twice; never rounded up. */
+function wholeYears(records: DatedRecord[], today: ResumeMonth): number {
+  const spans = records.flatMap((record) => interval(record, today, true) ?? []);
+  return Math.floor(unionMonths(spans) / 12);
+}
+
+/** A readable id for a term, unique within the list. */
+function termEvidenceId(term: string, used: Set<string>): string {
+  const slug =
+    normalizeSearchText(term)
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'term';
+  let id = `${TIMELINE_EVIDENCE_PREFIX}${slug}`;
+  for (let n = 2; used.has(id); n += 1) id = `${TIMELINE_EVIDENCE_PREFIX}${slug}-${n}`;
+  used.add(id);
+  return id;
+}
+
+/**
+ * Citable years of experience, computed from the experience dates: the total
+ * (`timeline-total`) and, for each term, the experiences whose role or bullets
+ * mention it. Years are floored over conservative spans (see `interval`), so the
+ * number is a lower bound even with year-only dates; anything under one year is
+ * left out. Projects are not professional experience and never count.
+ * Only the summary may cite these items; bullets stay tied to their own record.
+ */
+export function timelineEvidence(
+  profile: { experiences: TimelineExperience[] },
+  now: Date,
+  terms: string[]
+): Evidence[] {
+  const today = todayOf(now);
+  const evidence: Evidence[] = [];
+  const total = wholeYears(profile.experiences, today);
+  if (total >= 1) {
+    evidence.push({
+      id: TIMELINE_TOTAL_EVIDENCE_ID,
+      text: yearsText(total, 'de experiência profissional', 'of professional experience')
+    });
+  }
+  const used = new Set([TIMELINE_TOTAL_EVIDENCE_ID]);
+  const seen = new Set<string>();
+  for (const term of terms) {
+    const key = normalizeLookupKey(term);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const records = profile.experiences.filter(({ role, bullets }) =>
+      containsTerm([role, ...bullets.map(({ content }) => content)].join(' '), term)
+    );
+    const years = wholeYears(records, today);
+    if (years < 1) continue;
+    evidence.push({
+      id: termEvidenceId(term, used),
+      text: yearsText(
+        years,
+        `de experiência com ${term.trim()}`,
+        `of experience with ${term.trim()}`
+      )
+    });
+  }
+  return evidence;
+}

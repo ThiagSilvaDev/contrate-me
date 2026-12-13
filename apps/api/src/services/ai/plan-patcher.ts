@@ -7,6 +7,7 @@ import {
 } from '@contrate-me/shared';
 import {
   patchGroundedText,
+  type Evidence,
   profileEvidence,
   recordEvidence,
   type ProjectedProfile,
@@ -233,14 +234,17 @@ function selectValidIds(
 
 /**
  * Applies a model patch over a plan. Rewrites the evidence guard rejects keep the
- * current text and are appended to `rejections` when given.
+ * current text and are appended to `rejections` when given. `timeline` holds the
+ * computed years of experience (see `timelineEvidence`): only the summary may cite
+ * them; bullets stay limited to their own record.
  */
 export function applyPlanPatch(
   plan: TailoringPlan,
   patch: PlanPatch,
   profile: ProjectedProfile,
   jobKeywords: string[],
-  rejections?: RewriteRejection[]
+  rejections?: RewriteRejection[],
+  timeline: Evidence[] = []
 ): TailoringPlan {
   const knownTerms = collectKnownTerms(profile, jobKeywords);
   const reject = (rejection: RewriteRejection) => rejections?.push(rejection);
@@ -249,7 +253,7 @@ export function applyPlanPatch(
     summary: patchGroundedText(
       plan.summary,
       patch.summary,
-      profileEvidence(profile),
+      [...profileEvidence(profile), ...timeline],
       knownTerms,
       reject
     ),

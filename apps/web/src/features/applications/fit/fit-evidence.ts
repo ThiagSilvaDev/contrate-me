@@ -1,6 +1,7 @@
 import {
   fitFromPlan,
   NO_REFINEMENT_CHANGES_NOTE,
+  TIMELINE_EVIDENCE_PREFIX,
   type ApplicationDetail,
   type FitAssessment,
   type FitRequirement,
@@ -83,12 +84,28 @@ export function buildEvidenceIndex(profile: FullProfile): Map<string, EvidenceRe
   return index;
 }
 
-/** Evidence that still exists in the profile; deleted records are dropped. */
+/** Years of experience the API computed from the experience dates. */
+function timelineRef(id: string): EvidenceRef {
+  return {
+    id,
+    label: 'Tempo de experiência',
+    detail: 'Calculado a partir das datas das experiências do perfil.',
+    // The summary is the only résumé text that may state it.
+    targetId: 'review-summary'
+  };
+}
+
+/**
+ * Evidence that still exists in the profile; deleted records are dropped.
+ * Computed timeline evidence is not a profile record but stays visible.
+ */
 export function resolveEvidence(
   requirement: Pick<FitRequirement, 'evidenceIds'>,
   index: Map<string, EvidenceRef>
 ): EvidenceRef[] {
-  return requirement.evidenceIds.flatMap((id) => index.get(id) ?? []);
+  return requirement.evidenceIds.flatMap(
+    (id) => index.get(id) ?? (id.startsWith(TIMELINE_EVIDENCE_PREFIX) ? [timelineRef(id)] : [])
+  );
 }
 
 /** The latest diagnosis; older applications only kept it inside the plan. */

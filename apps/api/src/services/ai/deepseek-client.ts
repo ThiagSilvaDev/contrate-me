@@ -18,7 +18,12 @@ import {
   type TailoringPlan,
   type TargetPages
 } from '@contrate-me/shared';
-import { projectProfile, type ProjectedProfile, type RewriteRejection } from './evidence-guard.js';
+import {
+  projectProfile,
+  type Evidence,
+  type ProjectedProfile,
+  type RewriteRejection
+} from './evidence-guard.js';
 import {
   applyPlanPatch,
   basePlan,
@@ -43,7 +48,7 @@ import {
   filterResumeGaps,
   jobRequirements
 } from './requirement-scoring.js';
-import { profileTimeline } from './timeline.js';
+import { profileTimeline, timelineEvidence } from './timeline.js';
 
 const DISCARDED_REWRITES_NOTE =
   'Algumas reescritas foram mantidas como estavam por falta de evidência no perfil.';
@@ -54,6 +59,15 @@ const DISCARDED_REWRITES_NOTE =
  */
 function jobTerms({ keywords, technologies = [] }: JobAnalysis): string[] {
   return [...keywords, ...technologies];
+}
+
+/** Terms worth a years-of-experience figure: the job's and the profile's own skills. */
+function timelineTerms(profile: ProjectedProfile, jobAnalysis: JobAnalysis): string[] {
+  return [
+    ...jobTerms(jobAnalysis),
+    ...profile.skillCategories.flatMap(({ skills }) => skills),
+    ...profile.projects.flatMap(({ techStack }) => techStack)
+  ];
 }
 
 export interface ResumeSizeTarget {
@@ -104,7 +118,8 @@ function proposedIds(patch: PlanPatch): Set<string> {
 function initialProposal(
   profile: FullProfile,
   masterProfile: ProjectedProfile,
-  keywords: string[]
+  keywords: string[],
+  timeline: Evidence[]
 ) {
   const apply = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
     applyPlanPatch(
@@ -117,7 +132,8 @@ function initialProposal(
       },
       masterProfile,
       keywords,
-      rejections
+      rejections,
+      timeline
     );
   return {
     /** Asks for a corrected patch when the guard discarded some of its rewrites. */
@@ -343,6 +359,11 @@ export class DeepSeekService implements DeepSeekClientInterface {
     throw new Error(`DeepSeek não retornou JSON válido após retry: ${lastError}`);
   }
 
+  /** Citable years of experience, from the same projected profile the guard checks. */
+  private timelineEvidence(masterProfile: ProjectedProfile, jobAnalysis: JobAnalysis): Evidence[] {
+    return timelineEvidence(masterProfile, this.now(), timelineTerms(masterProfile, jobAnalysis));
+  }
+
   async analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis> {
     const { data } = await this.completeJson(
       model,
@@ -364,6 +385,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   ): Promise<FitAssessment> {
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
+    const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
     // Payload order in every step: profile first (shared cache prefix across calls),
     // job data next, and the most task-specific fields last.
     const { data, reasoningContent } = await this.completeJson(
@@ -373,12 +395,13 @@ export class DeepSeekService implements DeepSeekClientInterface {
         masterProfile,
         timeline: profileTimeline(profile, this.now()),
         jobAnalysis,
+        timelineEvidence: timeline,
         requirements
       }),
       fitSchema
     );
     return {
-      ...evaluateFit(requirements, data.assessments, masterProfile),
+      ...evaluateFit(requirements, data.assessments, masterProfile, { timeline }),
       strategySummary: data.strategySummary,
       reasoningContent,
       assessedAt: new Date().toISOString()
@@ -396,7 +419,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size, instructionSkills);
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
-    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
+    const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
+    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis), timeline);
     const { data, reasoningContent, previous } = await this.completeJson(
       model,
       proposeTailoringPrompt,
@@ -404,6 +428,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         masterProfile,
         timeline: profileTimeline(profile, this.now()),
         jobAnalysis,
+        timelineEvidence: timeline,
         requirements,
         resumeSize: resumeSize(basePlan(profile), size),
         ...instructionSkillsField(instructionSkills)
@@ -414,7 +439,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const plan = proposal.build(data, previous);
     return {
       ...plan,
-      ...evaluateRequirements(requirements, data.assessments, masterProfile),
+      ...evaluateRequirements(requirements, data.assessments, masterProfile, timeline),
       strategySummary: data.strategySummary,
       reasoningContent
     };
@@ -439,13 +464,15 @@ export class DeepSeekService implements DeepSeekClientInterface {
         focus
       })
     );
-    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis));
+    const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
+    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis), timeline);
     const { data, reasoningContent, previous } = await this.completeJson(
       model,
       proposeFromFitPrompt,
       JSON.stringify({
         masterProfile,
         jobAnalysis,
+        timelineEvidence: timeline,
         requirements,
         resumeSize: resumeSize(basePlan(profile), size),
         ...instructionSkillsField(instructionSkills)
@@ -522,8 +549,9 @@ export class DeepSeekService implements DeepSeekClientInterface {
       included,
       bullets: bullets.map((bullet) => ({ id: bullet.id, ...text(bullet) }))
     });
+    const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
     const applyPatch = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
-      applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections);
+      applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections, timeline);
     const comparable = (plan: TailoringPlan) =>
       JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
     const original = comparable(currentPlan);
@@ -534,6 +562,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       JSON.stringify({
         masterProfile,
         jobAnalysis,
+        timelineEvidence: timeline,
         requirements,
         ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
         currentPlan: {
