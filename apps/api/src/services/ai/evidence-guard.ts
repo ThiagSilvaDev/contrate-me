@@ -1,4 +1,5 @@
 import {
+  equivalentTerms,
   normalizeLookupKey,
   normalizeProposalText,
   resolveProposalText,
@@ -114,13 +115,31 @@ export function containsTerm(text: string, term: string): boolean {
   );
 }
 
+/**
+ * Whether the text contains the term or an equivalent spelling of it (see
+ * `equivalentTerms`): "JS" in a source supports "JavaScript" in a rewrite.
+ */
+export function containsEquivalentTerm(text: string, term: string): boolean {
+  return equivalentTerms(term).some((alias) => containsTerm(text, alias));
+}
+
+/**
+ * Known terms plus their unambiguous equivalents, so a rewrite that spells a known
+ * term differently ("Kubernetes" for a job's "K8s") is still policed.
+ */
+export function expandKnownTerms(terms: string[]): string[] {
+  return [...new Set(terms.flatMap(equivalentTerms))];
+}
+
 function extractNumericTokens(text: string): string[] {
   // "40 %" and "40%" are the same figure.
   return text.match(NUMERIC_METRIC_REGEX)?.map((value) => value.replace(/\s+/g, '')) ?? [];
 }
 
 /**
- * Applies a text patch only when the rewrite is grounded in its cited evidence.
+ * Applies a text patch only when the rewrite is grounded in its cited evidence:
+ * every number appears in the cited sources, and so does every known term or an
+ * equivalent spelling of it. Callers pass `knownTerms` through `expandKnownTerms`.
  * Each rejected rewrite is reported to `reject`, identified by `id`.
  */
 export function patchGroundedText<T extends TailoringPlan['summary']>(
@@ -159,7 +178,7 @@ export function patchGroundedText<T extends TailoringPlan['summary']>(
   }
 
   const newTerms = knownTerms.filter(
-    (term) => containsTerm(proposed, term) && !containsTerm(citedFacts, term)
+    (term) => containsTerm(proposed, term) && !containsEquivalentTerm(citedFacts, term)
   );
   if (newTerms.length) {
     reject({ id, reason: 'term', values: newTerms });

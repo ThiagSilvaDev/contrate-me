@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
+  aliasGroup,
   formatPeriod,
   normalizeLookupKey,
   type FullProfile,
   type TailoringPlan
 } from '@contrate-me/shared';
 import {
+  expandKnownTerms,
   patchGroundedText,
   type Evidence,
   profileEvidence,
@@ -133,18 +135,13 @@ export function basePlan(profile: FullProfile): TailoringPlan {
   };
 }
 
+/** Job terms, profile skills and tech stacks, plus their equivalent spellings. */
 function collectKnownTerms(profile: ProjectedProfile, jobKeywords: string[]): string[] {
-  return [
-    ...new Set(
-      [
-        ...jobKeywords,
-        ...profile.skillCategories.flatMap(({ skills }) => skills),
-        ...profile.projects.flatMap(({ techStack }) => techStack)
-      ]
-        .map(normalizeLookupKey)
-        .filter(Boolean)
-    )
-  ];
+  return expandKnownTerms([
+    ...jobKeywords,
+    ...profile.skillCategories.flatMap(({ skills }) => skills),
+    ...profile.projects.flatMap(({ techStack }) => techStack)
+  ]);
 }
 
 function patchRecordItems<
@@ -203,12 +200,15 @@ function patchSkillCategories(
     const source = sources.find(({ id }) => id === category.id);
     if (!change || !source) return category;
     const allowed = new Map(source.skills.map((skill) => [normalizeLookupKey(skill), skill]));
+    // A skill picked in the job's spelling ("JavaScript" for a stored "JS") maps back
+    // to the stored skill: the user's own wording is kept, and nothing new is added.
+    const stored = (skill: string) =>
+      allowed.get(normalizeLookupKey(skill)) ??
+      aliasGroup(skill)
+        ?.map((alias) => allowed.get(alias))
+        .find((match) => match !== undefined);
     const skills = [
-      ...new Set(
-        change.proposedSkills
-          ?.map((skill) => allowed.get(normalizeLookupKey(skill)))
-          .filter((skill) => skill !== undefined)
-      )
+      ...new Set(change.proposedSkills?.map(stored).filter((skill) => skill !== undefined))
     ];
     return {
       ...category,

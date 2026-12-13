@@ -65,7 +65,7 @@ const writingRules = [
   '- Only include facts supported by the Master Profile. Do not inflate seniority, scope, authorship, impact, proficiency or metrics.',
   '- Each bullet may only use evidence from its own record (the IDs of the record and its bullets). Keep meaning, qualifiers and negations. Cite the source IDs in evidenceIds when proposing new text. In the summary, cite the sources of every claim; it may cite the profile ID (current headline and summary), IDs of experiences, projects, bullets, education, certifications, languages and skill categories, and timelineEvidence IDs.',
   '- Years of experience: to mention them in the summary, cite the matching timelineEvidence id and copy its number exactly, written in the résumé’s language. Never compute, add up or round years yourself, and do not mention years no timelineEvidence item states. Bullets never cite timelineEvidence.',
-  '- Only use technical terms, technologies and numbers that appear literally in the sources cited in evidenceIds. Copy numbers exactly as in the source (same format and digits). Do not insert job keywords missing from those sources: texts that break this are discarded. When evidence is insufficient, keep the current text.',
+  '- Only use technical terms, technologies and numbers that appear literally in the sources cited in evidenceIds; a common equivalent spelling of the same technology also counts (JS/JavaScript, K8s/Kubernetes, Postgres/PostgreSQL). Copy numbers exactly as in the source (same format and digits). Do not insert job keywords missing from those sources: texts that break this are discarded. When evidence is insufficient, keep the current text.',
   '- To order a record’s bullets by relevance to the job, send bulletOrder with the IDs in the new order; omitted bullets follow in their current order. Do not reorder experiences or projects.',
   '- Use the exact IDs. In proposedSkills, only filter or reorder skills of that same category. To hide a category use included: false; never send an empty proposedSkills.',
   '- The summary cannot be excluded; only rewrite it when there is evidence.'
@@ -90,6 +90,7 @@ const writingGuidelines = [
   `- Avoid clichés such as ${clicheList}.`,
   '- Density by recency: recent or relevant experiences keep up to 4 to 6 bullets; older or less relevant ones 1 to 3 (use included: false and bulletOrder), always respecting resumeSize.',
   '- Summary: 2 to 4 sentences, no first person, no clichés. Open with the professional identity (role or field) and the core stack backed by evidence; then give 1 or 2 concrete proofs tied to must-have or highlighted requirements.',
+  '- Spelling: when the job spells a technology or field differently from the source and both name the same thing, prefer the job’s spelling. On first mention you may write "Full Name (ACRONYM)", such as "Amazon Web Services (AWS)".',
   '- Skills: in proposedSkills, order each category with the skills the job asks for first. Drop irrelevant skills only when the category stays meaningful.',
   `- Fictional example (do not copy its facts, numbers or terms). Source: "${exampleSource}" Rewrite: "${exampleRewrite}" reason: "${exampleReason}"`
 ];

@@ -8,7 +8,9 @@ export {
   type PromptInstructionSkill
 } from './deepseek-client.js';
 export {
+  containsEquivalentTerm,
   containsTerm,
+  expandKnownTerms,
   patchGroundedText,
   profileEvidence,
   projectProfile,

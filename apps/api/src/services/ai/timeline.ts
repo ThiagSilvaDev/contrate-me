@@ -4,7 +4,7 @@ import {
   normalizeSearchText,
   type FullProfile
 } from '@contrate-me/shared';
-import { containsTerm, type Evidence } from './evidence-guard.js';
+import { containsEquivalentTerm, type Evidence } from './evidence-guard.js';
 
 /**
  * Durations computed from the free-text profile dates, so the model does not do
@@ -188,9 +188,9 @@ function termEvidenceId(term: string, used: Set<string>): string {
 /**
  * Citable years of experience, computed from the experience dates: the total
  * (`timeline-total`) and, for each term, the experiences whose role or bullets
- * mention it. Years are floored over conservative spans (see `interval`), so the
- * number is a lower bound even with year-only dates; anything under one year is
- * left out. Projects are not professional experience and never count.
+ * mention it or an equivalent spelling (see `equivalentTerms`). Years are floored
+ * over conservative spans (see `interval`), so the number is a lower bound even
+ * with year-only dates; anything under one year is left out. Projects are not professional experience and never count.
  * Only the summary may cite these items; bullets stay tied to their own record.
  */
 export function timelineEvidence(
@@ -214,7 +214,7 @@ export function timelineEvidence(
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const records = profile.experiences.filter(({ role, bullets }) =>
-      containsTerm([role, ...bullets.map(({ content }) => content)].join(' '), term)
+      containsEquivalentTerm([role, ...bullets.map(({ content }) => content)].join(' '), term)
     );
     const years = wholeYears(records, today);
     if (years < 1) continue;
