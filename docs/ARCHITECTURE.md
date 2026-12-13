@@ -88,8 +88,9 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 
 ### ADR-04: DeepSeek Multi-Model Support
 
-- **Decision**: Use DeepSeek's OpenAI-compatible API, selectable globally (settings) and per application.
-- **Nuance**: `deepseek-chat` uses `response_format: json_object` and `temperature: 0.2`; `deepseek-reasoner` ignores those and additionally returns `reasoning_content`, which is stored with the plan. Both go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
+- **Decision**: Use DeepSeek's OpenAI-compatible API. A model choice is a model (`deepseek-flash`, fast and cheap, or `deepseek-v4-pro`, more capable) plus a thinking level (`reasoning`: `off | low | high | max`), selectable globally (settings) and per application.
+- **Nuance**: every request uses `response_format: json_object`. Thinking is a request parameter (`thinking: {type: enabled | disabled}` plus `reasoning_effort`); with thinking off the request also sends `temperature: 0.2`, which thinking mode ignores. Thinking answers also return `reasoning_content`, which is stored with the plan. Both modes go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
+- **Migration**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. Migration 15 rewrites stored values (`deepseek-chat` → Flash with thinking off, `deepseek-reasoner` → Flash with thinking `high`), and `DeepSeekModelSchema` coerces the old IDs from older clients and `.env` files the same way.
 
 ### ADR-05: No Automatic Translation & Strict Truthfulness
 
@@ -151,6 +152,7 @@ erDiagram
         integer page_count
         text density_preset
         text model_used
+        text reasoning_used
         text status
         text instruction_skills_json
         text created_at
@@ -255,12 +257,12 @@ flowchart LR
 - **Size budget**: proposals and refinements send `resumeSize` (words and bullets the plan prints and, when the `targetPages` setting is 1 or 2, a word budget for the application's density). It is an estimate that guides exclusions, not a layout guarantee.
 - **User skills**: proposals (`proposeTailoring`, `proposeFromFit`) and refinements send the application's skill snapshot as `instructionSkills: [{name, body}]`, only when it is not empty. `analyzeJob` and `assessFit` never receive it. A `writingRules` entry limits skills to tone, emphasis and format, below all truthfulness rules; the refinement's `userInstruction` wins over them.
 - **Job text** is limited to `MAX_JOB_TEXT_LENGTH` (20 000 characters; validated on input and cut on scrape) and passed as a JSON field, with an explicit instruction to treat it as data.
-- **Token limits**: `max_tokens` 4096 (chat) / 8192 (reasoner); on retry they double.
+- **Token limits**: `max_tokens` 8192 with thinking off / 16384 with thinking on (thinking tokens count against it); on retry they double.
 
 **Validation & retry (`completeJson`)**
 
 1. Call the model (max 2 attempts).
-2. A `length` finish reason is treated as failure (truncated JSON).
+2. A `length` finish reason is treated as failure (truncated JSON), and so is blank content, which DeepSeek's JSON mode can return.
 3. `extractJsonString` strips code fences / surrounding prose, `JSON.parse`, then `schema.parse`.
 4. On failure the retry appends the previous answer as an `assistant` message (content only, never `reasoning_content`) and one user message: a truncation notice asking for minimal output, or the Zod issue paths (paths and codes only).
 5. A valid answer can also get one improvement retry through `retryFeedback`: proposals and refinements retry when the evidence guard rejected rewrites (listing item ids, reasons and the offending numbers or known terms), and refinements also retry when nothing changed. The corrected patch is applied over the first one, so accepted changes are kept; if the retry fails validation, the first valid answer is used.
@@ -298,14 +300,15 @@ flowchart LR
 
 ## 6. Configuration
 
-| Variable                 | Default                    | Notes                                                  |
-| ------------------------ | -------------------------- | ------------------------------------------------------ |
-| `PORT` / `HOST`          | `3001` / `127.0.0.1`       | Keep loopback-only                                     |
-| `DATABASE_PATH`          | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root    |
-| `ARTIFACTS_DIR`          | `./data/artifacts`         | Word and PDF output                                    |
-| `DEEPSEEK_API_KEY`       | —                          | Alternatively stored via Settings (DB); never returned |
-| `DEEPSEEK_BASE_URL`      | `https://api.deepseek.com` |                                                        |
-| `DEEPSEEK_DEFAULT_MODEL` | `deepseek-chat`            | Overridable in Settings and per application            |
+| Variable                     | Default                    | Notes                                                             |
+| ---------------------------- | -------------------------- | ----------------------------------------------------------------- |
+| `PORT` / `HOST`              | `3001` / `127.0.0.1`       | Keep loopback-only                                                |
+| `DATABASE_PATH`              | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root               |
+| `ARTIFACTS_DIR`              | `./data/artifacts`         | Word and PDF output                                               |
+| `DEEPSEEK_API_KEY`           | —                          | Alternatively stored via Settings (DB); never returned            |
+| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` |                                                                   |
+| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | Or `deepseek-v4-pro`; overridable in Settings and per application |
+| `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`; overridable like the model         |
 
 `.env` is loaded from the repo root (and by `mise`). `.env` and `data/` are never committed.
 

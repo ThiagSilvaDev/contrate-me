@@ -441,6 +441,30 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
         update.run(fit, plan, data, carry(row.pdf_plan_hash), carry(row.docx_plan_hash), row.id);
       }
     }
+  },
+  {
+    version: 15,
+    name: 'migrate_deepseek_models',
+    // DeepSeek discontinued deepseek-chat and deepseek-reasoner: both map to Flash,
+    // with thinking off or high, and the thinking level gets its own column.
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'applications', 'reasoning_used')) {
+        sqlite.exec(
+          "ALTER TABLE applications ADD COLUMN reasoning_used TEXT NOT NULL DEFAULT 'off'"
+        );
+      }
+      sqlite.exec(`
+        UPDATE applications SET reasoning_used = 'high' WHERE model_used = 'deepseek-reasoner';
+        UPDATE applications SET model_used = 'deepseek-flash'
+          WHERE model_used IN ('deepseek-chat', 'deepseek-reasoner');
+        INSERT OR IGNORE INTO app_settings (key, value, updated_at)
+          SELECT 'defaultReasoning', CASE value WHEN 'deepseek-reasoner' THEN 'high' ELSE 'off' END, updated_at
+          FROM app_settings
+          WHERE key = 'defaultModel' AND value IN ('deepseek-chat', 'deepseek-reasoner');
+        UPDATE app_settings SET value = 'deepseek-flash'
+          WHERE key = 'defaultModel' AND value IN ('deepseek-chat', 'deepseek-reasoner');
+      `);
+    }
   }
 ];
 

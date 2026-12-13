@@ -15,10 +15,10 @@ import {
   ProjectInputSchema
 } from './profile.js';
 import { AppliedInstructionSkillSchema, InstructionSkillIdsSchema } from './instruction-skills.js';
+import { DeepSeekModelSchema, ReasoningEffortSchema, withLegacyReasoning } from './ai-model.js';
 
 export { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema, type ResumeSectionKey };
 
-export const DeepSeekModelSchema = z.enum(['deepseek-chat', 'deepseek-reasoner']);
 export const DensityPresetSchema = z.enum(['normal', 'compact']);
 export const ProposalDecisionSchema = z.enum(['approved', 'edited', 'original']);
 export const ApplicationStatusSchema = z.enum([
@@ -232,48 +232,59 @@ export const TailoredResumeDataSchema = z.object({
   )
 });
 
-export const CreateApplicationInputSchema = z
-  .object({
-    jobUrl: z.string().trim().optional().default(''),
-    rawJobText: z
-      .string()
-      .trim()
-      .max(
-        MAX_JOB_TEXT_LENGTH,
-        `A descrição da vaga deve ter no máximo ${MAX_JOB_TEXT_LENGTH} caracteres.`
-      )
-      .optional()
-      .default(''),
-    model: DeepSeekModelSchema.optional(),
-    instructionSkillIds: InstructionSkillIdsSchema.optional()
-  })
-  .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
-    message: 'Informe uma URL de vaga ou cole o texto da descrição.'
-  });
+export const CreateApplicationInputSchema = z.preprocess(
+  withLegacyReasoning,
+  z
+    .object({
+      jobUrl: z.string().trim().optional().default(''),
+      rawJobText: z
+        .string()
+        .trim()
+        .max(
+          MAX_JOB_TEXT_LENGTH,
+          `A descrição da vaga deve ter no máximo ${MAX_JOB_TEXT_LENGTH} caracteres.`
+        )
+        .optional()
+        .default(''),
+      model: DeepSeekModelSchema.optional(),
+      reasoning: ReasoningEffortSchema.optional(),
+      instructionSkillIds: InstructionSkillIdsSchema.optional()
+    })
+    .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
+      message: 'Informe uma URL de vaga ou cole o texto da descrição.'
+    })
+);
 
-export const ProposeTailoringInputSchema = z.object({
-  model: DeepSeekModelSchema.optional()
+/** Optional per-request model choice; omitted fields fall back to the application's. */
+const ModelChoiceInputSchema = z.object({
+  model: DeepSeekModelSchema.optional(),
+  reasoning: ReasoningEffortSchema.optional()
 });
 
-export const AssessFitInputSchema = z.object({
-  model: DeepSeekModelSchema.optional()
-});
+export const ProposeTailoringInputSchema = z.preprocess(
+  withLegacyReasoning,
+  ModelChoiceInputSchema
+);
+
+export const AssessFitInputSchema = z.preprocess(withLegacyReasoning, ModelChoiceInputSchema);
 
 export const SaveFitFocusInputSchema = z.object({
   focus: z.record(z.string(), RequirementFocusSchema)
 });
 
-export const RefineTailoringInputSchema = z.object({
-  instruction: z.string().trim().min(3, 'Descreva a instrução de ajuste').max(1500),
-  model: DeepSeekModelSchema.optional(),
-  /** Diagnosis requirements the instruction asks to highlight. */
-  requirementIds: z.array(z.string()).max(100).optional()
-});
+export const RefineTailoringInputSchema = z.preprocess(
+  withLegacyReasoning,
+  ModelChoiceInputSchema.extend({
+    instruction: z.string().trim().min(3, 'Descreva a instrução de ajuste').max(1500),
+    /** Diagnosis requirements the instruction asks to highlight. */
+    requirementIds: z.array(z.string()).max(100).optional()
+  })
+);
 
-export const GenerateApplicationInputSchema = z.object({
-  model: DeepSeekModelSchema.optional(),
-  densityPreset: DensityPresetSchema.optional()
-});
+export const GenerateApplicationInputSchema = z.preprocess(
+  withLegacyReasoning,
+  ModelChoiceInputSchema.extend({ densityPreset: DensityPresetSchema.optional() })
+);
 
 export const ApplicationOutcomeSchema = z.enum(['rejected', 'no_response', 'withdrawn']);
 export const ApplicationTrackingStatusSchema = z.enum([
@@ -308,6 +319,7 @@ export const ApplicationSummarySchema = z.object({
   pageCount: z.number().nullable(),
   densityPreset: DensityPresetSchema,
   modelUsed: DeepSeekModelSchema,
+  reasoningUsed: ReasoningEffortSchema,
   status: ApplicationStatusSchema,
   hasPdf: z.boolean(),
   hasDocx: z.boolean().optional(),
@@ -358,7 +370,6 @@ export const GenerateProgressEventSchema = z.object({
   application: ApplicationDetailSchema.optional()
 });
 
-export type DeepSeekModel = z.infer<typeof DeepSeekModelSchema>;
 export type DensityPreset = z.infer<typeof DensityPresetSchema>;
 export type ProposalDecision = z.infer<typeof ProposalDecisionSchema>;
 export type ApplicationStatus = z.infer<typeof ApplicationStatusSchema>;

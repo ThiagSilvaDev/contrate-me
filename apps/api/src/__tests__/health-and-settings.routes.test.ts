@@ -19,14 +19,30 @@ describe('Health and settings routes', () => {
     expect(healthRes.json().ok).toBe(true);
   });
 
-  it('updates defaultModel cleanly via PUT /api/settings', async () => {
+  it('updates defaultModel and defaultReasoning via PUT /api/settings', async () => {
+    const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
+    expect(initial.json()).toMatchObject({
+      defaultModel: 'deepseek-flash',
+      defaultReasoning: 'off'
+    });
+
     const settingsRes = await ctx.app.inject({
       method: 'PUT',
       url: '/api/settings',
-      payload: { defaultModel: 'deepseek-reasoner' }
+      payload: { defaultModel: 'deepseek-v4-pro', defaultReasoning: 'high' }
     });
     expect(settingsRes.statusCode).toBe(200);
-    expect(settingsRes.json().defaultModel).toBe('deepseek-reasoner');
+    expect(settingsRes.json()).toMatchObject({
+      defaultModel: 'deepseek-v4-pro',
+      defaultReasoning: 'high'
+    });
+
+    const legacyRes = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { defaultModel: 'deepseek-chat' }
+    });
+    expect(legacyRes.json().defaultModel).toBe('deepseek-flash');
   });
 
   it('persists and normalizes defaultSectionOrder via PUT and GET /api/settings', async () => {

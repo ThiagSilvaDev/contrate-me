@@ -1,25 +1,21 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { ArrowRight, CircleExclamationPoint, LoaderCircle } from '@lucide/svelte';
-  import {
-    MAX_JOB_TEXT_LENGTH,
-    MIN_JOB_TEXT_LENGTH,
-    type DeepSeekModel
-  } from '@contrate-me/shared';
+  import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH, type ModelChoice } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import ModelSelector from '../../../components/ui/ModelSelector.svelte';
 
   interface Props {
-    selectedModel: DeepSeekModel;
+    selectedModel: ModelChoice;
     compact?: boolean;
     analyzing: boolean;
     manualReason: string | null;
     /** Why analysis can't run yet (missing API key / incomplete profile); null when ready. */
     blockedReason?: string | null;
     analyzePhase?: 'analysis' | 'assessment';
-    onModelChange: (model: DeepSeekModel) => void;
+    onModelChange: (model: ModelChoice) => void;
     onSubmit: (payload: { jobUrl?: string; rawJobText?: string }) => Promise<void> | void;
     /** Extra options rendered under the job input (the AI skills picker). */
     children?: Snippet;

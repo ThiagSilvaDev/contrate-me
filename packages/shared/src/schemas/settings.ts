@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema } from '../domain/resume-sections.js';
-import { DeepSeekModelSchema } from './application.js';
+import { DeepSeekModelSchema, ReasoningEffortSchema } from './ai-model.js';
 
 export const TargetPagesSchema = z.union([z.literal(1), z.literal(2)]).nullable();
 
 export const SettingsResponseSchema = z.object({
   defaultModel: DeepSeekModelSchema,
+  defaultReasoning: ReasoningEffortSchema,
   defaultSectionOrder: z.array(ResumeSectionKeySchema).default(DEFAULT_RESUME_SECTION_ORDER),
   /** Length the AI proposal aims for; null means no target. */
   targetPages: TargetPagesSchema,
@@ -17,6 +18,7 @@ export const SettingsResponseSchema = z.object({
 
 export const UpdateSettingsInputSchema = z.object({
   defaultModel: DeepSeekModelSchema.optional(),
+  defaultReasoning: ReasoningEffortSchema.optional(),
   defaultSectionOrder: z.array(ResumeSectionKeySchema).optional(),
   targetPages: TargetPagesSchema.optional(),
   deepseekApiKey: z.string().trim().optional(),

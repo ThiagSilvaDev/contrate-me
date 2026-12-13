@@ -3,7 +3,7 @@
   import { ChevronDown, LoaderCircle, Sparkles, Undo2 } from '@lucide/svelte';
   import {
     NO_REFINEMENT_CHANGES_NOTE,
-    type DeepSeekModel,
+    type ModelChoice,
     type TailoringPlan
   } from '@contrate-me/shared';
   import ModelSelector from '../../../components/ui/ModelSelector.svelte';
@@ -17,14 +17,14 @@
   }
 
   interface Props {
-    selectedModel: DeepSeekModel;
+    selectedModel: ModelChoice;
     refining: boolean;
     draft: string;
     suggestions: AssistantSuggestion[];
     refinementHistory: TailoringPlan['refinementHistory'];
     /** What the last refinement changed; null when there is nothing to show. */
     lastChanges: PlanChange[] | null;
-    onModelChange: (model: DeepSeekModel) => void;
+    onModelChange: (model: ModelChoice) => void;
     onRefine: (instruction: string) => Promise<boolean>;
     onJumpTo: (targetId: string) => void;
     /** Set when the last refinement can be reverted to the plan saved right before it. */

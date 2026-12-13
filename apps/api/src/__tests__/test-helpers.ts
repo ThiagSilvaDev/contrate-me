@@ -30,7 +30,8 @@ export async function createTestApp(): Promise<TestAppContext> {
     artifactsDir: tempArtifactsDir,
     deepseekApiKey: 'sk-env-test',
     deepseekBaseUrl: 'https://api.deepseek.com',
-    deepseekDefaultModel: 'deepseek-chat'
+    deepseekDefaultModel: 'deepseek-flash',
+    deepseekDefaultReasoning: 'off'
   };
 
   const deepseek: DeepSeekClientInterface = {

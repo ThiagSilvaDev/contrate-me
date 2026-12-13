@@ -1,4 +1,4 @@
-import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH, type DeepSeekModel } from '@contrate-me/shared';
+import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH, type ModelChoice } from '@contrate-me/shared';
 import { loadExtensionConfig, saveExtensionConfig, type ExtensionConfig } from './config.js';
 import { canonicalLinkedInUrl, normalizeText } from './extractors/index.js';
 import { jobUrlKey } from './job-url.js';
@@ -131,7 +131,7 @@ async function submitApplication(
   payload: {
     jobUrl: string;
     rawJobText: string;
-    model?: DeepSeekModel;
+    model?: ModelChoice;
   },
   tabId?: number
 ): Promise<SubmitApplicationResponse> {
@@ -153,7 +153,7 @@ async function submitApplication(
       body: JSON.stringify({
         jobUrl: canonicalLinkedInUrl(payload.jobUrl),
         rawJobText: trimmedText,
-        ...(payload.model ? { model: payload.model } : {})
+        ...payload.model
       })
     });
 

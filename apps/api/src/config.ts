@@ -1,7 +1,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { DeepSeekModelSchema, type DeepSeekModel } from '@contrate-me/shared';
+import {
+  DEFAULT_MODEL_CHOICE,
+  DeepSeekModelSchema,
+  ReasoningEffortSchema,
+  legacyModelChoice,
+  type DeepSeekModel,
+  type ReasoningEffort
+} from '@contrate-me/shared';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -16,10 +23,16 @@ export interface AppConfig {
   deepseekApiKey: string;
   deepseekBaseUrl: string;
   deepseekDefaultModel: DeepSeekModel;
+  deepseekDefaultReasoning: ReasoningEffort;
 }
 
 export function loadConfig(): AppConfig {
   const parsedModel = DeepSeekModelSchema.safeParse(process.env.DEEPSEEK_DEFAULT_MODEL);
+  // A discontinued model ID still selects its thinking level unless one is configured.
+  const parsedReasoning = ReasoningEffortSchema.safeParse(
+    process.env.DEEPSEEK_DEFAULT_REASONING ??
+      legacyModelChoice(process.env.DEEPSEEK_DEFAULT_MODEL)?.reasoning
+  );
 
   const dbPathRaw = process.env.DATABASE_PATH || './data/contrate-me.db';
   const artifactsRaw = process.env.ARTIFACTS_DIR || './data/artifacts';
@@ -41,6 +54,9 @@ export function loadConfig(): AppConfig {
       /\/+$/,
       ''
     ),
-    deepseekDefaultModel: parsedModel.success ? parsedModel.data : 'deepseek-chat'
+    deepseekDefaultModel: parsedModel.success ? parsedModel.data : DEFAULT_MODEL_CHOICE.model,
+    deepseekDefaultReasoning: parsedReasoning.success
+      ? parsedReasoning.data
+      : DEFAULT_MODEL_CHOICE.reasoning
   };
 }

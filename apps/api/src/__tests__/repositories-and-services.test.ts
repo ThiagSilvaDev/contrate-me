@@ -193,7 +193,8 @@ describe('repositories and helpers', () => {
       artifactsDir: tempDir,
       deepseekApiKey: 'sk-test',
       deepseekBaseUrl: 'https://api.deepseek.com',
-      deepseekDefaultModel: 'deepseek-chat'
+      deepseekDefaultModel: 'deepseek-flash',
+      deepseekDefaultReasoning: 'off'
     };
 
     const deepseek: DeepSeekClientInterface = {

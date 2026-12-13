@@ -1,5 +1,6 @@
 export {
   DeepSeekService,
+  completionRequest,
   extractJsonString,
   type DeepSeekClientInterface,
   type DeepSeekServiceOptions,

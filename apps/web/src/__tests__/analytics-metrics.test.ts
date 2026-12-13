@@ -38,7 +38,8 @@ function createSummary(
     matchScore: null,
     pageCount: null,
     densityPreset: 'normal',
-    modelUsed: 'deepseek-chat',
+    modelUsed: 'deepseek-flash',
+    reasoningUsed: 'off',
     status,
     hasPdf: status === 'generated',
     tracking: trackingOf({ submittedAt: null, respondedAt: null, interviewAt: null }),
@@ -156,27 +157,27 @@ describe('analytics-metrics helpers', () => {
       createSummary('1', 'generated', {
         matchScore: 92,
         densityPreset: 'normal',
-        modelUsed: 'deepseek-chat'
+        modelUsed: 'deepseek-flash'
       }),
       createSummary('2', 'generated', {
         matchScore: 84,
         densityPreset: 'compact',
-        modelUsed: 'deepseek-reasoner'
+        modelUsed: 'deepseek-v4-pro'
       }),
       createSummary('3', 'reviewing', {
         matchScore: 70,
         densityPreset: 'normal',
-        modelUsed: 'deepseek-chat'
+        modelUsed: 'deepseek-flash'
       }),
       createSummary('4', 'failed', {
         matchScore: 45,
         densityPreset: 'compact',
-        modelUsed: 'deepseek-reasoner'
+        modelUsed: 'deepseek-v4-pro'
       }),
       createSummary('5', 'draft', {
         matchScore: null,
         densityPreset: 'normal',
-        modelUsed: 'deepseek-chat'
+        modelUsed: 'deepseek-flash'
       })
     ];
 

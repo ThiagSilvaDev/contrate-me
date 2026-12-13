@@ -1,10 +1,28 @@
-import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH, type DeepSeekModel } from '@contrate-me/shared';
+import {
+  DEEPSEEK_MODELS,
+  MAX_JOB_TEXT_LENGTH,
+  MIN_JOB_TEXT_LENGTH,
+  REASONING_EFFORTS,
+  type DeepSeekModel,
+  type ModelChoice,
+  type ReasoningEffort
+} from '@contrate-me/shared';
 import type { ExtractedJob } from '../extractors/index.js';
 import type {
   CheckStatusResponse,
   SimpleResponse,
   SubmitApplicationResponse
 } from '../messages.js';
+
+/** Option values are `model:reasoning`; an empty value means the app's default. */
+function parseModelChoice(value: string): ModelChoice | undefined {
+  const [model, reasoning] = value.split(':');
+  const isModel = (DEEPSEEK_MODELS as readonly string[]).includes(model ?? '');
+  const isReasoning = (REASONING_EFFORTS as readonly string[]).includes(reasoning ?? '');
+  return isModel && isReasoning
+    ? { model: model as DeepSeekModel, reasoning: reasoning as ReasoningEffort }
+    : undefined;
+}
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -151,7 +169,7 @@ submitBtn.addEventListener('click', async () => {
   const originalLabel = submitBtn.textContent;
   submitBtn.textContent = 'Analisando…';
 
-  const modelValue = modelSelect.value as DeepSeekModel | '';
+  const modelValue = parseModelChoice(modelSelect.value);
   const res = await chrome.runtime.sendMessage<SubmitApplicationResponse>({
     type: 'SUBMIT_APPLICATION',
     jobUrl: jobUrlInput.value.trim(),

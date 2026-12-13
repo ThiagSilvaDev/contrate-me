@@ -11,6 +11,7 @@ export * from './domain/plan-drift.js';
 export * from './domain/resume-size.js';
 export * from './domain/instruction-skill-markdown.js';
 export * from './schemas/profile.js';
+export * from './schemas/ai-model.js';
 export * from './schemas/application.js';
 export * from './schemas/settings.js';
 export * from './schemas/instruction-skills.js';

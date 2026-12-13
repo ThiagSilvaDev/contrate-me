@@ -75,7 +75,8 @@ describe('new application skill selection', () => {
 
     await api.createApplication({
       rawJobText: 'Vaga de desenvolvedor',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
+      reasoning: 'off',
       instructionSkillIds: ['b', 'c']
     });
     await api.createApplication({ jobUrl: 'https://empresa.com/vaga', instructionSkillIds: [] });
@@ -88,7 +89,8 @@ describe('new application skill selection', () => {
     });
     expect(bodies[0]).toEqual({
       rawJobText: 'Vaga de desenvolvedor',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
+      reasoning: 'off',
       instructionSkillIds: ['b', 'c']
     });
     expect(bodies[1]).toEqual({ jobUrl: 'https://empresa.com/vaga', instructionSkillIds: [] });

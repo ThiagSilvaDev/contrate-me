@@ -1,4 +1,4 @@
-import type { DeepSeekModel } from '@contrate-me/shared';
+import type { ModelChoice } from '@contrate-me/shared';
 import type { ExtensionConfig } from './config.js';
 
 export interface DuplicateMatch {
@@ -17,7 +17,7 @@ export type ExtensionRequest =
       type: 'SUBMIT_APPLICATION';
       jobUrl: string;
       rawJobText: string;
-      model?: DeepSeekModel;
+      model?: ModelChoice;
     }
   | {
       type: 'OPEN_APPLICATION';

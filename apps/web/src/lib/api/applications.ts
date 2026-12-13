@@ -4,7 +4,7 @@ import type {
   ApplicationSummary,
   ApplicationTracking,
   ApplicationTrackingStatus,
-  DeepSeekModel,
+  ModelChoice,
   DensityPreset,
   GenerateProgressEvent,
   RequirementFocus,
@@ -52,19 +52,20 @@ export const applicationsApi = {
   createApplication: (payload: {
     jobUrl?: string;
     rawJobText?: string;
-    model?: DeepSeekModel;
+    model?: ModelChoice['model'];
+    reasoning?: ModelChoice['reasoning'];
     /** Omitted = the API uses the active skills; [] = none. */
     instructionSkillIds?: string[];
   }) => postJson<ApplicationDetail>('/api/applications', payload),
 
-  assessFit: (id: string, model?: DeepSeekModel) =>
-    postJson<ApplicationDetail>(`/api/applications/${id}/assess`, { model }),
+  assessFit: (id: string, choice?: ModelChoice) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/assess`, { ...choice }),
 
   saveFitFocus: (id: string, focus: Record<string, RequirementFocus>) =>
     patchJson<ApplicationDetail>(`/api/applications/${id}/fit`, { focus }),
 
-  proposeTailoring: (id: string, model?: DeepSeekModel) =>
-    postJson<ApplicationDetail>(`/api/applications/${id}/propose`, { model }),
+  proposeTailoring: (id: string, choice?: ModelChoice) =>
+    postJson<ApplicationDetail>(`/api/applications/${id}/propose`, { ...choice }),
 
   saveTailoringPlan: (id: string, plan: TailoringPlan) =>
     patchJson<ApplicationDetail>(`/api/applications/${id}/plan`, plan),
@@ -72,18 +73,18 @@ export const applicationsApi = {
   refineTailoring: (
     id: string,
     instruction: string,
-    model?: DeepSeekModel,
+    choice?: ModelChoice,
     requirementIds?: string[]
   ) =>
     postJson<ApplicationDetail>(`/api/applications/${id}/refine`, {
       instruction,
-      model,
+      ...choice,
       ...(requirementIds?.length ? { requirementIds } : {})
     }),
 
   async generateStream(
     id: string,
-    payload: { model?: DeepSeekModel; densityPreset?: DensityPreset },
+    payload: Partial<ModelChoice> & { densityPreset?: DensityPreset },
     onEvent: (event: GenerateProgressEvent) => void
   ): Promise<ApplicationDetail | null> {
     const res = await fetch(`/api/applications/${id}/generate`, {

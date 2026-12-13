@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { ApplicationDetail, DeepSeekModel, InstructionSkill } from '@contrate-me/shared';
+  import type { ApplicationDetail, ModelChoice, InstructionSkill } from '@contrate-me/shared';
   import JobAnalysisSummary from './job/JobAnalysisSummary.svelte';
   import JobSubmissionForm from './job/JobSubmissionForm.svelte';
   import PreflightBanner from './job/PreflightBanner.svelte';
@@ -17,11 +17,11 @@
   interface Props {
     application: ApplicationDetail | null;
     compact?: boolean;
-    selectedModel: DeepSeekModel;
+    selectedModel: ModelChoice;
     profileReadiness: ProfileReadiness;
     busy?: boolean;
     apiKeyConfigured: boolean | null;
-    onModelChange: (model: DeepSeekModel) => void;
+    onModelChange: (model: ModelChoice) => void;
     onAnalyzed: (app: ApplicationDetail) => void;
     onGoToDiagnosis: () => void;
   }
@@ -80,7 +80,7 @@
     try {
       const created = await api.createApplication({
         ...payload,
-        model: selectedModel,
+        ...selectedModel,
         instructionSkillIds:
           instructionSkillsState === 'ready'
             ? selectedInstructionSkillIds(skills, chosenInstructionSkillIds)

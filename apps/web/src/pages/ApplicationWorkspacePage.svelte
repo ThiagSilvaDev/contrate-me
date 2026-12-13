@@ -2,11 +2,11 @@
   import IconButton from '../components/ui/IconButton.svelte';
   import { onMount } from 'svelte';
   import { ArrowLeft } from '@lucide/svelte';
-  import { DEFAULT_RESUME_SECTION_ORDER } from '@contrate-me/shared';
+  import { DEFAULT_MODEL_CHOICE, DEFAULT_RESUME_SECTION_ORDER } from '@contrate-me/shared';
   import type {
     ApplicationDetail,
     ApplicationTrackingStatus,
-    DeepSeekModel,
+    ModelChoice,
     DensityPreset,
     GenerateProgressEvent
   } from '@contrate-me/shared';
@@ -40,7 +40,7 @@
   let step = $state<WorkspaceStep>(1);
   let application = $state<ApplicationDetail | null>(null);
   let profile = $derived(appState.profile);
-  let selectedModel = $state<DeepSeekModel>('deepseek-chat');
+  let selectedModel = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
   let loading = $state(true);
   let loadError = $state('');
   let reviewDirty = $state(false);
@@ -58,12 +58,12 @@
     loadError = '';
     try {
       const [, settings] = await Promise.all([appState.loadProfile(), appState.loadSettings()]);
-      selectedModel = settings.defaultModel;
+      selectedModel = { model: settings.defaultModel, reasoning: settings.defaultReasoning };
 
       if (applicationId) {
         const appData = await api.getApplication(applicationId);
         application = appData;
-        selectedModel = appData.modelUsed;
+        selectedModel = { model: appData.modelUsed, reasoning: appData.reasoningUsed };
         if (appData.status === 'reviewing' && appData.tailoringPlan) {
           step = 3;
         } else if (appData.hasDocx || appData.hasPdf) {

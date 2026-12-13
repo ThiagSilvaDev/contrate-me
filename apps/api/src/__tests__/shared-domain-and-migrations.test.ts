@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import {
+  AssessFitInputSchema,
+  DeepSeekModelSchema,
   applicationPhase,
   applicationStage,
   BulletInputSchema,
@@ -516,6 +518,67 @@ describe('applications.match_score migration', () => {
     } finally {
       sqlite.close();
     }
+  });
+});
+
+describe('migrate_deepseek_models migration', () => {
+  it('maps discontinued model IDs to Flash with a thinking level and is idempotent', () => {
+    const sqlite = new Database(':memory:');
+    try {
+      runMigrations(sqlite);
+      sqlite.exec('ALTER TABLE applications DROP COLUMN reasoning_used');
+      sqlite.pragma('user_version = 14');
+      sqlite
+        .prepare("INSERT INTO profiles (id, full_name, updated_at) VALUES ('p', 'Ana', 'now')")
+        .run();
+      const insert = sqlite.prepare(
+        `INSERT INTO applications (id, profile_id, raw_job_text, model_used, created_at, updated_at)
+         VALUES (?, 'p', 'job', ?, 'now', 'now')`
+      );
+      insert.run('chat', 'deepseek-chat');
+      insert.run('reasoner', 'deepseek-reasoner');
+      sqlite
+        .prepare(
+          "INSERT INTO app_settings (key, value, updated_at) VALUES ('defaultModel', 'deepseek-reasoner', 'now')"
+        )
+        .run();
+
+      runMigrations(sqlite);
+      const read = () => ({
+        applications: sqlite
+          .prepare('SELECT id, model_used, reasoning_used FROM applications ORDER BY id')
+          .all(),
+        settings: sqlite.prepare('SELECT key, value FROM app_settings ORDER BY key').all()
+      });
+      const migrated = read();
+      expect(migrated.applications).toEqual([
+        { id: 'chat', model_used: 'deepseek-flash', reasoning_used: 'off' },
+        { id: 'reasoner', model_used: 'deepseek-flash', reasoning_used: 'high' }
+      ]);
+      expect(migrated.settings).toEqual([
+        { key: 'defaultModel', value: 'deepseek-flash' },
+        { key: 'defaultReasoning', value: 'high' }
+      ]);
+
+      sqlite.pragma('user_version = 14');
+      runMigrations(sqlite);
+      expect(read()).toEqual(migrated);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it('coerces discontinued model IDs in request bodies', () => {
+    expect(AssessFitInputSchema.parse({ model: 'deepseek-reasoner' })).toEqual({
+      model: 'deepseek-flash',
+      reasoning: 'high'
+    });
+    expect(AssessFitInputSchema.parse({ model: 'deepseek-chat', reasoning: 'low' })).toEqual({
+      model: 'deepseek-flash',
+      reasoning: 'low'
+    });
+    expect(DeepSeekModelSchema.parse('deepseek-chat')).toBe('deepseek-flash');
+    expect(DeepSeekModelSchema.safeParse('gpt-4').success).toBe(false);
   });
 });
 

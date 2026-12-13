@@ -2,9 +2,11 @@ import { eq } from 'drizzle-orm';
 import {
   DEFAULT_TARGET_PAGES,
   DeepSeekModelSchema,
+  ReasoningEffortSchema,
+  legacyModelChoice,
   normalizeSectionOrder,
   ResumeSectionKeySchema,
-  type DeepSeekModel,
+  type ModelChoice,
   type ResumeSectionKey,
   type SettingsResponse,
   type TargetPages,
@@ -17,6 +19,7 @@ import { appSettings } from '../db/schema.js';
 export const SETTING_KEYS = {
   deepseekApiKey: 'deepseekApiKey',
   defaultModel: 'defaultModel',
+  defaultReasoning: 'defaultReasoning',
   defaultSectionOrder: 'default_section_order',
   targetPages: 'target_pages'
 } as const;
@@ -54,10 +57,17 @@ export function getEffectiveApiKey(db: AppDatabase, config: AppConfig): string {
   return config.deepseekApiKey;
 }
 
-export function getEffectiveDefaultModel(db: AppDatabase, config: AppConfig): DeepSeekModel {
-  const stored = getSettingValue(db, SETTING_KEYS.defaultModel);
-  const parsed = DeepSeekModelSchema.safeParse(stored);
-  return parsed.success ? parsed.data : config.deepseekDefaultModel;
+/** The model choice new applications start with: DB settings, then the environment. */
+export function getEffectiveDefaultModel(db: AppDatabase, config: AppConfig): ModelChoice {
+  const storedModel = getSettingValue(db, SETTING_KEYS.defaultModel);
+  const model = DeepSeekModelSchema.safeParse(storedModel);
+  const reasoning = ReasoningEffortSchema.safeParse(
+    getSettingValue(db, SETTING_KEYS.defaultReasoning) ?? legacyModelChoice(storedModel)?.reasoning
+  );
+  return {
+    model: model.success ? model.data : config.deepseekDefaultModel,
+    reasoning: reasoning.success ? reasoning.data : config.deepseekDefaultReasoning
+  };
 }
 
 export function getDefaultSectionOrder(db: AppDatabase): ResumeSectionKey[] {
@@ -101,8 +111,10 @@ export function getSettingsResponse(db: AppDatabase, config: AppConfig): Setting
     maskedApiKey = maskKey(envKey);
   }
 
+  const defaultChoice = getEffectiveDefaultModel(db, config);
   return {
-    defaultModel: getEffectiveDefaultModel(db, config),
+    defaultModel: defaultChoice.model,
+    defaultReasoning: defaultChoice.reasoning,
     defaultSectionOrder: getDefaultSectionOrder(db),
     targetPages: getTargetPages(db),
     hasApiKey: apiKeySource !== 'none',
@@ -119,6 +131,9 @@ export function updateSettings(
 ): SettingsResponse {
   if (input.defaultModel) {
     setSettingValue(db, SETTING_KEYS.defaultModel, input.defaultModel);
+  }
+  if (input.defaultReasoning) {
+    setSettingValue(db, SETTING_KEYS.defaultReasoning, input.defaultReasoning);
   }
   if (input.defaultSectionOrder !== undefined) {
     const normalized = normalizeSectionOrder(input.defaultSectionOrder);

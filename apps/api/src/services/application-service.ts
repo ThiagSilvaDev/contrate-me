@@ -12,7 +12,7 @@ import {
   type ApplicationTrackingStatus,
   type AssessFitInputSchema,
   type CreateApplicationInputSchema,
-  type DeepSeekModel,
+  type ModelChoice,
   type FitAssessment,
   type GenerateApplicationInputSchema,
   type GenerateProgressEvent,
@@ -83,8 +83,16 @@ export interface ResumeDownload {
  * application already uses. The global default is only applied when the
  * application is created, so changing it later never alters existing applications.
  */
-function resolveModel(input: { model?: DeepSeekModel }, row: ApplicationRow): DeepSeekModel {
-  return input.model ?? (row.modelUsed as DeepSeekModel);
+function resolveModel(input: Partial<ModelChoice>, row: ApplicationRow): ModelChoice {
+  return withDefaults(input, applicationRepo.rowModelChoice(row));
+}
+
+function withDefaults(input: Partial<ModelChoice>, fallback: ModelChoice): ModelChoice {
+  return { model: input.model ?? fallback.model, reasoning: input.reasoning ?? fallback.reasoning };
+}
+
+function modelColumns(choice: ModelChoice): Pick<ApplicationRow, 'modelUsed' | 'reasoningUsed'> {
+  return { modelUsed: choice.model, reasoningUsed: choice.reasoning };
 }
 
 /** The configured length goal, measured in the density this application last used. */
@@ -285,7 +293,7 @@ export class ApplicationService {
     // Resolved before any network call, so an invalid choice fails fast.
     const skills = chooseInstructionSkills(db, input.instructionSkillIds);
 
-    const model = input.model ?? getEffectiveDefaultModel(db, config);
+    const model = withDefaults(input, getEffectiveDefaultModel(db, config));
     let rawJobText = input.rawJobText;
     let jobUrl = input.jobUrl || null;
     if (jobUrl) {
@@ -324,7 +332,7 @@ export class ApplicationService {
       rawJobText,
       jobAnalysisJson: JSON.stringify(analysis),
       instructionSkillsJson: JSON.stringify(skills),
-      modelUsed: model,
+      ...modelColumns(model),
       densityPreset: 'normal',
       status: 'analyzed',
       createdAt: now,
@@ -344,7 +352,7 @@ export class ApplicationService {
 
     const updated = applicationRepo.updateById(db, row.id, {
       ...applicationRepo.fitColumns(fit),
-      modelUsed: model,
+      ...modelColumns(model),
       updatedAt: new Date().toISOString()
     })!;
     return applicationRepo.toDetail(updated);
@@ -394,7 +402,7 @@ export class ApplicationService {
     const updated = applicationRepo.updateById(db, row.id, {
       ...applicationRepo.planColumns(plan, fit),
       ...(fit && !storedFit ? { fitAssessmentJson: JSON.stringify(fit) } : {}),
-      modelUsed: model,
+      ...modelColumns(model),
       status: 'reviewing',
       updatedAt: new Date().toISOString()
     })!;
@@ -438,7 +446,7 @@ export class ApplicationService {
 
     const updated = applicationRepo.updateById(db, row.id, {
       ...applicationRepo.planColumns(refinedPlan, storedFit),
-      modelUsed: model,
+      ...modelColumns(model),
       updatedAt: new Date().toISOString()
     })!;
 

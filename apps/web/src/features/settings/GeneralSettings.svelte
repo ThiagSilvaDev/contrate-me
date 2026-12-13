@@ -16,7 +16,13 @@
     Sun,
     Trash
   } from '@lucide/svelte';
-  import { DEFAULT_TARGET_PAGES, type DeepSeekModel, type TargetPages } from '@contrate-me/shared';
+  import {
+    DEFAULT_MODEL_CHOICE,
+    DEFAULT_TARGET_PAGES,
+    type ModelChoice,
+    type SettingsResponse,
+    type TargetPages
+  } from '@contrate-me/shared';
   import ModelSelector from '../../components/ui/ModelSelector.svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -74,7 +80,16 @@
 
   let settings = $derived(appState.settings);
   let health = $derived(appState.health);
-  let defaultModel = $state<DeepSeekModel>(appState.settings?.defaultModel ?? 'deepseek-chat');
+  const settingsChoice = (s: SettingsResponse): ModelChoice => ({
+    model: s.defaultModel,
+    reasoning: s.defaultReasoning
+  });
+  const sameChoice = (a: ModelChoice, b: ModelChoice) =>
+    a.model === b.model && a.reasoning === b.reasoning;
+
+  let defaultModel = $state<ModelChoice>(
+    appState.settings ? settingsChoice(appState.settings) : DEFAULT_MODEL_CHOICE
+  );
   let targetPages = $state<TargetPages>(appState.settings?.targetPages ?? DEFAULT_TARGET_PAGES);
   let apiKeyInput = $state('');
   let showApiKey = $state(false);
@@ -84,7 +99,7 @@
   const hasUnsavedChanges = $derived.by(() => {
     if (!settings) return false;
     return (
-      defaultModel !== settings.defaultModel ||
+      !sameChoice(defaultModel, settingsChoice(settings)) ||
       targetPages !== settings.targetPages ||
       apiKeyInput.trim().length > 0
     );
@@ -95,7 +110,7 @@
     const initialTargetPages = targetPages;
     try {
       const [s] = await Promise.all([appState.loadSettings(), appState.loadHealth()]);
-      if (defaultModel === initialModel) defaultModel = s.defaultModel;
+      if (defaultModel === initialModel) defaultModel = settingsChoice(s);
       if (targetPages === initialTargetPages) targetPages = s.targetPages;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao carregar configurações');
@@ -124,7 +139,8 @@
     saving = true;
     try {
       const updated = await api.updateSettings({
-        defaultModel,
+        defaultModel: defaultModel.model,
+        defaultReasoning: defaultModel.reasoning,
         targetPages,
         ...(apiKeyInput.trim() ? { deepseekApiKey: apiKeyInput.trim() } : {})
       });

@@ -8,7 +8,7 @@
     NO_REFINEMENT_CHANGES_NOTE,
     planProfileDrift,
     type ApplicationDetail,
-    type DeepSeekModel,
+    type ModelChoice,
     type FullProfile,
     type TailoringPlan
   } from '@contrate-me/shared';
@@ -52,12 +52,12 @@
   interface Props {
     application: ApplicationDetail;
     profile: FullProfile;
-    selectedModel: DeepSeekModel;
+    selectedModel: ModelChoice;
     dirty: boolean;
     busy: boolean;
     /** True while this step is the visible one (enables keyboard shortcuts). */
     active?: boolean;
-    onModelChange: (model: DeepSeekModel) => void;
+    onModelChange: (model: ModelChoice) => void;
     onUpdated: (app: ApplicationDetail) => void;
     onApproveAndGenerate: (savedApp: ApplicationDetail) => void;
     onOpenDiagnosis: () => void;

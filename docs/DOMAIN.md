@@ -123,15 +123,15 @@ Rules:
 
 An **Application** is one attempt to apply to one job. It aggregates, as JSON columns, the artifacts of each pipeline stage:
 
-| Field                                  | Produced by                                       | Type                 |
-| -------------------------------------- | ------------------------------------------------- | -------------------- |
-| `rawJobText`, `jobUrl`                 | user / scraper                                    | text                 |
-| `jobAnalysisJson`                      | `analyzeJob`                                      | `JobAnalysis`        |
-| `tailoringPlanJson`                    | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`      |
-| `tailoredDataJson`                     | `buildResumeDataFromPlan`                         | `TailoredResumeData` |
-| `docxPath`, `pdfPath`, `pageCount`     | Document export                                   | disk / ints / text   |
-| `modelUsed`, `densityPreset`, `status` | workflow                                          | enums                |
-| `instructionSkillsJson`                | `createApplication` (snapshot, see §2.4)          | `[{id, name, body}]` |
+| Field                                                   | Produced by                                       | Type                 |
+| ------------------------------------------------------- | ------------------------------------------------- | -------------------- |
+| `rawJobText`, `jobUrl`                                  | user / scraper                                    | text                 |
+| `jobAnalysisJson`                                       | `analyzeJob`                                      | `JobAnalysis`        |
+| `tailoringPlanJson`                                     | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`      |
+| `tailoredDataJson`                                      | `buildResumeDataFromPlan`                         | `TailoredResumeData` |
+| `docxPath`, `pdfPath`, `pageCount`                      | Document export                                   | disk / ints / text   |
+| `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                          | enums                |
+| `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)          | `[{id, name, body}]` |
 
 ### 2.3 Tailoring Plan
 
@@ -210,7 +210,7 @@ Preconditions enforced by `ApplicationService`:
 | Generate            | Approved plan for an existing application     | 400 / 500                                                                  |
 | Download DOCX / PDF | `docxPath` / `pdfPath` present                | 404                                                                        |
 
-Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` ▸ `deepseek-chat`) unless the request names one. Afterwards every AI step uses the request's `model` if given, otherwise the application's own `modelUsed`; changing the global default never alters existing applications.
+Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `deepseek-flash` with reasoning `off`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
 
 Density precedence on generate: request `densityPreset` ▸ application's last density ▸ `normal`.
 
@@ -290,7 +290,7 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.7 Settings
 
-- `defaultModel` ∈ {`deepseek-chat`, `deepseek-reasoner`}.
+- `defaultModel` ∈ {`deepseek-flash`, `deepseek-v4-pro`}; `defaultReasoning` ∈ {`off`, `low`, `high`, `max`}.
 - API key source is reported as `database | env | none`; the key itself is never returned (only `hasApiKey` and a masked value).
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
 

@@ -3,6 +3,9 @@ import { desc, eq } from 'drizzle-orm';
 import {
   AppliedInstructionSkillSnapshotSchema,
   ApplicationOutcomeSchema,
+  DEFAULT_MODEL_CHOICE,
+  DeepSeekModelSchema,
+  ReasoningEffortSchema,
   fitMatchScore,
   planMatchScore
 } from '@contrate-me/shared';
@@ -13,9 +16,9 @@ import type {
   FitAssessment,
   ApplicationStatus,
   ApplicationSummary,
-  DeepSeekModel,
   DensityPreset,
   JobAnalysis,
+  ModelChoice,
   TailoredResumeData,
   TailoringPlan
 } from '@contrate-me/shared';
@@ -70,6 +73,18 @@ export function appliedInstructionSkillSnapshots(
   return parsed.success ? parsed.data : [];
 }
 
+/** The model choice stored on an application; unknown values fall back to the default. */
+export function rowModelChoice(
+  row: Pick<ApplicationRow, 'modelUsed' | 'reasoningUsed'>
+): ModelChoice {
+  const model = DeepSeekModelSchema.safeParse(row.modelUsed);
+  const reasoning = ReasoningEffortSchema.safeParse(row.reasoningUsed);
+  return {
+    model: model.success ? model.data : DEFAULT_MODEL_CHOICE.model,
+    reasoning: reasoning.success ? reasoning.data : DEFAULT_MODEL_CHOICE.reasoning
+  };
+}
+
 function parseOutcome(value: string | null): ApplicationOutcome | null {
   const parsed = ApplicationOutcomeSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -84,7 +99,8 @@ export function toSummary(row: ApplicationRow): ApplicationSummary {
     matchScore: row.matchScore,
     pageCount: row.pageCount,
     densityPreset: (row.densityPreset as DensityPreset) || 'normal',
-    modelUsed: (row.modelUsed as DeepSeekModel) || 'deepseek-chat',
+    modelUsed: rowModelChoice(row).model,
+    reasoningUsed: rowModelChoice(row).reasoning,
     status: (row.status as ApplicationStatus) || 'draft',
     hasPdf: Boolean(row.pdfPath),
     hasDocx: Boolean(row.docxPath),

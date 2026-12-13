@@ -10,7 +10,7 @@ import {
   planFitFields,
   resolveProposalText,
   resumeWordBudget,
-  type DeepSeekModel,
+  type ModelChoice,
   type DensityPreset,
   type FitAssessment,
   type FullProfile,
@@ -135,18 +135,18 @@ function initialProposal(
 }
 
 export interface DeepSeekClientInterface {
-  analyzeJob(rawJobText: string, model: DeepSeekModel): Promise<JobAnalysis>;
+  analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis>;
   /** Diagnoses each job requirement against the profile, without rewriting the resume. */
   assessFit(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    model: DeepSeekModel
+    model: ModelChoice
   ): Promise<FitAssessment>;
   /** With `fit`, the proposal reuses that diagnosis and the user's focus choices. */
   proposeTailoring(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    model: DeepSeekModel,
+    model: ModelChoice,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
     instructionSkills?: PromptInstructionSkill[]
@@ -156,7 +156,7 @@ export interface DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     currentPlan: TailoringPlan,
     userInstruction: string,
-    model: DeepSeekModel,
+    model: ModelChoice,
     fit?: FitAssessment,
     requirementIds?: string[],
     size?: ResumeSizeTarget,
@@ -178,6 +178,40 @@ export function extractJsonString(raw: string): string {
   }
 
   return trimmed;
+}
+
+/** Output budget: thinking spends tokens before the answer, and the retry gets double. */
+const MAX_TOKENS = { thinking: 16384, direct: 8192 } as const;
+
+type CompletionRequest = Omit<
+  OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+  'reasoning_effort'
+> & {
+  thinking: { type: 'enabled' | 'disabled' };
+  reasoning_effort?: Exclude<ModelChoice['reasoning'], 'off'>;
+};
+
+/**
+ * One JSON-mode request. DeepSeek's thinking mode is a request parameter and
+ * ignores sampling settings, so temperature is only sent with thinking off.
+ * The schema is still validated locally in both modes.
+ */
+export function completionRequest(
+  { model, reasoning }: ModelChoice,
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  retry: boolean
+): CompletionRequest {
+  const thinking = reasoning !== 'off';
+  const budget = thinking ? MAX_TOKENS.thinking : MAX_TOKENS.direct;
+  return {
+    model,
+    messages,
+    max_tokens: retry ? budget * 2 : budget,
+    response_format: { type: 'json_object' },
+    ...(thinking
+      ? { thinking: { type: 'enabled' }, reasoning_effort: reasoning }
+      : { thinking: { type: 'disabled' }, temperature: 0.2 })
+  };
 }
 
 export interface DeepSeekServiceOptions {
@@ -221,7 +255,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   }
 
   private async completeJson<T extends z.ZodTypeAny>(
-    model: DeepSeekModel,
+    model: ModelChoice,
     systemPrompt: string,
     userPrompt: string,
     schema: T,
@@ -238,19 +272,14 @@ export class DeepSeekService implements DeepSeekClientInterface {
     let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      const requestBody: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
-        model,
-        messages,
-        max_tokens: model === 'deepseek-reasoner' ? (attempt ? 16384 : 8192) : attempt ? 8192 : 4096
-      };
-
-      // The schema is validated locally for both model options.
-      if (model === 'deepseek-chat') {
-        requestBody.response_format = { type: 'json_object' };
-        requestBody.temperature = 0.2;
-      }
-
-      const completion = await client.chat.completions.create(requestBody);
+      // `thinking` and the `max` effort are DeepSeek extensions the SDK types do not know.
+      const completion = await client.chat.completions.create(
+        completionRequest(
+          model,
+          messages,
+          attempt > 0
+        ) as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming
+      );
       const result = completion.choices[0];
       const choice = result?.message as
         | (OpenAI.Chat.Completions.ChatCompletionMessage & { reasoning_content?: string })
@@ -259,10 +288,15 @@ export class DeepSeekService implements DeepSeekClientInterface {
       const rawContent = choice?.content || '';
       // The retry feedback refers to this answer, so it stays in the conversation.
       // Only the content is sent back: DeepSeek rejects reasoning_content as input.
-      const answer = { role: 'assistant' as const, content: rawContent || '(resposta vazia)' };
+      const answer = {
+        role: 'assistant' as const,
+        content: rawContent.trim() ? rawContent : '(resposta vazia)'
+      };
 
       try {
         if (result?.finish_reason === 'length') throw new Error('Resposta truncada');
+        // DeepSeek's JSON mode may answer with blank content; that is retried like bad JSON.
+        if (!rawContent.trim()) throw new Error('Resposta vazia');
         const jsonStr = extractJsonString(rawContent);
         const parsed = JSON.parse(jsonStr);
         const validated = schema.parse(parsed);
@@ -279,6 +313,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       } catch (err) {
         if (result?.finish_reason === 'length') {
           lastError = 'Resposta truncada';
+        } else if (!rawContent.trim()) {
+          lastError = 'A resposta veio vazia';
         } else if (err instanceof ZodError) {
           lastError = err.issues
             .map(({ path, code }) => `${path.join('.') || 'resposta'} (${code})`)
@@ -301,7 +337,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     throw new Error(`DeepSeek não retornou JSON válido após retry: ${lastError}`);
   }
 
-  async analyzeJob(rawJobText: string, model: DeepSeekModel): Promise<JobAnalysis> {
+  async analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis> {
     const { data } = await this.completeJson(
       model,
       analyzeJobPrompt,
@@ -318,7 +354,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   async assessFit(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    model: DeepSeekModel
+    model: ModelChoice
   ): Promise<FitAssessment> {
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
@@ -344,7 +380,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   async proposeTailoring(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    model: DeepSeekModel,
+    model: ModelChoice,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
     instructionSkills: PromptInstructionSkill[] = []
@@ -379,7 +415,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   private async proposeFromFit(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    model: DeepSeekModel,
+    model: ModelChoice,
     fit: FitAssessment,
     size?: ResumeSizeTarget,
     instructionSkills: PromptInstructionSkill[] = []
@@ -429,7 +465,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     jobAnalysis: JobAnalysis,
     currentPlan: TailoringPlan,
     userInstruction: string,
-    model: DeepSeekModel,
+    model: ModelChoice,
     fit?: FitAssessment,
     requirementIds: string[] = [],
     size?: ResumeSizeTarget,

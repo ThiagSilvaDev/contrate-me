@@ -13,7 +13,7 @@
   import {
     fitMatchScore,
     type ApplicationDetail,
-    type DeepSeekModel,
+    type ModelChoice,
     type FitRequirement,
     type FullProfile,
     type RequirementFocus
@@ -37,11 +37,11 @@
   interface Props {
     application: ApplicationDetail;
     profile: FullProfile;
-    selectedModel: DeepSeekModel;
+    selectedModel: ModelChoice;
     reviewDirty: boolean;
     blockedReason: string | null;
     busy?: boolean;
-    onModelChange: (model: DeepSeekModel) => void;
+    onModelChange: (model: ModelChoice) => void;
     onUpdated: (app: ApplicationDetail) => void;
     onProposeReady: (app: ApplicationDetail) => void;
     onGoToReview: () => void;

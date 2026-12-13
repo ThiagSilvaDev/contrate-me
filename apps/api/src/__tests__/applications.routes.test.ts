@@ -164,19 +164,22 @@ describe('Applications routes', () => {
       payload: {
         rawJobText:
           'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js, Fastify, PostgreSQL e Docker com foco em confiabilidade e escala.',
-        model: 'deepseek-reasoner'
+        model: 'deepseek-v4-pro',
+        reasoning: 'max'
       }
     });
     expect(createRes.statusCode).toBe(201);
     const appId = createRes.json().id as string;
-    expect(createRes.json().modelUsed).toBe('deepseek-reasoner');
+    expect(createRes.json()).toMatchObject({ modelUsed: 'deepseek-v4-pro', reasoningUsed: 'max' });
 
     const proposeRes = await ctx.app.inject({
       method: 'POST',
       url: `/api/applications/${appId}/propose`,
+      // A discontinued model ID from an old client maps to Flash with thinking on.
       payload: { model: 'deepseek-reasoner' }
     });
     expect(proposeRes.statusCode).toBe(200);
+    expect(proposeRes.json()).toMatchObject({ modelUsed: 'deepseek-flash', reasoningUsed: 'high' });
     const proposedPlan = proposeRes.json().tailoringPlan as TailoringPlan;
     expect(proposedPlan.matchScore).toBe(91);
     expect(proposedPlan.projects.length).toBeGreaterThan(0);

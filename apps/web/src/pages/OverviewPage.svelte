@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ArrowRight, CircleCheck } from '@lucide/svelte';
-  import type { ApplicationSummary } from '@contrate-me/shared';
+  import { DEFAULT_MODEL_CHOICE, type ApplicationSummary } from '@contrate-me/shared';
   import PageHeader from '../components/layout/PageHeader.svelte';
   import ErrorAlert from '../components/ui/ErrorAlert.svelte';
   import JobInputStep from '../features/applications/JobInputStep.svelte';
@@ -75,7 +75,10 @@
         await appState.updateApplicationTracking(item.id, 'submitted');
         toast.success('Candidatura marcada como enviada.');
       } else {
-        await api.proposeTailoring(item.id, item.modelUsed);
+        await api.proposeTailoring(item.id, {
+          model: item.modelUsed,
+          reasoning: item.reasoningUsed
+        });
         void appState.loadApplications(true).catch(() => {});
         if (active) await router.navigate(path);
       }
@@ -135,7 +138,9 @@
   <JobInputStep
     application={null}
     compact
-    selectedModel={appState.settings?.defaultModel ?? 'deepseek-chat'}
+    selectedModel={appState.settings
+      ? { model: appState.settings.defaultModel, reasoning: appState.settings.defaultReasoning }
+      : DEFAULT_MODEL_CHOICE}
     profileReadiness={appState.profileReadiness}
     apiKeyConfigured={appState.apiKeyConfigured}
     onModelChange={() => {}}
