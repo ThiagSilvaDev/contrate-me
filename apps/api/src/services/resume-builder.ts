@@ -1,5 +1,6 @@
 import {
   applyResumeEdits,
+  planHeadline,
   resolveProposalText,
   resolveSkillSelection,
   type FullProfile,
@@ -17,11 +18,12 @@ type Profile = FullProfile;
 
 function toResumeProfile(
   profile: Profile['basics'],
-  summary: string
+  summary: string,
+  headline = profile.headline
 ): TailoredResumeData['basics'] {
   return {
     fullName: profile.fullName,
-    headline: profile.headline,
+    headline,
     email: profile.email,
     phone: profile.phone,
     location: profile.location,
@@ -141,7 +143,9 @@ export function buildResumeDataFromPlan(
   return {
     basics: toResumeProfile(
       reviewedProfile.basics,
-      plan.summary.included ? resolveProposalText(plan.summary) : ''
+      plan.summary.included ? resolveProposalText(plan.summary) : '',
+      // The headline item replaces the legacy headline edit (see `planHeadline`).
+      resolveProposalText(planHeadline(plan, fullProfile.basics))
     ),
     // Plan entries whose record no longer exists in the profile are ignored.
     experiences: plan.experiences.flatMap((entry) => {

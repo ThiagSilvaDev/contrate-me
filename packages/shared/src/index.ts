@@ -7,6 +7,7 @@ export * from './domain/fit.js';
 export * from './domain/resume-sections.js';
 export * from './domain/resume-edits.js';
 export * from './domain/proposal.js';
+export * from './domain/headline.js';
 export * from './domain/plan-drift.js';
 export * from './domain/resume-size.js';
 export * from './domain/instruction-skill-markdown.js';

@@ -8,8 +8,10 @@ import {
   fitFromPlan,
   planContentSize,
   planFitFields,
+  planHeadline,
   resolveProposalText,
   resumeWordBudget,
+  withPlanHeadline,
   type ModelChoice,
   type DensityPreset,
   type FitAssessment,
@@ -105,6 +107,7 @@ function resumeSize(plan: TailoringPlan, target?: ResumeSizeTarget) {
 function proposedIds(patch: PlanPatch): Set<string> {
   return new Set([
     ...(patch.summary?.proposed ? ['summary'] : []),
+    ...(patch.headline?.proposed ? ['headline'] : []),
     ...[...patch.experiences, ...patch.projects].flatMap(({ bullets }) =>
       bullets.filter(({ proposed }) => proposed).map(({ id }) => id)
     )
@@ -498,7 +501,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
   async refineTailoring(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
-    currentPlan: TailoringPlan,
+    storedPlan: TailoringPlan,
     userInstruction: string,
     model: ModelChoice,
     fit?: FitAssessment,
@@ -506,6 +509,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     size?: ResumeSizeTarget,
     instructionSkills: PromptInstructionSkill[] = []
   ): Promise<TailoringPlan> {
+    // Plans stored before the headline proposal get their headline item first.
+    const currentPlan = withPlanHeadline(storedPlan, profile.basics);
     // Edits made for this application (role, company, dates…) are the facts this résumé states.
     const masterProfile = projectProfile(applyResumeEdits(profile, currentPlan.resumeEdits));
     const requirements = (
@@ -566,6 +571,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         requirements,
         ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
         currentPlan: {
+          headline: text(planHeadline(currentPlan, masterProfile.basics)),
           summary: text(summary),
           experiences: experiences.map(record),
           projects: projects.map(record),

@@ -57,6 +57,7 @@ export function createEmptyTailoringPlan(): TailoringPlan {
 
 export function computeDecisionSummary(plan: TailoringPlan): DecisionSummary {
   const items: { original: string; proposed: string; decision: string; finalText: string }[] = [];
+  if (plan.headline) items.push(plan.headline);
   if (plan.summary.included) items.push(plan.summary);
   for (const group of [...plan.experiences, ...plan.projects]) {
     if (!group.included) continue;
@@ -87,6 +88,7 @@ export function computeKeywordCoverage(plan: TailoringPlan, keywords: string[]):
   }
 
   const parts: string[] = [];
+  if (plan.headline) parts.push(resolveProposalText(plan.headline));
   if (plan.summary.included) parts.push(resolveProposalText(plan.summary));
   for (const exp of plan.experiences) {
     if (!exp.included) continue;
@@ -212,13 +214,18 @@ export function bulletNeedsReview(bullet: ReviewableText): boolean {
   );
 }
 
-/** Summary and bullets the review should show when only changes are listed. */
+const textChanged = (item: TailoringPlan['summary'] | undefined) =>
+  Boolean(
+    item &&
+      (hasProposalAiChange(item.original, item.proposed) ||
+        differsFromOriginalText(item.original, item.finalText))
+  );
+
+/** Headline, summary and bullets the review should show when only changes are listed. */
 export function countReviewChanges(plan: TailoringPlan): number {
-  const summaryChanged =
-    hasProposalAiChange(plan.summary.original, plan.summary.proposed) ||
-    differsFromOriginalText(plan.summary.original, plan.summary.finalText);
   return (
-    Number(summaryChanged) +
+    Number(textChanged(plan.headline)) +
+    Number(textChanged(plan.summary)) +
     [...plan.experiences, ...plan.projects]
       .flatMap(({ bullets }) => bullets)
       .filter(bulletNeedsReview).length

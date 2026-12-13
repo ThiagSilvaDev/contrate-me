@@ -970,6 +970,32 @@ describe('prompt payload order', () => {
     expect(keys.indexOf('jobAnalysis')).toBeLessThan(keys.indexOf('currentPlan'));
   });
 
+  it('sends and tailors the headline of a plan stored without one', async () => {
+    const { service, create } = mockService(
+      completion({
+        headline: {
+          proposed: 'Desenvolvedora Backend | Node.js',
+          evidenceIds: ['default-profile']
+        }
+      })
+    );
+    const { headline: _headline, ...legacy } = basePlan(mockProfile);
+    const next = await service.refineTailoring(
+      mockProfile,
+      mockJobAnalysis,
+      legacy,
+      'Ajuste o título.',
+      FLASH
+    );
+    const payload = JSON.parse(create.mock.calls[0][0].messages[1].content);
+    expect(payload.currentPlan.headline).toMatchObject({ text: 'Desenvolvedora Backend' });
+    expect(next.headline).toMatchObject({
+      original: 'Desenvolvedora Backend',
+      proposed: 'Desenvolvedora Backend | Node.js',
+      decision: 'approved'
+    });
+  });
+
   it('sends the profile and timeline before the job when assessing fit', async () => {
     const { service, create } = mockService(completion({ strategySummary: '', assessments: [] }));
     await service.assessFit(mockProfile, mockJobAnalysis, FLASH);

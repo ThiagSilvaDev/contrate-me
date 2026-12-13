@@ -154,6 +154,28 @@ describe('review-metrics', () => {
     expect(countReviewChanges(plan)).toBe(4);
   });
 
+  it('counts and reviews the headline like the summary', () => {
+    const plan = createSamplePlan();
+    const base = countReviewChanges(plan);
+    const summary = computeDecisionSummary(plan);
+    plan.headline = {
+      included: true,
+      original: 'Engenheira',
+      proposed: 'Engenheira Backend | Fastify',
+      reason: '',
+      decision: 'approved',
+      finalText: 'Engenheira Backend | Fastify'
+    };
+    expect(countReviewChanges(plan)).toBe(base + 1);
+    expect(computeDecisionSummary(plan)).toEqual({
+      ...summary,
+      aiRewrites: summary.aiRewrites + 1
+    });
+    expect(computeKeywordCoverage(plan, ['Fastify']).covered).toEqual(['Fastify']);
+    plan.headline = { ...plan.headline, proposed: 'Engenheira', finalText: 'Engenheira' };
+    expect(countReviewChanges(plan)).toBe(base);
+  });
+
   it('counts AI rewrites, manual edits and originals among included items only', () => {
     const plan = createSamplePlan();
     // summary: approved AI rewrite; b-1: original; b-2/b-3: excluded; pb-1: edited

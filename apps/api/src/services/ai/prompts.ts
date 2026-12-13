@@ -1,4 +1,4 @@
-import { BANNED_PHRASES } from '@contrate-me/shared';
+import { BANNED_PHRASES, MAX_AI_HEADLINE_LENGTH } from '@contrate-me/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
 // Instructions are in English; the résumé keeps its own language and every
@@ -40,7 +40,7 @@ const instructionSkillsRule = `- instructionSkills, when present, holds the user
 const languageRule = (resumeFields: string, explanationFields: string) =>
   `- Language: ${resumeFields} stay in the language the Master Profile is written in; never translate them and keep technical names as written. ${explanationFields} are ALWAYS written in Brazilian Portuguese (pt-BR), even when the profile or the job posting is in another language.`;
 
-const resumeTextFields = 'résumé texts (summary, bullets and skills)';
+const resumeTextFields = 'résumé texts (headline, summary, bullets and skills)';
 const explanationFields =
   'User-facing explanations (strategySummary, reason, note and refinementNote)';
 
@@ -63,12 +63,13 @@ const writingRules = [
   languageRule(resumeTextFields, explanationFields),
   '- Write plain text, without LaTeX or Markdown.',
   '- Only include facts supported by the Master Profile. Do not inflate seniority, scope, authorship, impact, proficiency or metrics.',
-  '- Each bullet may only use evidence from its own record (the IDs of the record and its bullets). Keep meaning, qualifiers and negations. Cite the source IDs in evidenceIds when proposing new text. In the summary, cite the sources of every claim; it may cite the profile ID (current headline and summary), IDs of experiences, projects, bullets, education, certifications, languages and skill categories, and timelineEvidence IDs.',
+  '- Each bullet may only use evidence from its own record (the IDs of the record and its bullets). Keep meaning, qualifiers and negations. Cite the source IDs in evidenceIds when proposing new text. In the summary and the headline, cite the sources of every claim; they may cite the profile ID (current headline and summary), IDs of experiences, projects, bullets, education, certifications, languages and skill categories, and timelineEvidence IDs.',
   '- Years of experience: to mention them in the summary, cite the matching timelineEvidence id and copy its number exactly, written in the résumé’s language. Never compute, add up or round years yourself, and do not mention years no timelineEvidence item states. Bullets never cite timelineEvidence.',
   '- Only use technical terms, technologies and numbers that appear literally in the sources cited in evidenceIds; a common equivalent spelling of the same technology also counts (JS/JavaScript, K8s/Kubernetes, Postgres/PostgreSQL). Copy numbers exactly as in the source (same format and digits). Do not insert job keywords missing from those sources: texts that break this are discarded. When evidence is insufficient, keep the current text.',
   '- To order a record’s bullets by relevance to the job, send bulletOrder with the IDs in the new order; omitted bullets follow in their current order. Do not reorder experiences or projects.',
   '- Use the exact IDs. In proposedSkills, only filter or reorder skills of that same category. To hide a category use included: false; never send an empty proposedSkills.',
-  '- The summary cannot be excluded; only rewrite it when there is evidence.'
+  '- The summary cannot be excluded; only rewrite it when there is evidence.',
+  `- The headline (the line under the name) cannot be excluded and has at most ${MAX_AI_HEADLINE_LENGTH} characters; longer headlines are discarded. Never claim a job title, seniority or field the candidate has not held: base it on the roles and areas of the cited experiences and projects. The job's title wording is allowed only when it names the same role an evidence-backed record shows.`
 ];
 
 const clicheList = [...BANNED_PHRASES.pt, ...BANNED_PHRASES.en]
@@ -89,6 +90,7 @@ const writingGuidelines = [
   '- Do not repeat the same opening verb within a record. No first person. No keyword stuffing.',
   `- Avoid clichés such as ${clicheList}.`,
   '- Density by recency: recent or relevant experiences keep up to 4 to 6 bullets; older or less relevant ones 1 to 3 (use included: false and bulletOrder), always respecting resumeSize.',
+  '- Headline: a target-role title grounded in real roles of the profile, optionally followed by 2 to 4 core evidence-backed technologies the job asks for, separated by " | " or " · " (for example "Engenheiro de Software Backend | Node.js · AWS"). No first person, no clichés, no sentences.',
   '- Summary: 2 to 4 sentences, no first person, no clichés. Open with the professional identity (role or field) and the core stack backed by evidence; then give 1 or 2 concrete proofs tied to must-have or highlighted requirements.',
   '- Spelling: when the job spells a technology or field differently from the source and both name the same thing, prefer the job’s spelling. On first mention you may write "Full Name (ACRONYM)", such as "Amazon Web Services (AWS)".',
   '- Skills: in proposedSkills, order each category with the skills the job asks for first. Drop irrelevant skills only when the category stays meaningful.',
@@ -96,6 +98,11 @@ const writingGuidelines = [
 ];
 
 const patchFormat = {
+  headline: {
+    proposed: 'Analista de Dados | Python · SQL',
+    evidenceIds: ['experience-1', 'category-1'],
+    reason: 'Cargo da experiência atual e tecnologias pedidas pela vaga.'
+  },
   summary: {
     proposed: 'Resumo reescrito apenas com fatos das fontes citadas.',
     evidenceIds: ['profile-1', 'bullet-1']
@@ -273,6 +280,9 @@ const MAX_LISTED_REJECTIONS = 20;
 function describeRejection(rejection: RewriteRejection): string {
   if (rejection.reason === 'evidence') {
     return 'empty evidenceIds or IDs outside the sources allowed for this item';
+  }
+  if (rejection.reason === 'length') {
+    return `longer than ${rejection.limit} characters`;
   }
   const kind = rejection.reason === 'number' ? 'numbers' : 'technical terms';
   return `${kind} missing from the cited sources: ${rejection.values.map((value) => JSON.stringify(value)).join(', ')}`;

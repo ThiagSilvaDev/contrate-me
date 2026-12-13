@@ -1,12 +1,15 @@
 <script lang="ts">
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { tick, untrack } from 'svelte';
-  import { ArrowRight, Ellipsis, FileText, Save, Sparkles } from '@lucide/svelte';
+  import { ArrowRight, Ellipsis, FileText, IdCard, Save, Sparkles } from '@lucide/svelte';
   import {
     applyResumeEdits,
     hasPlanProfileDrift,
+    MAX_PROFILE_HEADLINE_LENGTH,
+    MAX_PROFILE_SUMMARY_LENGTH,
     NO_REFINEMENT_CHANGES_NOTE,
     planProfileDrift,
+    withPlanHeadline,
     type ApplicationDetail,
     type ModelChoice,
     type FullProfile,
@@ -20,7 +23,7 @@
   import ReviewProjectsSection from './review/ReviewProjectsSection.svelte';
   import ReviewResumeDetails from './review/ReviewResumeDetails.svelte';
   import ReviewSkillsSection from './review/ReviewSkillsSection.svelte';
-  import ReviewSummaryCard from './review/ReviewSummaryCard.svelte';
+  import ReviewTextItemCard from './review/ReviewTextItemCard.svelte';
   import { diffPlans, visiblePlanIds, type PlanChange } from './review/plan-changes.js';
   import { provideReviewAssist } from './review/review-assist.svelte.js';
   import {
@@ -197,7 +200,9 @@
     const id = application.id;
     const incoming = application.tailoringPlan;
     if (!incoming) return;
-    const cloned = copyReviewPlan($state.snapshot(incoming));
+    // Plans stored before the headline proposal get their headline item here.
+    const basics = untrack(() => profile.basics);
+    const cloned = copyReviewPlan(withPlanHeadline($state.snapshot(incoming), basics));
     untrack(() => {
       if (id !== lastApplicationId || !sameReviewValue(cloned, lastIncomingPlan)) {
         lastApplicationId = id;
@@ -519,7 +524,29 @@
           </DropdownMenu.Root>
         {/if}
       </div>
-      <ReviewSummaryCard bind:summary={plan.summary} />
+      {#if plan.headline}
+        <ReviewTextItemCard
+          bind:item={plan.headline}
+          id="review-headline"
+          itemId="headline"
+          title="Título Profissional"
+          icon={IdCard}
+          versionLabel="Versão do título"
+          fieldLabel="Texto final do título profissional"
+          maxlength={MAX_PROFILE_HEADLINE_LENGTH}
+          rows={1}
+        />
+      {/if}
+      <ReviewTextItemCard
+        bind:item={plan.summary}
+        id="review-summary"
+        itemId="summary"
+        title="Resumo Profissional"
+        icon={FileText}
+        versionLabel="Versão do resumo"
+        fieldLabel="Texto final do resumo profissional"
+        maxlength={MAX_PROFILE_SUMMARY_LENGTH}
+      />
 
       <ReviewExperiencesSection
         bind:experiences={plan.experiences}

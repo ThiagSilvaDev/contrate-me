@@ -18,7 +18,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, keywords, responsibilities.                     |
 | **Requirement**                | A single must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis, given a stable id `requirement-N`.                               |
 | **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                       |
-| **Proposal**                   | One rewritable text in the plan (summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`.                                                |
+| **Proposal**                   | One rewritable text in the plan (headline, summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`.                                      |
 | **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                 |
 | **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                |
 | **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                      |
@@ -141,6 +141,7 @@ TailoringPlan
 ├─ requirementAssessments[] { text, priority, status, evidenceIds }
 ├─ strengths[], gaps[]            ← derived from assessments
 ├─ strategySummary, reasoningContent
+├─ headline?                      { included: true, original, proposed, finalText, decision, reason }
 ├─ summary                        { included, original, proposed, finalText, decision, reason }
 ├─ experiences[]  { id, company, role, period, included, reason, bullets[Proposal] }
 ├─ projects[]     { id, name, techStack, period, included, reason, bullets[Proposal] }
@@ -156,6 +157,8 @@ The text that ends up in the resume for any Proposal is, in order:
 
 1. `decision === 'original'` → `original`
 2. otherwise the first non-empty of `finalText` → `proposed` → `original`
+
+The headline resolves the same way through `planHeadline`, which also covers plans stored before the headline proposal: without a `headline` item the résumé prints the profile headline, or the legacy per-application edit in `resumeEdits.basics.headline` as an edited decision. `withPlanHeadline` fills the item in and drops that legacy edit; the review and `refine` apply it, so the headline has a single source.
 
 Skills resolve through `resolveSkillSelection`: `finalSkills` ▸ `proposedSkills` (if non-empty) ▸ `originalSkills` ▸ profile skills.
 
@@ -226,7 +229,7 @@ A resume line may only assert what the Master Profile already supports.
 
 1. **No translation.** The candidate's original language and technical names are preserved. (The job analysis uses the vacancy's language.)
 2. **Id-bound proposals.** Rewrites address existing bullet/record/category ids. Unknown ids are ignored.
-3. **Cited evidence required.** A rewritten text is accepted only if `evidenceIds` is non-empty and every id exists in the profile. Bullets may cite only their own record (record id + its bullets); the summary may cite any profile entity.
+3. **Cited evidence required.** A rewritten text is accepted only if `evidenceIds` is non-empty and every id exists in the profile. Bullets may cite only their own record (record id + its bullets); the summary and the headline may cite any profile entity and the computed timeline evidence.
 4. **Numbers are copied, not invented.** Every numeric token in a proposal (`\d+(?:[.,]\d+)*\s*%?`, with spaces removed so "40 %" equals "40%") must appear in the cited evidence.
 5. **No imported vocabulary.** If a proposal contains a _known term_ (job keyword, job technology, profile skill, project tech) that is not present in the cited evidence, it is rejected. The job analysis lists every technology the posting names in `technologies`, without the 5–15 limit of `keywords`, so the guard covers them all. An equivalent spelling from the curated alias table (`JS`/`JavaScript`, `K8s`/`Kubernetes`) counts as present, and an equivalent of a known term is itself a known term; common-word spellings such as `Go` never count as evidence (see ARCHITECTURE §4.3).
 6. **Skills are a subset.** `proposedSkills` is matched (case/accent-insensitive via `normalizeLookupKey`) against the category's own skills; anything else is discarded. An explicitly empty list clears the category's skills; use `included: false` to hide a category.
@@ -262,11 +265,12 @@ matchScore = round(100 × Σpoints / Σweight)        (0 if there are no require
 - Excluding items is the only mechanism to shorten the resume besides density presets.
 - The proposal aims at a configured length (`targetPages`: 1, 2 — the default — or none). The AI receives `resumeSize`: the words of the summary and included bullets, the included bullet count and, with a target, a word budget estimated by `resumeWordBudget` (calibrated on generated Word exports and adjusted for the compact density). Above the budget it hides the least relevant items; below it, it does not hide relevant items just to shorten. Refinements receive the same size data for instructions such as "caber em uma página". The real page count comes only from the generated PDF.
 - The summary section cannot be dropped by the AI; the user can toggle it.
+- The headline (the line under the name) is always printed. The AI may propose one of at most `MAX_AI_HEADLINE_LENGTH` (120) characters: a target-role title grounded in roles the profile shows, optionally followed by 2–4 evidence-backed technologies the job asks for. Longer proposals are rejected (`reason: 'length'`) and the current headline is kept. The user accepts, rejects or edits it in the review like the summary.
 - A refinement never changes the diagnosis or the match score: rewording the resume does not change what the profile proves. The diagnosis is sent as read-only context, and `targetRequirementIds` names the requirements whose evidence the instruction asks to highlight. To change the diagnosis, the user runs the assessment again.
 - A refinement that changes nothing is recorded as "Nenhuma alteração aplicável ao plano." and does not replace the stored `reasoningContent`.
 - The AI may reorder the bullets of a record by relevance (`bulletOrder`); bullets it leaves out keep their relative order after the listed ones. Experiences and projects are never reordered.
-- A refinement grounds rewrites in the profile with this application's `resumeEdits` applied (role, company, dates, headline…), so it states the same facts as the rest of the résumé.
-- The review warns when the Master Profile changed after the proposal (`planProfileDrift`: changed texts, added and removed records, bullets and skill categories). The plan keeps the texts it was proposed from, so those changes reach the résumé only through a new proposal.
+- A refinement grounds rewrites in the profile with this application's `resumeEdits` applied (role, company, dates, contact…), so it states the same facts as the rest of the résumé.
+- The review warns when the Master Profile changed after the proposal (`planProfileDrift`: changed texts, including the headline and summary, added and removed records, bullets and skill categories). The plan keeps the texts it was proposed from, so those changes reach the résumé only through a new proposal.
 - The AI never overrides user decisions implicitly: on refine, the current plan (including user edits) is sent back and the model must return only the fields that change.
 
 ### 4.5 Generation

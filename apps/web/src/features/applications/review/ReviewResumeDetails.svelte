@@ -62,7 +62,6 @@
       onchange={(next) => replace('basics', next)}
       fields={[
         { key: 'fullName', label: 'Nome completo', required: true, max: 160 },
-        { key: 'headline', label: 'Título profissional', max: 200 },
         { key: 'email', label: 'E-mail', max: 160 },
         { key: 'phone', label: 'Telefone', max: 60 },
         { key: 'location', label: 'Localização', max: 160 },

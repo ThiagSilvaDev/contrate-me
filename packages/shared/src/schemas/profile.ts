@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import {
   MAX_BULLET_CONTENT_LENGTH,
+  MAX_PROFILE_HEADLINE_LENGTH,
   MAX_PROFILE_SUMMARY_LENGTH,
   MAX_SKILL_LENGTH
 } from '../domain/constants.js';
 
 export const ProfileInputSchema = z.object({
   fullName: z.string().trim().min(1, 'Nome completo é obrigatório').max(160),
-  headline: z.string().trim().max(200).default(''),
+  headline: z.string().trim().max(MAX_PROFILE_HEADLINE_LENGTH).default(''),
   email: z.string().trim().max(160).default(''),
   phone: z.string().trim().max(60).default(''),
   location: z.string().trim().max(160).default(''),

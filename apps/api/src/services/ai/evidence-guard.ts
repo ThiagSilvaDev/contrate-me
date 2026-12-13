@@ -22,7 +22,8 @@ export interface TextPatchInput {
 /** Why the guard kept the current text instead of a proposed rewrite. */
 export type RewriteRejection =
   | { id: string; reason: 'evidence' }
-  | { id: string; reason: 'number' | 'term'; values: string[] };
+  | { id: string; reason: 'number' | 'term'; values: string[] }
+  | { id: string; reason: 'length'; limit: number };
 
 const NUMERIC_METRIC_REGEX = /\d+(?:[.,]\d+)*\s*%?/g;
 

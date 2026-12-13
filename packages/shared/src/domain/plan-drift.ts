@@ -8,7 +8,7 @@ import { normalizeProposalText } from './proposal.js';
  * it was built from, so these changes reach the résumé only through a new proposal.
  */
 export interface PlanProfileDrift {
-  /** Summary, bullets and skill lists whose profile text differs from the plan's original. */
+  /** Headline, summary, bullets and skill lists whose profile text differs from the plan's original. */
   changed: number;
   /** Records, bullets and non-empty skill categories added to the profile. */
   added: number;
@@ -29,6 +29,10 @@ const sameSkills = (a: string[], b: string[]) => {
 export function planProfileDrift(plan: TailoringPlan, profile: FullProfile): PlanProfileDrift {
   const drift: PlanProfileDrift = { changed: 0, added: 0, removed: 0 };
   if (!sameText(plan.summary.original, profile.basics.summary)) drift.changed += 1;
+  // Plans without a headline item print the profile headline, so they cannot drift.
+  if (plan.headline && !sameText(plan.headline.original, profile.basics.headline)) {
+    drift.changed += 1;
+  }
 
   const compareRecords = (planned: PlanRecord[], current: ProfileRecord[]) => {
     const currentById = new Map(current.map((record) => [record.id, record]));

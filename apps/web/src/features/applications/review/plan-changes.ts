@@ -7,7 +7,7 @@ import { reviewItemId } from '../fit/fit-evidence.js';
 
 /** One visible change an AI refinement made to the plan. */
 export interface PlanChange {
-  /** Plan item id (bullet, record, category) or "summary". */
+  /** Plan item id (bullet, record, category), "headline" or "summary". */
   itemId: string;
   /** DOM id of the review element that shows the change. */
   targetId: string;
@@ -70,6 +70,13 @@ function sameList(a: string[], b: string[]) {
 
 export function diffPlans(before: TailoringPlan, after: TailoringPlan): PlanChange[] {
   const changes: PlanChange[] = [];
+  if (
+    before.headline &&
+    after.headline &&
+    resolveProposalText(before.headline) !== resolveProposalText(after.headline)
+  ) {
+    changes.push({ itemId: 'headline', targetId: 'review-headline', label: 'Título reescrito' });
+  }
   if (resolveProposalText(before.summary) !== resolveProposalText(after.summary)) {
     changes.push({ itemId: 'summary', targetId: 'review-summary', label: 'Resumo reescrito' });
   }

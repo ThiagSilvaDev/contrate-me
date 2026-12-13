@@ -2,7 +2,9 @@ import { z } from 'zod';
 import {
   aliasGroup,
   formatPeriod,
+  MAX_AI_HEADLINE_LENGTH,
   normalizeLookupKey,
+  planHeadline,
   type FullProfile,
   type TailoringPlan
 } from '@contrate-me/shared';
@@ -34,6 +36,8 @@ const recordPatchSchema = z.object({
 
 export const planPatchSchema = z.object({
   summary: textPatchSchema.omit({ included: true }).optional(),
+  /** Too long headlines are rejected by `applyPlanPatch`, not here, so the rest of the patch survives. */
+  headline: textPatchSchema.omit({ included: true }).optional(),
   experiences: z.array(recordPatchSchema).default([]),
   projects: z.array(recordPatchSchema).default([]),
   skillCategories: z
@@ -81,7 +85,7 @@ function createInitialTextProposal(original: string) {
     original,
     proposed: original,
     finalText: original,
-    included: true,
+    included: true as const,
     decision: 'approved' as const,
     reason: ''
   };
@@ -109,6 +113,7 @@ export function basePlan(profile: FullProfile): TailoringPlan {
     gaps: [],
     strategySummary: '',
     summary: createInitialTextProposal(profile.basics.summary),
+    headline: createInitialTextProposal(profile.basics.headline),
     experiences: profile.experiences.map((record) => ({
       ...createBaseRecordPlan(record),
       company: record.company,
@@ -233,10 +238,29 @@ function selectValidIds(
 }
 
 /**
+ * The headline follows the summary's evidence rules and must also fit one line:
+ * a longer proposal is rejected and the current headline is kept.
+ */
+function patchHeadline(
+  current: NonNullable<TailoringPlan['headline']>,
+  patch: PlanPatch['headline'],
+  evidence: Evidence[],
+  knownTerms: string[],
+  reject: (rejection: RewriteRejection) => void
+): NonNullable<TailoringPlan['headline']> {
+  const proposed = patch?.proposed?.trim();
+  if (patch && proposed && proposed.length > MAX_AI_HEADLINE_LENGTH) {
+    reject({ id: 'headline', reason: 'length', limit: MAX_AI_HEADLINE_LENGTH });
+    return current;
+  }
+  return patchGroundedText(current, patch, evidence, knownTerms, reject, 'headline');
+}
+
+/**
  * Applies a model patch over a plan. Rewrites the evidence guard rejects keep the
  * current text and are appended to `rejections` when given. `timeline` holds the
- * computed years of experience (see `timelineEvidence`): only the summary may cite
- * them; bullets stay limited to their own record.
+ * computed years of experience (see `timelineEvidence`): only the summary and the
+ * headline may cite them; bullets stay limited to their own record.
  */
 export function applyPlanPatch(
   plan: TailoringPlan,
@@ -248,12 +272,14 @@ export function applyPlanPatch(
 ): TailoringPlan {
   const knownTerms = collectKnownTerms(profile, jobKeywords);
   const reject = (rejection: RewriteRejection) => rejections?.push(rejection);
+  const wholeProfile = [...profileEvidence(profile), ...timeline];
   return {
     ...plan,
-    summary: patchGroundedText(
-      plan.summary,
-      patch.summary,
-      [...profileEvidence(profile), ...timeline],
+    summary: patchGroundedText(plan.summary, patch.summary, wholeProfile, knownTerms, reject),
+    headline: patchHeadline(
+      planHeadline(plan, profile.basics),
+      patch.headline,
+      wholeProfile,
       knownTerms,
       reject
     ),

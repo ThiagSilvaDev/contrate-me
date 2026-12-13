@@ -207,6 +207,25 @@ describe('plan changes', () => {
     expect(diffPlans(before, planWithExperience())).toEqual([]);
   });
 
+  it('lists a rewritten headline first', () => {
+    const headline = {
+      included: true as const,
+      original: 'Dev',
+      proposed: 'Dev',
+      reason: '',
+      decision: 'approved' as const,
+      finalText: 'Dev'
+    };
+    const before = { ...planWithExperience(), headline };
+    const after = {
+      ...planWithExperience(),
+      headline: { ...headline, proposed: 'Dev Backend', finalText: 'Dev Backend' }
+    };
+    expect(diffPlans(before, after)).toEqual([
+      { itemId: 'headline', targetId: 'review-headline', label: 'Título reescrito' }
+    ]);
+  });
+
   it('lists bullet reordering as a change of the record', () => {
     const before = planWithExperience();
     const second = { ...before.experiences[0].bullets[0], id: 'b-2' };

@@ -92,6 +92,14 @@ export const SummaryProposalSchema = z.object({
   finalText: z.string().default('')
 });
 
+/**
+ * The headline (the line under the name) reviewed like the summary. It is always
+ * printed, so `included` is fixed to true.
+ */
+export const HeadlineProposalSchema = SummaryProposalSchema.extend({
+  included: z.literal(true).catch(true)
+});
+
 export const RefinementEntrySchema = z.object({
   instruction: z.string(),
   appliedAt: z.string(),
@@ -106,6 +114,11 @@ const RequirementAssessmentSchema = z.object({
 });
 
 export const ResumeEditsSchema = z.object({
+  /**
+   * `headline` here is legacy: plans made before the headline proposal stored the
+   * per-application headline as a basics edit. `withPlanHeadline` moves it into
+   * the plan's `headline` item.
+   */
   basics: ProfileInputSchema.omit({ summary: true }).partial().optional(),
   experiences: z
     .record(ExperienceInputSchema.omit({ bullets: true, sortOrder: true }).partial())
@@ -147,6 +160,8 @@ export const TailoringPlanSchema = z.object({
   strategySummary: z.string().default(''),
   reasoningContent: z.string().optional(),
   summary: SummaryProposalSchema,
+  /** Missing in plans stored before the headline proposal; see `planHeadline`. */
+  headline: HeadlineProposalSchema.optional(),
   experiences: z.array(ExperienceProposalSchema).default([]),
   projects: z.array(ProjectProposalSchema).default([]),
   skillCategories: z.array(SkillCategoryProposalSchema).default([]),
@@ -379,6 +394,7 @@ export type ExperienceProposal = z.infer<typeof ExperienceProposalSchema>;
 export type ProjectProposal = z.infer<typeof ProjectProposalSchema>;
 export type SkillCategoryProposal = z.infer<typeof SkillCategoryProposalSchema>;
 export type SummaryProposal = z.infer<typeof SummaryProposalSchema>;
+export type HeadlineProposal = z.infer<typeof HeadlineProposalSchema>;
 export type RequirementAssessment = z.infer<typeof RequirementAssessmentSchema>;
 export type TailoringPlan = z.infer<typeof TailoringPlanSchema>;
 export type RequirementFocus = z.infer<typeof RequirementFocusSchema>;
