@@ -350,7 +350,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Evidence question id validity     | `apps/api/src/services/ai/evidence-questions.ts`                           |
 | Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                          |
 | Text resolution                   | `packages/shared/src/domain/proposal.ts`                                   |
-| Plan → resume materialization     | `apps/api/src/services/resume-builder.ts`                                  |
+| Plan → resume materialization     | `packages/shared/src/domain/resume-builder.ts`                             |
 | SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                           |
 | SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                             |
 | Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`) |

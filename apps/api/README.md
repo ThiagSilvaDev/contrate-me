@@ -60,7 +60,6 @@ src/
 │   ├── ai/                     # DeepSeek client, prompts, evidence guard, plan patcher, requirement scoring
 │   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
 │   ├── documents/              # DOCX rendering, text extraction, and PDF export
-│   ├── resume-builder.ts       # Approved plan + profile → tailored resume data
 │   └── artifact-storage.ts
 ├── repositories/       # SQLite queries and row mapping
 ├── db/                 # Drizzle schema, migrations, seed data

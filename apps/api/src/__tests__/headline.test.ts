@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_AI_HEADLINE_LENGTH,
+  buildResumeDataFromPlan,
   planHeadline,
   planProfileDrift,
   TailoringPlanSchema,
@@ -17,7 +18,6 @@ import {
   type RewriteRejection
 } from '../services/ai/index.js';
 import { timelineEvidence } from '../services/ai/timeline.js';
-import { buildResumeDataFromPlan } from '../services/resume-builder.js';
 
 const profile = {
   basics: {

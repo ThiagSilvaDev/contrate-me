@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import {
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MIN_JOB_TEXT_LENGTH,
+  buildResumeDataFromPlan,
   canBeSubmitted,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
@@ -60,7 +61,6 @@ import type {
 } from './ai/index.js';
 import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
-import { buildResumeDataFromPlan } from './resume-builder.js';
 import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
 import { applicationAnalytics } from './application-analytics.js';
 

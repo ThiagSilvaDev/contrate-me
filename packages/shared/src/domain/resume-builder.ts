@@ -1,12 +1,8 @@
-import {
-  applyResumeEdits,
-  planHeadline,
-  resolveProposalText,
-  resolveSkillSelection,
-  type FullProfile,
-  type TailoredResumeData,
-  type TailoringPlan
-} from '@contrate-me/shared';
+import type { FullProfile } from '../schemas/profile.js';
+import type { TailoredResumeData, TailoringPlan } from '../schemas/application.js';
+import { planHeadline } from './headline.js';
+import { resolveProposalText, resolveSkillSelection } from './proposal.js';
+import { applyResumeEdits } from './resume-edits.js';
 
 type Profile = FullProfile;
 
@@ -110,7 +106,7 @@ function approvedBulletTexts(bullets: TailoringPlan['experiences'][number]['bull
     .filter(Boolean);
 }
 
-/** The whole profile, untouched (used for template previews). */
+/** The whole profile, untouched (used for template and pre-tailoring previews). */
 export function buildResumeDataFromProfile(fullProfile: FullProfile): TailoredResumeData {
   return {
     basics: toResumeProfile(fullProfile.basics, fullProfile.basics.summary),
