@@ -410,10 +410,27 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     expect(preview().querySelector('[data-preview-target="review-item-b-1"]')).toBeTruthy();
   });
 
-  it('persists hiding and showing the desktop preview in localStorage', async () => {
+  it('persists hiding and showing the desktop preview in localStorage without losing unsaved edits', async () => {
     const { target } = await mountWorkspace();
 
-    expect(target.querySelector('article[aria-label="Documento do currículo"]')).toBeTruthy();
+    // On desktop, the document column sits on the left and the header + stepper live in the right column.
+    const layout = target.querySelector('[data-workspace-layout="split"]');
+    const previewCol = target.querySelector('[data-workspace-preview-column]');
+    const contentCol = target.querySelector('[data-workspace-content-column]');
+    expect(layout?.classList.contains('w-full')).toBe(true);
+    expect(previewCol?.querySelector('article[aria-label="Documento do currículo"]')).toBeTruthy();
+    expect(contentCol?.querySelector('header h1')?.textContent).toContain(
+      'Engenheiro Backend Sênior'
+    );
+    expect(contentCol?.querySelector('nav[aria-label="Etapas da candidatura"]')).toBeTruthy();
+
+    // Make an unsaved review change before hiding the preview.
+    const bulletRow = document.getElementById('review-item-b-1')!;
+    const originalBtn = [...bulletRow.querySelectorAll('button')].find((btn) =>
+      /Original/.test(btn.textContent ?? '')
+    )!;
+    originalBtn.click();
+    await flushUi();
 
     const hideBtn = target.querySelector<HTMLButtonElement>(
       'button[aria-label="Ocultar prévia do currículo"]'
@@ -430,7 +447,9 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     showBtn.click();
     await flushUi();
 
-    expect(target.querySelector('article[aria-label="Documento do currículo"]')).toBeTruthy();
+    const restoredPreview = target.querySelector('article[aria-label="Documento do currículo"]')!;
+    expect(restoredPreview).toBeTruthy();
+    expect(restoredPreview.textContent).toContain('Desenvolveu APIs REST em Node.js.');
     expect(window.localStorage.getItem(PREVIEW_HIDDEN_STORAGE_KEY)).toBe('false');
   });
 

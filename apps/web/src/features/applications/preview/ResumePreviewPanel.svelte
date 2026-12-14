@@ -27,6 +27,8 @@
     pdfFallbackReason?: string | null;
     /** Removes the desktop hide toggle and adds clearance for the Sheet close button. */
     inSheet?: boolean;
+    /** Renders flush edge-to-edge as the full-height left column on large screens. */
+    docked?: boolean;
     onHide?: () => void;
     onSelectHighlight?: (change: PreviewChange) => void;
     class?: string;
@@ -42,6 +44,7 @@
     pdfPageCount = null,
     pdfFallbackReason = null,
     inSheet = false,
+    docked = false,
     onHide,
     onSelectHighlight,
     class: className
@@ -86,7 +89,11 @@
 <Tooltip.Provider delayDuration={200}>
   <section
     aria-label={title}
-    class={cn('flex min-h-0 flex-col overflow-hidden', !inSheet && 'panel', className)}
+    class={cn(
+      'flex min-h-0 flex-col overflow-hidden',
+      docked ? 'border-border bg-card text-card-foreground h-dvh border-r' : !inSheet && 'panel',
+      className
+    )}
   >
     <header
       class={cn(

@@ -111,7 +111,7 @@
   aria-label="Documento do currículo"
   data-density={density}
   class={[
-    'border-border bg-card text-card-foreground mx-auto w-full max-w-[44rem] rounded-lg border wrap-break-word',
+    'border-border bg-card text-card-foreground w-full rounded-lg border wrap-break-word',
     compact
       ? 'px-4 py-4 text-[11.5px] leading-[1.35] sm:px-5 sm:py-5'
       : 'px-5 py-5 text-[12.5px] leading-[1.45] sm:px-7 sm:py-6'

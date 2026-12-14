@@ -256,7 +256,9 @@
     return pages > 0 ? `~${pages} ${pages === 1 ? 'página' : 'páginas'}` : null;
   });
 
-  const showDesktopPreview = $derived(isDesktop && !previewHidden && Boolean(previewData));
+  const showDesktopSplit = $derived(
+    isDesktop && !previewHidden && !loadError && (loading || Boolean(previewData))
+  );
 
   const fit = $derived(resolveFit(application));
   const steps = $derived(
@@ -316,182 +318,196 @@
 </script>
 
 <div
+  data-workspace-layout={showDesktopSplit ? 'split' : 'single'}
   class={[
-    'mx-auto space-y-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-5',
-    showDesktopPreview ? 'max-w-[1600px]' : 'max-w-6xl'
+    showDesktopSplit
+      ? 'grid w-full items-start xl:grid-cols-[minmax(0,45%)_minmax(0,1fr)]'
+      : 'mx-auto max-w-6xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5'
   ]}
 >
-  <WorkspaceHeader
-    {application}
-    loading={loading && Boolean(applicationId)}
-    onBack={() => router.navigate('/applications')}
-    onTrack={trackApplication}
-    onOpenJobDetails={() => (jobDetailsOpen = true)}
-  />
-
-  {#if loading}
-    <div class="space-y-4" aria-busy="true" aria-label="Carregando candidatura">
-      <div class="grid grid-cols-4 gap-2">
-        {#each { length: 4 } as _, index (index)}
-          <Skeleton class="h-11 rounded-lg" />
-        {/each}
-      </div>
-      <Skeleton class="h-72 rounded-2xl" />
-    </div>
-  {:else if loadError}
-    <ErrorAlert
-      title="Não foi possível carregar a candidatura."
-      message={loadError}
-      onRetry={init}
-    />
-  {:else}
-    <WorkspaceStepper
-      {steps}
-      currentStep={step}
-      disabled={workspace.busy}
-      onSelectStep={goToStep}
-    />
-
-    <PreflightBanner
-      profileReady={profileReadiness.isReadyForApplications}
-      apiKeyConfigured={appState.apiKeyConfigured}
-      onGoToProfile={() => router.navigate('/profile')}
-      onGoToSettings={() => router.navigate('/settings')}
-    />
+  {#if showDesktopSplit}
+    <aside class="sticky top-0 min-w-0" data-workspace-preview-column>
+      {#if loading}
+        <div
+          class="border-border bg-card flex h-dvh flex-col gap-4 border-r p-5"
+          aria-hidden="true"
+        >
+          <Skeleton class="h-6 w-40 rounded-md" />
+          <Skeleton class="min-h-0 flex-1 rounded-lg" />
+        </div>
+      {:else if previewData}
+        <ResumePreviewPanel
+          mode={previewMode}
+          data={previewData}
+          sectionOrder={previewSectionOrder}
+          density={previewDensity}
+          highlights={previewHighlights}
+          pdfUrl={pdfPreviewUrl}
+          pdfPageCount={application?.pageCount ?? null}
+          {pdfFallbackReason}
+          docked
+          onHide={() => setPreviewHidden(true)}
+          onSelectHighlight={handlePreviewHighlightClick}
+        />
+      {/if}
+    </aside>
   {/if}
 
-  {#if !loading && !loadError && profile && previewData}
-    {#if !isDesktop}
-      <div class="flex items-center justify-start">
-        <Button
-          variant="outline"
-          size="sm"
-          class="bg-card rounded-lg"
-          onclick={() => (previewSheetOpen = true)}
-        >
-          <FileText class="size-3.5" aria-hidden="true" />
-          Ver currículo
-          {#if previewPageBadge}
-            <span class="text-muted-foreground font-normal tabular-nums">· {previewPageBadge}</span>
-          {/if}
-        </Button>
+  <div
+    data-workspace-content-column
+    class={[
+      '@container min-w-0 space-y-4',
+      showDesktopSplit && 'px-5 py-4 lg:py-5 xl:px-6 2xl:px-8'
+    ]}
+  >
+    <WorkspaceHeader
+      {application}
+      loading={loading && Boolean(applicationId)}
+      onBack={() => router.navigate('/applications')}
+      onTrack={trackApplication}
+      onOpenJobDetails={() => (jobDetailsOpen = true)}
+    />
+
+    {#if loading}
+      <div class="space-y-4" aria-busy="true" aria-label="Carregando candidatura">
+        <div class="grid grid-cols-4 gap-2">
+          {#each { length: 4 } as _, index (index)}
+            <Skeleton class="h-11 rounded-lg" />
+          {/each}
+        </div>
+        <Skeleton class="h-72 rounded-2xl" />
       </div>
-    {:else if previewHidden}
-      <div class="flex items-center justify-start">
-        <Button
-          variant="outline"
-          size="sm"
-          class="bg-card rounded-lg"
-          onclick={() => setPreviewHidden(false)}
-        >
-          <PanelLeftOpen class="size-3.5" aria-hidden="true" />
-          Mostrar prévia
-          {#if previewPageBadge}
-            <span class="text-muted-foreground font-normal tabular-nums">· {previewPageBadge}</span>
-          {/if}
-        </Button>
-      </div>
+    {:else if loadError}
+      <ErrorAlert
+        title="Não foi possível carregar a candidatura."
+        message={loadError}
+        onRetry={init}
+      />
+    {:else}
+      <WorkspaceStepper
+        {steps}
+        currentStep={step}
+        disabled={workspace.busy}
+        onSelectStep={goToStep}
+      />
+
+      <PreflightBanner
+        profileReady={profileReadiness.isReadyForApplications}
+        apiKeyConfigured={appState.apiKeyConfigured}
+        onGoToProfile={() => router.navigate('/profile')}
+        onGoToSettings={() => router.navigate('/settings')}
+      />
     {/if}
 
-    <div
-      class={[
-        showDesktopPreview &&
-          'grid items-start gap-5 xl:grid-cols-[minmax(0,45%)_minmax(0,1fr)] 2xl:gap-6'
-      ]}
-    >
-      {#if showDesktopPreview}
-        <aside class="sticky top-4 min-w-0">
-          <ResumePreviewPanel
-            mode={previewMode}
-            data={previewData}
-            sectionOrder={previewSectionOrder}
-            density={previewDensity}
-            highlights={previewHighlights}
-            pdfUrl={pdfPreviewUrl}
-            pdfPageCount={application?.pageCount ?? null}
-            {pdfFallbackReason}
-            onHide={() => setPreviewHidden(true)}
-            onSelectHighlight={handlePreviewHighlightClick}
-            class="h-[calc(100dvh-4rem)] min-h-[32rem]"
-          />
-        </aside>
+    {#if !loading && !loadError && profile && previewData}
+      {#if !isDesktop}
+        <div class="flex items-center justify-start">
+          <Button
+            variant="outline"
+            size="sm"
+            class="bg-card rounded-lg"
+            onclick={() => (previewSheetOpen = true)}
+          >
+            <FileText class="size-3.5" aria-hidden="true" />
+            Ver currículo
+            {#if previewPageBadge}
+              <span class="text-muted-foreground font-normal tabular-nums"
+                >· {previewPageBadge}</span
+              >
+            {/if}
+          </Button>
+        </div>
+      {:else if previewHidden}
+        <div class="flex items-center justify-start">
+          <Button
+            variant="outline"
+            size="sm"
+            class="bg-card rounded-lg"
+            onclick={() => setPreviewHidden(false)}
+          >
+            <PanelLeftOpen class="size-3.5" aria-hidden="true" />
+            Mostrar prévia
+            {#if previewPageBadge}
+              <span class="text-muted-foreground font-normal tabular-nums"
+                >· {previewPageBadge}</span
+              >
+            {/if}
+          </Button>
+        </div>
       {/if}
 
-      <div class="@container min-w-0">
-        {#if step === 'job'}
-          <JobInputStep
-            {application}
-            {selectedModel}
-            {profileReadiness}
-            showPreflight={false}
-            apiKeyConfigured={appState.apiKeyConfigured}
-            bind:busy={jobBusy}
-            onModelChange={(m) => (selectedModel = m)}
-            onAnalyzed={(created) => {
-              updateApplication(created);
-              goToStep('diagnosis');
-              router.navigate(`/applications/${created.id}`, true);
-            }}
-            onGoToDiagnosis={() => goToStep('diagnosis')}
-          />
-        {/if}
-        {#if step === 'diagnosis' && application?.jobAnalysis}
-          <FitDiagnosisStep
+      {#if step === 'job'}
+        <JobInputStep
+          {application}
+          {selectedModel}
+          {profileReadiness}
+          showPreflight={false}
+          apiKeyConfigured={appState.apiKeyConfigured}
+          bind:busy={jobBusy}
+          onModelChange={(m) => (selectedModel = m)}
+          onAnalyzed={(created) => {
+            updateApplication(created);
+            goToStep('diagnosis');
+            router.navigate(`/applications/${created.id}`, true);
+          }}
+          onGoToDiagnosis={() => goToStep('diagnosis')}
+        />
+      {/if}
+      {#if step === 'diagnosis' && application?.jobAnalysis}
+        <FitDiagnosisStep
+          {application}
+          {profile}
+          {selectedModel}
+          {reviewDirty}
+          {blockedReason}
+          bind:busy={diagnosisBusy}
+          onModelChange={(m) => (selectedModel = m)}
+          onUpdated={updateApplication}
+          onProposeReady={(updated) => {
+            updateApplication(updated);
+            goToStep('review');
+          }}
+          onGoToReview={() => goToStep('review')}
+        />
+      {/if}
+      {#if application?.tailoringPlan}
+        <div hidden={step !== 'review'}>
+          <InteractiveReviewStep
+            bind:this={reviewStep}
             {application}
             {profile}
             {selectedModel}
-            {reviewDirty}
-            {blockedReason}
-            bind:busy={diagnosisBusy}
+            active={step === 'review'}
             onModelChange={(m) => (selectedModel = m)}
+            onDraftPlanChange={(draft) => (reviewDraftPlan = draft)}
+            bind:dirty={reviewDirty}
+            bind:busy={reviewBusy}
             onUpdated={updateApplication}
-            onProposeReady={(updated) => {
-              updateApplication(updated);
-              goToStep('review');
-            }}
-            onGoToReview={() => goToStep('review')}
+            onApproveAndGenerate={(savedApp) => runGeneration(savedApp)}
+            onOpenDiagnosis={() => goToStep('diagnosis')}
           />
-        {/if}
-        {#if application?.tailoringPlan}
-          <div hidden={step !== 'review'}>
-            <InteractiveReviewStep
-              bind:this={reviewStep}
-              {application}
-              {profile}
-              {selectedModel}
-              active={step === 'review'}
-              onModelChange={(m) => (selectedModel = m)}
-              onDraftPlanChange={(draft) => (reviewDraftPlan = draft)}
-              bind:dirty={reviewDirty}
-              bind:busy={reviewBusy}
-              onUpdated={updateApplication}
-              onApproveAndGenerate={(savedApp) => runGeneration(savedApp)}
-              onOpenDiagnosis={() => goToStep('diagnosis')}
-            />
-          </div>
-        {/if}
-        {#if outputOpened && application}
-          <div hidden={step !== 'output'}>
-            <OutputWorkspaceStep
-              {application}
-              {generating}
-              {progressEvents}
-              warning={workspace.warning}
-              canRegenerate={workspace.canRegenerate}
-              {defaultSectionOrder}
-              onPlanSaved={updateApplication}
-              onDensityChange={(next) => (previewDensityOverride = next)}
-              onEdit={() => goToStep('review')}
-              onRegenerate={(density) => {
-                if (workspace.canRegenerate && application)
-                  void runGeneration(application, density);
-              }}
-            />
-          </div>
-        {/if}
-      </div>
-    </div>
-  {/if}
+        </div>
+      {/if}
+      {#if outputOpened && application}
+        <div hidden={step !== 'output'}>
+          <OutputWorkspaceStep
+            {application}
+            {generating}
+            {progressEvents}
+            warning={workspace.warning}
+            canRegenerate={workspace.canRegenerate}
+            {defaultSectionOrder}
+            onPlanSaved={updateApplication}
+            onDensityChange={(next) => (previewDensityOverride = next)}
+            onEdit={() => goToStep('review')}
+            onRegenerate={(density) => {
+              if (workspace.canRegenerate && application) void runGeneration(application, density);
+            }}
+          />
+        </div>
+      {/if}
+    {/if}
+  </div>
 </div>
 
 {#if !isDesktop && previewData}
