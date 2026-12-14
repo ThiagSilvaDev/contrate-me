@@ -8,11 +8,14 @@ import {
   createEmptyTailoringPlan,
   differsFromOriginalText,
   getCategoryAvailableSkills,
+  getCategoryHiddenSkills,
   getMatchScoreMeta,
   inclusionSummary,
   hasProposalAiChange,
+  hasSkillCategoryAiChange,
   isSkillSelected,
   moveCategorySkill,
+  sameSkillList,
   toggleCategorySkillList,
   toggleIdInList
 } from '../features/applications/review/review-metrics.js';
@@ -253,6 +256,30 @@ describe('review-metrics', () => {
     expect(moveCategorySkill(category, 2, 0)).toEqual(['GraphQL', 'Node.js', 'TypeScript']);
     expect(moveCategorySkill(category, 0, 1)).toEqual(['TypeScript', 'Node.js', 'GraphQL']);
     expect(moveCategorySkill(category, 0, 3)).toEqual(['Node.js', 'TypeScript', 'GraphQL']);
+  });
+
+  it('tracks hidden skills and AI skill changes for a category', () => {
+    const filtered: SkillCategoryProposal = {
+      id: 'cat-1',
+      name: 'Backend',
+      originalSkills: ['Node.js', 'TypeScript', 'GraphQL'],
+      proposedSkills: ['TypeScript', 'Node.js'],
+      finalSkills: ['TypeScript', 'Node.js'],
+      included: true,
+      reason: ''
+    };
+    const unchanged: SkillCategoryProposal = {
+      ...filtered,
+      proposedSkills: ['node.js', 'TypeScript', 'GraphQL'],
+      finalSkills: undefined
+    };
+
+    expect(sameSkillList(['Node.js', 'SQL'], ['node.js', 'sql'])).toBe(true);
+    expect(sameSkillList(['Node.js', 'SQL'], ['SQL', 'Node.js'])).toBe(false);
+    expect(hasSkillCategoryAiChange(filtered)).toBe(true);
+    expect(hasSkillCategoryAiChange(unchanged)).toBe(false);
+    expect(getCategoryHiddenSkills(filtered)).toEqual(['GraphQL']);
+    expect(getCategoryHiddenSkills(unchanged)).toEqual([]);
   });
 
   it('maps match score thresholds to expected labels and colors', () => {

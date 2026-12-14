@@ -133,6 +133,31 @@ export function getMatchScoreMeta(matchScore: number): MatchScoreMeta {
   return { color: tone.text, label };
 }
 
+/** Compares two skill lists in résumé order, ignoring case and extra whitespace. */
+export function sameSkillList(a: readonly string[], b: readonly string[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((skill, index) => normalizeLookupKey(skill) === normalizeLookupKey(b[index] ?? ''))
+  );
+}
+
+/** True when the AI proposed a different skill selection or order than the Master Profile. */
+export function hasSkillCategoryAiChange(cat: SkillCategoryProposal): boolean {
+  return (
+    cat.originalSkills.length > 0 &&
+    cat.proposedSkills.length > 0 &&
+    !sameSkillList(cat.originalSkills, cat.proposedSkills)
+  );
+}
+
+/** Skills offered by the category that are currently hidden from this résumé. */
+export function getCategoryHiddenSkills(cat: SkillCategoryProposal): string[] {
+  const selected = new Set(resolveSkillSelection(cat).map(normalizeLookupKey));
+  return getCategoryAvailableSkills(cat).filter(
+    (skill) => !selected.has(normalizeLookupKey(skill))
+  );
+}
+
 /** Selected skills first, in résumé order, then the hidden ones the category offers. */
 export function getCategoryAvailableSkills(cat: SkillCategoryProposal): string[] {
   const merged: string[] = [];
