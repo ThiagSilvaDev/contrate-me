@@ -4,14 +4,15 @@
     ArrowRight,
     BrainCircuit,
     ChevronDown,
+    ListChecks,
     LoaderCircle,
+    MessageCircleQuestion,
     RefreshCw,
     Star,
     EyeOff,
     UserPen
   } from '@lucide/svelte';
   import {
-    fitMatchScore,
     type ApplicationDetail,
     type ModelChoice,
     type FitRequirement,
@@ -20,11 +21,13 @@
   } from '@contrate-me/shared';
   import ModelSelector from '../../../components/ui/ModelSelector.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
+  import * as Tabs from '$lib/components/ui/tabs/index.js';
+  import StepActionBar from '../workspace/StepActionBar.svelte';
+  import EvidenceQuestionsPanel from './EvidenceQuestionsPanel.svelte';
   import { api } from '../../../lib/api/index.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
   import { router } from '../../../lib/router.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
-  import { getMatchPresentation } from '../presentation.js';
   import {
     buildEvidenceIndex,
     countFit,
@@ -33,7 +36,6 @@
     sortRequirements
   } from './fit-evidence.js';
   import { FIT_STATUS, FOCUS_OPTIONS, PRIORITY_LABEL } from './fit-presentation.js';
-  import EvidenceQuestionsPanel from './EvidenceQuestionsPanel.svelte';
 
   interface Props {
     application: ApplicationDetail;
@@ -65,17 +67,26 @@
   let proposing = $state(false);
   let savingFocusId = $state<string | null>(null);
   let questionsBusy = $state(false);
+  // Requirements and the evidence questions are two views of the same diagnosis.
+  let view = $state<'requirements' | 'questions'>('requirements');
   // Focus edited after the current proposal was made: the review does not reflect it yet.
   let focusChangedSincePlan = $state(false);
 
   const fit = $derived(resolveFit(application));
   // Diagnoses copied from legacy plans have synthetic ids the API cannot update.
   const canEditFocus = $derived(Boolean(application.fitAssessment));
-  const score = $derived(fit ? fitMatchScore(fit) : null);
   const counts = $derived(countFit(fit?.requirements ?? []));
   const evidenceIndex = $derived(buildEvidenceIndex(profile));
   const hasPlan = $derived(Boolean(application.tailoringPlan));
   const working = $derived(assessing || proposing || savingFocusId !== null || questionsBusy);
+  const questions = $derived(application.evidenceQuestions?.questions ?? []);
+  const answeredCount = $derived(questions.filter(({ answer }) => answer.trim()).length);
+  const weakCount = $derived(
+    (fit?.requirements ?? []).filter(
+      ({ status, focus }) => status !== 'supported' && focus !== 'ignore'
+    ).length
+  );
+  const canAskQuestions = $derived(canEditFocus && (fit?.requirements.length ?? 0) > 0);
 
   const groups = $derived.by(() => {
     const sorted = sortRequirements(fit?.requirements ?? []);
@@ -202,8 +213,8 @@
           'inline-flex min-h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition disabled:opacity-60',
           active
             ? option.value === 'highlight'
-              ? 'bg-highlight text-highlight-foreground shadow-xs'
-              : 'bg-card text-foreground shadow-xs'
+              ? 'bg-highlight text-highlight-foreground'
+              : 'bg-foreground/[0.08] text-foreground'
             : 'text-muted-foreground hover:text-foreground'
         ]}
       >
@@ -218,130 +229,12 @@
   </div>
 {/snippet}
 
-<div class="space-y-4 pb-24" inert={working}>
-  {#if !fit}
-    <section class="border-border bg-card rounded-2xl border p-6 text-center" aria-busy={assessing}>
-      {#if assessing}
-        <LoaderCircle class="text-primary mx-auto size-6 animate-spin" aria-hidden="true" />
-        <h2 class="text-foreground mt-3 text-base font-semibold" role="status">
-          Comparando a vaga com seu perfil…
-        </h2>
-        <p class="text-muted-foreground mx-auto mt-1 max-w-lg text-sm">
-          A IA está verificando cada requisito e procurando os registros do seu Perfil Mestre que o
-          comprovam. Isso leva alguns segundos.
-        </p>
-      {:else if blockedReason}
-        <h2 class="text-foreground text-base font-semibold">Diagnóstico indisponível</h2>
-        <p class="text-warning mx-auto mt-1 max-w-lg text-sm">{blockedReason}</p>
-      {:else}
-        <h2 class="text-foreground text-base font-semibold">
-          Não foi possível gerar o diagnóstico
-        </h2>
-        <p class="text-muted-foreground mx-auto mt-1 max-w-lg text-sm" role="alert">
-          {assessError ?? 'A comparação com o seu perfil não terminou.'}
-        </p>
-        <Button class="mt-4 rounded-xl" onclick={() => assess()}>
-          <RefreshCw class="size-4" aria-hidden="true" />
-          Tentar novamente
-        </Button>
-      {/if}
-    </section>
-  {:else}
-    {@const summaryMatch = score !== null ? getMatchPresentation(score) : null}
-    <section
-      aria-label="Resumo do diagnóstico"
-      class={[
-        '@container overflow-hidden rounded-2xl border shadow-xs',
-        summaryMatch ? summaryMatch.tone.surface : 'border-border bg-card'
-      ]}
-    >
-      <div class="grid gap-4 p-4 sm:p-5 @2xl:grid-cols-[14rem_minmax(0,1fr)]">
-        <div>
-          <h2 class="text-muted-foreground text-xs font-semibold">Aderência ao seu perfil</h2>
-          {#if score !== null && summaryMatch}
-            <p
-              class={[
-                'font-display mt-1.5 text-4xl leading-none font-extrabold tracking-tight tabular-nums',
-                summaryMatch.tone.text
-              ]}
-            >
-              {score}%
-            </p>
-            <p class={['mt-1 text-sm font-semibold', summaryMatch.tone.text]}>
-              {summaryMatch.label}
-            </p>
-          {:else}
-            <p class="mt-1 text-sm font-semibold">Sem requisitos avaliáveis</p>
-          {/if}
-          {#if counts.required > 0}
-            <p class="text-muted-foreground mt-1 text-xs">
-              {counts.requiredProven} de {counts.required}
-              {counts.required === 1 ? 'obrigatório comprovado' : 'obrigatórios comprovados'}
-            </p>
-          {/if}
-        </div>
-
-        <div class="min-w-0 space-y-3">
-          {#if fit.requirements.length > 0}
-            {@const total = fit.requirements.length}
-            <div>
-              <div
-                class="bg-card/80 ring-border/70 flex h-2.5 overflow-hidden rounded-full ring-1"
-                role="img"
-                aria-label={`${counts.supported} comprovados, ${counts.partial} parciais e ${counts.missing} sem evidência`}
-              >
-                <span class="bg-success" style:width={`${(100 * counts.supported) / total}%`}
-                ></span>
-                <span class="bg-warning" style:width={`${(100 * counts.partial) / total}%`}></span>
-                <span class="bg-danger/75" style:width={`${(100 * counts.missing) / total}%`}
-                ></span>
-              </div>
-              <p class="text-muted-foreground mt-2 flex flex-wrap gap-x-4 text-xs">
-                <span><strong class="text-success">{counts.supported}</strong> comprovados</span>
-                <span><strong class="text-warning">{counts.partial}</strong> parciais</span>
-                <span><strong class="text-danger">{counts.missing}</strong> lacunas</span>
-              </p>
-            </div>
-          {/if}
-          {#if fit.strategySummary}
-            <div>
-              <h3 class="text-foreground text-xs font-semibold">O que o currículo deve destacar</h3>
-              <p class="text-foreground/90 mt-0.5 text-sm leading-relaxed wrap-anywhere">
-                {fit.strategySummary}
-              </p>
-            </div>
-          {/if}
-        </div>
-      </div>
-    </section>
-
-    {#if focusChangedSincePlan}
-      <p
-        class="border-primary/25 bg-primary/10 text-primary rounded-xl border px-4 py-2.5 text-sm"
-        role="status"
-      >
-        O diagnóstico mudou depois da proposta atual. Regere a proposta para aplicá-lo à revisão.
-      </p>
-    {/if}
-    {#if !canEditFocus}
-      <p
-        class="border-border bg-muted/50 text-muted-foreground rounded-xl border px-4 py-2.5 text-sm"
-      >
-        Este diagnóstico veio de uma versão anterior. Reavalie a vaga para escolher o foco de cada
-        requisito.
-      </p>
-    {/if}
-
+{#snippet requirementGroups()}
+  {#if fit}
     {#each groups as group (group.status)}
       {@const tone = FIT_STATUS[group.status]}
-      <section
-        aria-labelledby={`fit-${group.status}`}
-        class={[
-          'border-border bg-card overflow-hidden rounded-2xl border border-l-4 shadow-xs',
-          tone.accentBorder
-        ]}
-      >
-        <header class={['border-border border-b px-4 py-3 sm:px-5', tone.headerSurface]}>
+      <section aria-labelledby={`fit-${group.status}`} class="panel overflow-hidden">
+        <header class="border-border border-b px-4 py-3 sm:px-5">
           <h2
             id={`fit-${group.status}`}
             class={['font-display flex items-center gap-2 text-sm font-bold', tone.text]}
@@ -357,7 +250,7 @@
             {@const evidence = resolveEvidence(requirement, evidenceIndex)}
             <li
               class={[
-                'flex flex-col gap-3 px-4 py-3 sm:px-5 md:flex-row md:items-start md:justify-between',
+                'flex flex-col gap-3 px-4 py-4 sm:px-5 md:flex-row md:items-start md:justify-between',
                 requirement.focus === 'ignore' && 'opacity-60'
               ]}
             >
@@ -373,7 +266,7 @@
                   </span>
                   <span
                     class={[
-                      'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                      'rounded-md px-1.5 py-0.5 text-xs font-medium',
                       requirement.priority === 'required'
                         ? 'bg-foreground/10 text-foreground'
                         : 'bg-muted text-muted-foreground'
@@ -397,14 +290,26 @@
                     {/each}
                   </ul>
                 {:else if requirement.status === 'missing' && requirement.focus !== 'ignore'}
-                  <button
-                    type="button"
-                    onclick={() => router.navigate('/profile')}
-                    class="text-primary mt-1.5 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
-                  >
-                    <UserPen class="size-3.5" aria-hidden="true" />
-                    Tenho essa experiência: adicionar ao perfil
-                  </button>
+                  <p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <button
+                      type="button"
+                      onclick={() => router.navigate('/profile')}
+                      class="text-primary inline-flex min-h-6 items-center gap-1 text-xs font-semibold hover:underline"
+                    >
+                      <UserPen class="size-3.5" aria-hidden="true" />
+                      Tenho essa experiência: adicionar ao perfil
+                    </button>
+                    {#if canAskQuestions}
+                      <button
+                        type="button"
+                        onclick={() => (view = 'questions')}
+                        class="text-primary inline-flex min-h-6 items-center gap-1 text-xs font-semibold hover:underline"
+                      >
+                        <MessageCircleQuestion class="size-3.5" aria-hidden="true" />
+                        Responder perguntas da IA
+                      </button>
+                    {/if}
+                  </p>
                 {/if}
               </div>
               {#if canEditFocus}
@@ -415,18 +320,6 @@
         </ul>
       </section>
     {/each}
-
-    {#if canEditFocus && fit.requirements.length}
-      <EvidenceQuestionsPanel
-        {application}
-        {profile}
-        requirements={fit.requirements}
-        {selectedModel}
-        disabled={Boolean(blockedReason)}
-        bind:busy={questionsBusy}
-        {onUpdated}
-      />
-    {/if}
 
     {#if fit.requirements.length || fit.reasoningContent}
       <div class="text-muted-foreground px-1 text-xs">
@@ -469,11 +362,185 @@
       </div>
     {/if}
   {/if}
+{/snippet}
 
-  <div
-    class="border-border bg-card/95 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-lg backdrop-blur sm:px-5"
-  >
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
+<div class="space-y-4" inert={working}>
+  {#if !fit}
+    <section class="panel p-8 text-center" aria-busy={assessing}>
+      {#if assessing}
+        <LoaderCircle class="text-primary mx-auto size-6 animate-spin" aria-hidden="true" />
+        <h2 class="text-foreground mt-3 text-base font-semibold" role="status">
+          Comparando a vaga com seu perfil…
+        </h2>
+        <p class="text-muted-foreground mx-auto mt-1 max-w-lg text-sm">
+          A IA está verificando cada requisito e procurando os registros do seu Perfil Mestre que o
+          comprovam. Isso leva alguns segundos.
+        </p>
+      {:else if blockedReason}
+        <h2 class="text-foreground text-base font-semibold">Diagnóstico indisponível</h2>
+        <p class="text-warning mx-auto mt-1 max-w-lg text-sm">{blockedReason}</p>
+      {:else}
+        <h2 class="text-foreground text-base font-semibold">
+          Não foi possível gerar o diagnóstico
+        </h2>
+        <p class="text-muted-foreground mx-auto mt-1 max-w-lg text-sm" role="alert">
+          {assessError ?? 'A comparação com o seu perfil não terminou.'}
+        </p>
+        <Button class="mt-4 rounded-xl" onclick={() => assess()}>
+          <RefreshCw class="size-4" aria-hidden="true" />
+          Tentar novamente
+        </Button>
+      {/if}
+    </section>
+  {:else}
+    <section aria-labelledby="fit-summary-title" class="panel @container p-5 sm:p-6">
+      <div class="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div class="min-w-0 space-y-4">
+          <div>
+            <h2 id="fit-summary-title" class="font-display text-foreground text-lg font-bold">
+              Como seu perfil atende a vaga
+            </h2>
+            {#if fit.strategySummary}
+              <p
+                class="text-foreground/85 mt-1.5 max-w-prose text-sm leading-relaxed wrap-anywhere"
+              >
+                <span class="text-foreground font-semibold">Estratégia:</span>
+                {fit.strategySummary}
+              </p>
+            {/if}
+          </div>
+          {#if fit.requirements.length > 0}
+            {@const total = fit.requirements.length}
+            <div>
+              <div
+                class="bg-muted flex h-2.5 gap-0.5 overflow-hidden rounded-full"
+                role="img"
+                aria-label={`${counts.supported} comprovados, ${counts.partial} parciais e ${counts.missing} sem evidência`}
+              >
+                <span class="bg-success" style:width={`${(100 * counts.supported) / total}%`}
+                ></span>
+                <span class="bg-warning" style:width={`${(100 * counts.partial) / total}%`}></span>
+                <span class="bg-danger/75" style:width={`${(100 * counts.missing) / total}%`}
+                ></span>
+              </div>
+              <ul class="text-muted-foreground mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                {#each [{ key: 'supported', value: counts.supported, label: 'comprovados' }, { key: 'partial', value: counts.partial, label: 'parciais' }, { key: 'missing', value: counts.missing, label: 'lacunas' }] as const as item (item.key)}
+                  {@const tone = FIT_STATUS[item.key]}
+                  <li class="flex items-center gap-1.5">
+                    <tone.icon class={['size-4', tone.text]} aria-hidden="true" />
+                    <strong class="text-foreground tabular-nums">{item.value}</strong>
+                    {item.label}
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </div>
+
+        {#if canAskQuestions}
+          <div class="bg-accent/70 flex flex-col justify-between gap-3 rounded-lg p-4">
+            <div>
+              <p class="text-foreground flex items-center gap-2 text-sm font-semibold">
+                <MessageCircleQuestion class="text-primary size-4" aria-hidden="true" />
+                Fortaleça seu perfil
+              </p>
+              <p class="text-muted-foreground mt-1 text-xs leading-relaxed">
+                {#if questions.length}
+                  {answeredCount} de {questions.length}
+                  {questions.length === 1 ? 'pergunta respondida' : 'perguntas respondidas'}. Cada
+                  resposta adicionada ao perfil vira evidência real.
+                {:else if weakCount}
+                  {weakCount}
+                  {weakCount === 1
+                    ? 'requisito ainda não está totalmente comprovado'
+                    : 'requisitos ainda não estão totalmente comprovados'}. A IA pergunta o que pode
+                  virar evidência no seu perfil.
+                {:else}
+                  A IA pergunta o que pode dar escala e métricas aos seus bullets.
+                {/if}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              class="w-fit rounded-lg"
+              onclick={() => (view = 'questions')}
+            >
+              {questions.length ? 'Abrir perguntas' : 'Responder perguntas'}
+              <ArrowRight class="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+        {/if}
+      </div>
+    </section>
+
+    {#if focusChangedSincePlan}
+      <p class="bg-primary/[0.08] text-primary rounded-lg px-4 py-2.5 text-sm" role="status">
+        O diagnóstico mudou depois da proposta atual. Regere a proposta para aplicá-lo à revisão.
+      </p>
+    {/if}
+    {#if !canEditFocus}
+      <p class="bg-muted/60 text-muted-foreground rounded-lg px-4 py-2.5 text-sm">
+        Este diagnóstico veio de uma versão anterior. Reavalie a vaga para escolher o foco de cada
+        requisito.
+      </p>
+    {/if}
+
+    {#if canAskQuestions}
+      <Tabs.Root
+        value={view}
+        onValueChange={(value) => (view = value as typeof view)}
+        class="gap-4"
+      >
+        <Tabs.List
+          variant="line"
+          aria-label="Partes do diagnóstico"
+          class="border-border h-auto w-full justify-start gap-4 rounded-none border-b p-0 group-data-horizontal/tabs:h-auto"
+        >
+          <Tabs.Trigger
+            value="requirements"
+            class="after:bg-primary data-active:text-foreground min-h-10 flex-none gap-1.5 rounded-none px-0.5 text-sm font-semibold group-data-horizontal/tabs:after:bottom-[-1px]"
+          >
+            <ListChecks class="size-4" aria-hidden="true" />
+            Requisitos
+            <span class="text-muted-foreground text-xs tabular-nums">{fit.requirements.length}</span
+            >
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="questions"
+            class="after:bg-primary data-active:text-foreground min-h-10 flex-none gap-1.5 rounded-none px-0.5 text-sm font-semibold group-data-horizontal/tabs:after:bottom-[-1px]"
+          >
+            <MessageCircleQuestion class="size-4" aria-hidden="true" />
+            Perguntas
+            {#if questions.length}
+              <span class="text-muted-foreground text-xs tabular-nums"
+                >{answeredCount}/{questions.length}</span
+              >
+            {/if}
+          </Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="requirements" class="space-y-4 pt-1">
+          {@render requirementGroups()}
+        </Tabs.Content>
+        <Tabs.Content value="questions" class="pt-1">
+          <EvidenceQuestionsPanel
+            {application}
+            {profile}
+            requirements={fit.requirements}
+            {selectedModel}
+            disabled={Boolean(blockedReason)}
+            bind:busy={questionsBusy}
+            {onUpdated}
+          />
+        </Tabs.Content>
+      </Tabs.Root>
+    {:else}
+      {@render requirementGroups()}
+    {/if}
+  {/if}
+
+  <StepActionBar>
+    {#snippet start()}
       <ModelSelector
         value={selectedModel}
         disabled={working}
@@ -481,19 +548,17 @@
         ariaLabel="Modelo DeepSeek para diagnóstico e proposta"
         class="border-border bg-card text-foreground rounded-lg border px-2.5 py-1 text-xs font-medium"
       />
-      {#if assessedLabel}
-        <span class="text-muted-foreground text-xs">Avaliado em {assessedLabel}</span>
-      {/if}
       {#if blockedReason}
-        <span class="text-warning text-xs font-medium" role="status">{blockedReason}</span>
+        <span class="text-warning font-medium" role="status">{blockedReason}</span>
+      {:else if assessedLabel}
+        <span>Avaliado em {assessedLabel}</span>
       {/if}
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
+    {/snippet}
+    {#snippet end()}
       {#if fit}
         <Button
           variant="outline"
-          size="sm"
-          class="rounded-xl"
+          class="rounded-lg"
           onclick={() => assess()}
           disabled={working || Boolean(blockedReason)}
           title="Compare de novo com o perfil atual (use depois de editar o Perfil Mestre)"
@@ -505,8 +570,7 @@
       {#if hasPlan}
         <Button
           variant="outline"
-          size="sm"
-          class="rounded-xl"
+          class="rounded-lg"
           onclick={propose}
           disabled={working || Boolean(blockedReason)}
         >
@@ -517,13 +581,14 @@
             Regerar proposta
           {/if}
         </Button>
-        <Button class="rounded-xl px-5" onclick={onGoToReview} disabled={working}>
+        <Button size="lg" class="rounded-xl px-4" onclick={onGoToReview} disabled={working}>
           Ir para revisão
           <ArrowRight class="size-4" aria-hidden="true" />
         </Button>
       {:else if fit}
         <Button
-          class="rounded-xl px-5"
+          size="lg"
+          class="rounded-xl px-4"
           onclick={propose}
           disabled={working || Boolean(blockedReason)}
           title={blockedReason ?? undefined}
@@ -537,6 +602,6 @@
           {/if}
         </Button>
       {/if}
-    </div>
-  </div>
+    {/snippet}
+  </StepActionBar>
 </div>

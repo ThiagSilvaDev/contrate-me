@@ -13,7 +13,7 @@
 
 {#if !profileReady || apiKeyConfigured === false}
   <div
-    class="border-warning/25 bg-warning/10 text-warning flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-xs"
+    class="bg-warning/10 text-warning flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 text-xs"
   >
     <div class="flex items-start gap-2.5">
       <TriangleExclamationPoint class="text-warning mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -37,7 +37,7 @@
         <button
           type="button"
           onclick={onGoToProfile}
-          class="border-warning/25 bg-card text-warning hover:bg-warning/15 rounded-xl border px-3 py-1.5 font-semibold transition"
+          class="bg-warning/15 text-warning hover:bg-warning/25 rounded-md px-3 py-1.5 font-semibold transition"
         >
           Completar Perfil
         </button>
@@ -46,7 +46,7 @@
         <button
           type="button"
           onclick={onGoToSettings}
-          class="border-warning/25 bg-card text-warning hover:bg-warning/15 rounded-xl border px-3 py-1.5 font-semibold transition"
+          class="bg-warning/15 text-warning hover:bg-warning/25 rounded-md px-3 py-1.5 font-semibold transition"
         >
           Configurar API Key
         </button>

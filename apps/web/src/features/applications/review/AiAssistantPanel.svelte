@@ -72,12 +72,8 @@
   }
 </script>
 
-<section
-  bind:this={container}
-  aria-labelledby="assistant-title"
-  class="border-primary/25 bg-card scroll-mt-4 rounded-2xl border shadow-xs"
->
-  <header class="border-primary/15 bg-primary/5 rounded-t-2xl border-b px-4 py-3">
+<section bind:this={container} aria-labelledby="assistant-title" class="panel scroll-mt-4">
+  <header class="border-border border-b px-4 py-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="assistant-title" class="text-primary flex items-center gap-2 text-sm font-semibold">
         <Sparkles class="size-4" aria-hidden="true" />
@@ -88,7 +84,7 @@
         disabled={refining}
         onchange={onModelChange}
         ariaLabel="Modelo DeepSeek para ajustes"
-        class="border-primary/25 bg-card text-foreground rounded-lg border px-2 py-0.5 text-xs font-medium"
+        class="border-border bg-background text-foreground rounded-lg border px-2 py-0.5 text-xs font-medium"
       />
     </div>
     <p class="text-muted-foreground mt-1 text-xs">Usa só fatos do seu currículo base.</p>

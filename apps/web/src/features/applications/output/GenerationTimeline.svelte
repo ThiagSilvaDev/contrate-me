@@ -20,10 +20,7 @@
 </script>
 
 {#if generating || progressEvents.length > 0}
-  <Collapsible.Root
-    bind:open={showPipelineLog}
-    class="border-primary/25 bg-primary/10 rounded-2xl border p-4"
-  >
+  <Collapsible.Root bind:open={showPipelineLog} class="bg-primary/[0.07] rounded-lg p-4">
     <div class="flex items-center justify-between gap-2">
       <span class="text-primary text-xs font-semibold tracking-wide uppercase">
         Pipeline de Geração

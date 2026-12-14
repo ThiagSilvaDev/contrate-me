@@ -17,6 +17,8 @@
   interface Props {
     application: ApplicationDetail | null;
     compact?: boolean;
+    /** The workspace page shows its own preflight banner above every step. */
+    showPreflight?: boolean;
     selectedModel: ModelChoice;
     profileReadiness: ProfileReadiness;
     busy?: boolean;
@@ -29,6 +31,7 @@
   let {
     application,
     compact = false,
+    showPreflight = true,
     selectedModel,
     profileReadiness,
     busy = $bindable(false),
@@ -124,7 +127,7 @@
 {/snippet}
 
 <div class="space-y-6">
-  {#if !compact}
+  {#if !compact && showPreflight}
     {@render preflight()}
   {/if}
 

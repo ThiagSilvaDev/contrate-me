@@ -101,77 +101,140 @@
   );
 </script>
 
-<div class="space-y-4">
-  <GenerationTimeline {generating} {progressEvents} />
+<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+  <div class="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
+    <GenerationTimeline {generating} {progressEvents} />
 
-  <section class="border-border bg-card rounded-2xl border p-4">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 class="text-base font-semibold">Arquivos do currículo</h2>
-        {#if application.hasDocx || application.hasPdf}
-          <p class="text-muted-foreground mt-1 text-sm">
-            Use o formato solicitado pela vaga.{#if application.pageCount && !application.pdfExportError}
-              PDF de {application.pageCount} {application.pageCount === 1 ? 'página' : 'páginas'}.
-            {/if}
-          </p>
-        {/if}
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
+    {#if pdfPreview && !application.pdfExportError}
+      <section
+        aria-labelledby="output-preview-title"
+        class="panel flex h-[calc(100dvh-8rem)] min-h-[32rem] flex-col overflow-hidden"
+      >
+        <h2
+          id="output-preview-title"
+          class="border-border bg-muted/60 text-foreground shrink-0 border-b px-4 py-2.5 text-sm font-semibold"
+        >
+          Prévia do PDF
+        </h2>
+        <iframe title="Prévia do currículo em PDF" src={pdfPreview} class="min-h-0 w-full flex-1"
+        ></iframe>
+      </section>
+    {:else if !generating && !application.hasDocx}
+      <section class="panel flex flex-col items-center border-dashed px-6 py-14 text-center">
+        <span class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full">
+          <FileText class="size-5" aria-hidden="true" />
+        </span>
+        <h2 class="text-foreground mt-3 text-base font-semibold">Nenhum arquivo gerado ainda</h2>
+        <p class="text-muted-foreground mt-1 max-w-sm text-sm">
+          Aprove a revisão para gerar o currículo em Word e PDF.
+        </p>
         {#if application.tailoringPlan}
-          <Button variant="ghost" size="sm" onclick={onEdit} disabled={generating}>
-            <Pencil class="size-4" aria-hidden="true" />
-            Editar revisão
+          <Button variant="outline" class="mt-4 rounded-lg" onclick={onEdit}>
+            <Pencil class="size-3.5" aria-hidden="true" />
+            Voltar para a revisão
           </Button>
         {/if}
-        {#if application.hasPdf}
-          <Button
-            href={api.getPdfDownloadUrl(application.id)}
-            variant="outline"
-            size="sm"
-            aria-disabled={generating}
-            onclick={(event) => {
-              if (generating) event.preventDefault();
-            }}
-          >
-            <Download class="size-4" aria-hidden="true" />
-            {application.pdfExportError ? 'Baixar PDF anterior' : 'Baixar PDF'}
-          </Button>
-        {/if}
-        {#if application.hasDocx}
-          <Button
-            href={api.getDocxDownloadUrl(application.id)}
-            size="sm"
-            aria-disabled={generating}
-            onclick={(event) => {
-              if (generating) event.preventDefault();
-            }}
-          >
-            <Download class="size-4" aria-hidden="true" />
-            Baixar Word
-          </Button>
-        {/if}
-      </div>
-    </div>
+      </section>
+    {/if}
 
-    {#if warning && !generating}
-      <p role="status" class="bg-warning/10 text-warning mt-3 rounded-lg px-3 py-2 text-sm">
-        {#if warning === 'review-draft'}
-          Salve as alterações na Revisão Interativa antes de gerar o currículo.
-        {:else if warning === 'review-stale'}
-          Gere novamente para incluir a última revisão nos arquivos.
-        {:else}
-          Estes arquivos são de uma versão anterior. Gere novamente para usar a revisão atual.
-        {/if}
-      </p>
+    {#if application.hasDocx}
+      <Collapsible.Root class="panel group/text" bind:open={textExpanded}>
+        <Collapsible.Trigger
+          class="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-sm font-semibold"
+        >
+          Texto extraído do Word
+          <ChevronDown
+            class="text-muted-foreground size-4 transition-transform group-data-[state=open]/text:rotate-180"
+            aria-hidden="true"
+          />
+        </Collapsible.Trigger>
+        <Collapsible.Content>
+          <div class="border-border space-y-2 border-t p-4">
+            {#if !extracted || extracted.version !== version || extracted.loading}
+              <p role="status" class="text-muted-foreground text-sm">Extraindo texto…</p>
+            {:else if extracted.error}
+              <ErrorAlert title={extracted.error} onRetry={loadText} />
+            {:else}
+              <pre
+                class="text-foreground max-h-96 overflow-auto text-sm wrap-break-word whitespace-pre-wrap">{extracted.text}</pre>
+            {/if}
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
     {/if}
-    {#if application.pdfExportError && !generating}
-      <p role="status" class="bg-warning/10 text-warning mt-3 rounded-lg px-3 py-2 text-sm">
-        {application.pdfExportError}
-      </p>
-    {/if}
+  </div>
+
+  <aside class="min-w-0 space-y-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
+    <section aria-labelledby="output-files-title" class="panel p-4">
+      <h2 id="output-files-title" class="text-foreground text-sm font-semibold">
+        Arquivos do currículo
+      </h2>
+      {#if application.hasDocx || application.hasPdf}
+        <p class="text-muted-foreground mt-1 text-xs">
+          Envie o formato que a vaga pedir.
+          {#if application.pageCount && !application.pdfExportError}
+            {`PDF de ${application.pageCount} ${application.pageCount === 1 ? 'página' : 'páginas'}.`}
+          {/if}
+        </p>
+      {/if}
+
+      {#if warning && !generating}
+        <p role="status" class="bg-warning/10 text-warning mt-3 rounded-lg px-3 py-2 text-sm">
+          {#if warning === 'review-draft'}
+            Salve as alterações na revisão antes de gerar o currículo.
+          {:else if warning === 'review-stale'}
+            A revisão mudou depois destes arquivos. Gere novamente para incluí-la.
+          {:else}
+            Estes arquivos são de uma versão anterior. Gere novamente para usar a revisão atual.
+          {/if}
+        </p>
+      {/if}
+      {#if application.pdfExportError && !generating}
+        <p role="status" class="bg-warning/10 text-warning mt-3 rounded-lg px-3 py-2 text-sm">
+          {application.pdfExportError}
+        </p>
+      {/if}
+
+      {#if application.hasDocx || application.hasPdf}
+        <div class="mt-4 grid gap-2">
+          {#if application.hasDocx}
+            <Button
+              href={api.getDocxDownloadUrl(application.id)}
+              size="lg"
+              class="w-full rounded-lg"
+              aria-disabled={generating}
+              onclick={(event) => {
+                if (generating) event.preventDefault();
+              }}
+            >
+              <Download class="size-4" aria-hidden="true" />
+              Baixar Word (.docx)
+            </Button>
+          {/if}
+          {#if application.hasPdf}
+            <Button
+              href={api.getPdfDownloadUrl(application.id)}
+              variant="outline"
+              size="lg"
+              class="w-full rounded-lg"
+              aria-disabled={generating}
+              onclick={(event) => {
+                if (generating) event.preventDefault();
+              }}
+            >
+              <Download class="size-4" aria-hidden="true" />
+              {application.pdfExportError ? 'Baixar PDF anterior' : 'Baixar PDF'}
+            </Button>
+          {/if}
+        </div>
+      {/if}
+    </section>
 
     {#if application.tailoringPlan}
-      <div class="border-border mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+      <section aria-labelledby="output-adjust-title" class="panel space-y-3 p-4">
+        <h2 id="output-adjust-title" class="text-foreground text-sm font-semibold">
+          Ajustar e gerar novamente
+        </h2>
         <Select.Root
           type="single"
           value={density}
@@ -180,7 +243,7 @@
             if (value === 'normal' || value === 'compact') density = value;
           }}
         >
-          <Select.Trigger size="sm" aria-label="Densidade dos arquivos">
+          <Select.Trigger class="w-full" aria-label="Densidade dos arquivos">
             {density === 'compact' ? 'Densidade compacta' : 'Densidade normal'}
           </Select.Trigger>
           <Select.Content>
@@ -190,76 +253,49 @@
         </Select.Root>
         <Button
           variant="outline"
-          size="sm"
-          onclick={() => onRegenerate(density)}
-          disabled={!canRegenerate || generating}
-        >
-          <RefreshCw class="size-4" aria-hidden="true" />
-          Gerar novamente
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
           aria-expanded={showSectionOrder}
           aria-controls="output-section-order"
+          class="w-full justify-between rounded-lg"
           onclick={() => (showSectionOrder = !showSectionOrder)}
         >
-          <ListOrdered class="size-4" aria-hidden="true" />
-          Ordem das seções{customOrder ? ' (personalizada)' : ''}
+          <span class="inline-flex items-center gap-1.5">
+            <ListOrdered class="size-4" aria-hidden="true" />
+            Ordem das seções{customOrder ? ' (personalizada)' : ''}
+          </span>
           <ChevronDown
             class={['size-3.5 transition-transform', showSectionOrder && 'rotate-180']}
             aria-hidden="true"
           />
         </Button>
-      </div>
-      {#if showSectionOrder}
-        <div id="output-section-order" class="mt-3">
-          <p class="text-muted-foreground mb-2 text-xs">
-            Vale só para esta candidatura. Gere novamente para aplicar nos arquivos.
-          </p>
-          <SectionOrderEditor
-            order={sectionOrder}
-            onchange={saveSectionOrder}
-            compact
-            saving={savingOrder || generating || !canRegenerate}
-          />
+        {#if showSectionOrder}
+          <div id="output-section-order">
+            <p class="text-muted-foreground mb-2 text-xs">
+              Vale só para esta candidatura. Gere novamente para aplicar nos arquivos.
+            </p>
+            <SectionOrderEditor
+              order={sectionOrder}
+              onchange={saveSectionOrder}
+              compact
+              saving={savingOrder || generating || !canRegenerate}
+            />
+          </div>
+        {/if}
+        <div class="border-border flex flex-wrap gap-2 border-t pt-3">
+          <Button
+            class="flex-1 rounded-lg"
+            variant={warning === 'review-stale' || warning === 'unknown' ? 'default' : 'outline'}
+            onclick={() => onRegenerate(density)}
+            disabled={!canRegenerate || generating}
+          >
+            <RefreshCw class={['size-4', generating && 'animate-spin']} aria-hidden="true" />
+            {generating ? 'Gerando…' : 'Gerar novamente'}
+          </Button>
+          <Button variant="ghost" class="rounded-lg" onclick={onEdit} disabled={generating}>
+            <Pencil class="size-4" aria-hidden="true" />
+            Editar revisão
+          </Button>
         </div>
-      {/if}
+      </section>
     {/if}
-  </section>
-
-  {#if application.hasDocx}
-    <Collapsible.Root class="border-border bg-card rounded-xl border" bind:open={textExpanded}>
-      <Collapsible.Trigger class="w-full cursor-pointer px-4 py-3 text-left text-sm font-semibold"
-        >Texto extraído do Word</Collapsible.Trigger
-      >
-      <Collapsible.Content>
-        <div class="border-border space-y-2 border-t p-4">
-          {#if !extracted || extracted.version !== version || extracted.loading}
-            <p role="status" class="text-muted-foreground text-sm">Extraindo texto…</p>
-          {:else if extracted.error}
-            <ErrorAlert title={extracted.error} onRetry={loadText} />
-          {:else}
-            <pre
-              class="text-foreground max-h-96 overflow-auto text-sm wrap-break-word whitespace-pre-wrap">{extracted.text}</pre>
-          {/if}
-        </div>
-      </Collapsible.Content>
-    </Collapsible.Root>
-  {/if}
-
-  {#if pdfPreview && !application.pdfExportError}
-    <section
-      class="border-border bg-card flex h-screen flex-col overflow-hidden rounded-2xl border"
-    >
-      <h2 class="border-border shrink-0 border-b px-4 py-3 text-sm font-semibold">Prévia em PDF</h2>
-      <iframe title="Prévia do currículo em PDF" src={pdfPreview} class="min-h-0 w-full flex-1"
-      ></iframe>
-    </section>
-  {:else if !generating && !application.hasDocx}
-    <p class="text-muted-foreground flex items-center gap-2 py-8 text-sm">
-      <FileText class="size-4" aria-hidden="true" />
-      Gere o currículo para baixar o documento.
-    </p>
-  {/if}
+  </aside>
 </div>

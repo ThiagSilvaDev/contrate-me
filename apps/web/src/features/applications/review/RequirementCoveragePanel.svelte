@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
+  import { untrack } from 'svelte';
   import { ArrowRight, ChevronDown, EyeOff, Sparkles, Star } from '@lucide/svelte';
   import { fitMatchScore, type FitAssessment, type FitRequirement } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -62,7 +63,8 @@
   );
   const pendingCount = $derived(rows.filter(({ pending }) => pending).length);
   let showAll = $state(false);
-  let open = $state(false);
+  // Opens on what still needs attention so it is not missed behind a collapsed header.
+  let open = $state(untrack(() => pendingCount > 0));
   const visibleRows = $derived(
     showAll || pendingCount === 0 ? rows : rows.filter(({ pending }) => pending)
   );
@@ -82,10 +84,7 @@
 </script>
 
 <Collapsible.Root bind:open>
-  <section
-    aria-labelledby="coverage-title"
-    class="border-border bg-card @container rounded-2xl border shadow-xs"
-  >
+  <section aria-labelledby="coverage-title" class="panel @container">
     <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 sm:px-5">
       <Collapsible.Trigger
         class="group/coverage flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-2 text-left text-xs"

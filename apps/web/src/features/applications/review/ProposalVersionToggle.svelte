@@ -46,13 +46,13 @@
   const approvedActiveClass = $derived(
     variant === 'surface'
       ? 'data-[state=on]:bg-success/10 data-[state=on]:text-success'
-      : 'data-[state=on]:bg-card data-[state=on]:text-success data-[state=on]:shadow-xs'
+      : 'data-[state=on]:bg-success/12 data-[state=on]:text-success'
   );
 
   const originalActiveClass = $derived(
     variant === 'surface'
       ? 'data-[state=on]:bg-muted data-[state=on]:text-foreground'
-      : 'data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-xs'
+      : 'data-[state=on]:bg-foreground/[0.08] data-[state=on]:text-foreground'
   );
 
   function choose(next: string) {

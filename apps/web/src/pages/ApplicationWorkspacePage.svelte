@@ -1,8 +1,10 @@
 <script lang="ts">
-  import IconButton from '../components/ui/IconButton.svelte';
   import { onMount } from 'svelte';
-  import { ArrowLeft } from '@lucide/svelte';
-  import { DEFAULT_MODEL_CHOICE, DEFAULT_RESUME_SECTION_ORDER } from '@contrate-me/shared';
+  import {
+    DEFAULT_MODEL_CHOICE,
+    DEFAULT_RESUME_SECTION_ORDER,
+    fitMatchScore
+  } from '@contrate-me/shared';
   import type {
     ApplicationDetail,
     ApplicationTrackingStatus,
@@ -10,19 +12,23 @@
     DensityPreset,
     GenerateProgressEvent
   } from '@contrate-me/shared';
-  import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
   import FitDiagnosisStep from '../features/applications/fit/FitDiagnosisStep.svelte';
   import { resolveFit } from '../features/applications/fit/fit-evidence.js';
+  import PreflightBanner from '../features/applications/job/PreflightBanner.svelte';
   import InteractiveReviewStep from '../features/applications/InteractiveReviewStep.svelte';
   import JobInputStep from '../features/applications/JobInputStep.svelte';
   import OutputWorkspaceStep from '../features/applications/OutputWorkspaceStep.svelte';
-  import WorkspaceStepper, {
+  import { countReviewChanges } from '../features/applications/review/review-metrics.js';
+  import JobDetailsSheet from '../features/applications/workspace/JobDetailsSheet.svelte';
+  import WorkspaceHeader from '../features/applications/workspace/WorkspaceHeader.svelte';
+  import WorkspaceStepper from '../features/applications/workspace/WorkspaceStepper.svelte';
+  import {
+    initialStep,
+    workspaceSteps,
     type WorkspaceStep
-  } from '../features/applications/WorkspaceStepper.svelte';
+  } from '../features/applications/workspace/workspace-steps.js';
   import { workspaceState } from '../features/applications/workspace-state.js';
-  import { getMatchBadgeClass } from '../features/applications/history/application-status.js';
-  import { Badge } from '$lib/components/ui/badge/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { api } from '../lib/api/index.js';
   import { appState } from '../lib/app-state.svelte.js';
   import ErrorAlert from '../components/ui/ErrorAlert.svelte';
@@ -37,7 +43,8 @@
 
   let { applicationId }: Props = $props();
 
-  let step = $state<WorkspaceStep>(1);
+  let step = $state<WorkspaceStep>('job');
+  let jobDetailsOpen = $state(false);
   let application = $state<ApplicationDetail | null>(null);
   let profile = $derived(appState.profile);
   let selectedModel = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
@@ -64,17 +71,7 @@
         const appData = await api.getApplication(applicationId);
         application = appData;
         selectedModel = { model: appData.modelUsed, reasoning: appData.reasoningUsed };
-        if (appData.status === 'reviewing' && appData.tailoringPlan) {
-          step = 3;
-        } else if (appData.hasDocx || appData.hasPdf) {
-          goToStep(4);
-        } else if (appData.tailoringPlan) {
-          step = 3;
-        } else if (appData.jobAnalysis) {
-          step = 2;
-        } else {
-          step = 1;
-        }
+        goToStep(initialStep(appData));
       }
     } catch (err) {
       loadError = err instanceof Error ? err.message : 'Erro ao carregar candidatura';
@@ -84,7 +81,8 @@
   }
 
   function goToStep(next: WorkspaceStep) {
-    if (next === 4) outputOpened = true;
+    if (next === 'output') outputOpened = true;
+    if (next !== step) document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
     step = next;
   }
 
@@ -112,7 +110,7 @@
     if (generating) return;
     generating = true;
     try {
-      goToStep(4);
+      goToStep('output');
       progressEvents = [];
       const finalApp = await api.generateStream(targetApp.id, { densityPreset }, (evt) => {
         progressEvents = [...progressEvents, evt];
@@ -150,6 +148,32 @@
     })
   );
 
+  const fit = $derived(resolveFit(application));
+  const steps = $derived(
+    workspaceSteps({
+      hasJobAnalysis: Boolean(application?.jobAnalysis),
+      requirementCount:
+        (application?.jobAnalysis?.mustHaveRequirements.length ?? 0) +
+        (application?.jobAnalysis?.niceToHaveRequirements.length ?? 0),
+      hasDiagnosis: Boolean(fit),
+      matchScore: fit ? fitMatchScore(fit) : null,
+      weakRequirementCount:
+        fit?.requirements.filter(
+          ({ status, focus }) => status !== 'supported' && focus !== 'ignore'
+        ).length ?? 0,
+      hasPlan: workspace.canOpenReview,
+      reviewDirty,
+      reviewCurrent: workspace.reviewCurrent,
+      reviewChangeCount: application?.tailoringPlan
+        ? countReviewChanges(application.tailoringPlan)
+        : 0,
+      hasOutput: Boolean(application?.hasDocx || application?.hasPdf),
+      outputCurrent: workspace.outputCurrent,
+      canOpenOutput: workspace.canOpenOutput,
+      generating
+    })
+  );
+
   onMount(() => {
     void init();
     return registerUnsavedGuard({
@@ -164,97 +188,65 @@
   });
 </script>
 
-<div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-  <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-    <div class="flex min-w-0 flex-1 basis-72 items-start gap-3">
-      <IconButton
-        variant="outline"
-        size="icon"
-        onclick={() => router.navigate('/applications')}
-        class="mt-0.5 shrink-0 rounded-xl"
-        label="Voltar para Candidaturas"
-        aria-label="Voltar para Candidaturas"
-      >
-        <ArrowLeft class="size-4" aria-hidden="true" />
-      </IconButton>
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h1
-            class="text-foreground min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl"
-            title={application?.jobTitle}
-          >
-            {application ? application.jobTitle : 'Nova Candidatura'}
-          </h1>
-          {#if application && application.matchScore !== null}
-            <Badge
-              variant="outline"
-              class={`shrink-0 text-xs font-semibold ${getMatchBadgeClass(application.matchScore)}`}
-            >
-              Match {application.matchScore}%
-            </Badge>
-          {/if}
-          {#if application}
-            <ApplicationStatusMenu item={application} onTrack={trackApplication} />
-          {/if}
-        </div>
-        {#if application?.companyName}
-          <p class="text-muted-foreground truncate text-xs">
-            {application.companyName}
-          </p>
-        {:else if !application}
-          <p class="text-muted-foreground text-xs">
-            Cole uma vaga, revise a adaptação da IA e gere seu currículo em Word e PDF.
-          </p>
-        {/if}
-      </div>
-    </div>
-
-    <!-- Hidden while loading: the step isn't known yet and would flash "Vaga & Análise". -->
-    {#if !loading}
-      <WorkspaceStepper
-        currentStep={step}
-        disabled={workspace.busy}
-        hasJobAnalysis={Boolean(application?.jobAnalysis)}
-        hasDiagnosis={Boolean(resolveFit(application))}
-        reviewUpToDate={workspace.reviewCurrent}
-        isGenerated={workspace.outputCurrent}
-        canOpenReview={workspace.canOpenReview}
-        canOpenOutput={workspace.canOpenOutput}
-        onSelectStep={goToStep}
-      />
-    {/if}
-  </div>
+<div class="mx-auto max-w-6xl space-y-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
+  <WorkspaceHeader
+    {application}
+    loading={loading && Boolean(applicationId)}
+    onBack={() => router.navigate('/applications')}
+    onTrack={trackApplication}
+    onOpenJobDetails={() => (jobDetailsOpen = true)}
+  />
 
   {#if loading}
-    <Card.Root class="rounded-2xl py-12" aria-busy="true">
-      <Card.Content class="text-muted-foreground text-center text-sm">
-        Carregando workspace...
-      </Card.Content>
-    </Card.Root>
+    <div class="space-y-4" aria-busy="true" aria-label="Carregando candidatura">
+      <div class="grid grid-cols-4 gap-2">
+        {#each { length: 4 } as _, index (index)}
+          <Skeleton class="h-11 rounded-lg" />
+        {/each}
+      </div>
+      <Skeleton class="h-72 rounded-2xl" />
+    </div>
   {:else if loadError}
     <ErrorAlert
       title="Não foi possível carregar a candidatura."
       message={loadError}
       onRetry={init}
     />
-  {:else if profile}
-    {#if step === 1}
+  {:else}
+    <WorkspaceStepper
+      {steps}
+      currentStep={step}
+      disabled={workspace.busy}
+      onSelectStep={goToStep}
+    />
+
+    <PreflightBanner
+      profileReady={profileReadiness.isReadyForApplications}
+      apiKeyConfigured={appState.apiKeyConfigured}
+      onGoToProfile={() => router.navigate('/profile')}
+      onGoToSettings={() => router.navigate('/settings')}
+    />
+  {/if}
+
+  {#if !loading && !loadError && profile}
+    {#if step === 'job'}
       <JobInputStep
         {application}
         {selectedModel}
         {profileReadiness}
+        showPreflight={false}
         apiKeyConfigured={appState.apiKeyConfigured}
         bind:busy={jobBusy}
         onModelChange={(m) => (selectedModel = m)}
         onAnalyzed={(created) => {
           updateApplication(created);
-          goToStep(2);
+          goToStep('diagnosis');
           router.navigate(`/applications/${created.id}`, true);
         }}
-        onGoToDiagnosis={() => goToStep(2)}
+        onGoToDiagnosis={() => goToStep('diagnosis')}
       />
     {/if}
-    {#if step === 2 && application?.jobAnalysis}
+    {#if step === 'diagnosis' && application?.jobAnalysis}
       <FitDiagnosisStep
         {application}
         {profile}
@@ -266,29 +258,29 @@
         onUpdated={updateApplication}
         onProposeReady={(updated) => {
           updateApplication(updated);
-          goToStep(3);
+          goToStep('review');
         }}
-        onGoToReview={() => goToStep(3)}
+        onGoToReview={() => goToStep('review')}
       />
     {/if}
     {#if application?.tailoringPlan}
-      <div hidden={step !== 3}>
+      <div hidden={step !== 'review'}>
         <InteractiveReviewStep
           {application}
           {profile}
           {selectedModel}
-          active={step === 3}
+          active={step === 'review'}
           onModelChange={(m) => (selectedModel = m)}
           bind:dirty={reviewDirty}
           bind:busy={reviewBusy}
           onUpdated={updateApplication}
           onApproveAndGenerate={(savedApp) => runGeneration(savedApp)}
-          onOpenDiagnosis={() => goToStep(2)}
+          onOpenDiagnosis={() => goToStep('diagnosis')}
         />
       </div>
     {/if}
     {#if outputOpened && application}
-      <div hidden={step !== 4}>
+      <div hidden={step !== 'output'}>
         <OutputWorkspaceStep
           {application}
           {generating}
@@ -298,7 +290,7 @@
           defaultSectionOrder={appState.settings?.defaultSectionOrder ??
             DEFAULT_RESUME_SECTION_ORDER}
           onPlanSaved={updateApplication}
-          onEdit={() => goToStep(3)}
+          onEdit={() => goToStep('review')}
           onRegenerate={(density) => {
             if (workspace.canRegenerate && application) void runGeneration(application, density);
           }}
@@ -307,3 +299,7 @@
     {/if}
   {/if}
 </div>
+
+{#if application?.jobAnalysis}
+  <JobDetailsSheet bind:open={jobDetailsOpen} {application} analysis={application.jobAnalysis} />
+{/if}

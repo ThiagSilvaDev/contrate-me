@@ -58,6 +58,7 @@
   import { api } from '../../lib/api/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Badge } from '$lib/components/ui/badge/index.js';
+  import StepActionBar from './workspace/StepActionBar.svelte';
   import { confirmDialog } from '../../lib/confirm.svelte.js';
   import { toast } from '../../lib/toast.svelte.js';
 
@@ -389,7 +390,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="space-y-4 pb-24" inert={saving || refining}>
+<div class="space-y-4" inert={saving || refining}>
   {#if profileDriftSummary}
     <div
       role="status"
@@ -407,15 +408,16 @@
   {/if}
   <Tabs.Root value={tab} onValueChange={(value) => (tab = value as typeof tab)}>
     <Tabs.List
+      variant="line"
       aria-label="Partes da revisão"
-      class="border-border bg-muted/50 h-auto max-w-full gap-1 rounded-xl border p-1 group-data-horizontal/tabs:h-auto"
+      class="border-border h-auto w-full justify-start gap-4 rounded-none border-b p-0 group-data-horizontal/tabs:h-auto"
     >
       {#each tabs as item (item.id)}
         <Tabs.Trigger
           value={item.id}
           id={`review-tab-${item.id}`}
           aria-controls={`review-panel-${item.id}`}
-          class="data-active:bg-card min-h-8 flex-none gap-1.5 rounded-lg px-3 text-xs font-semibold data-active:shadow-xs"
+          class="after:bg-primary data-active:text-foreground min-h-10 flex-none gap-1.5 rounded-none px-0.5 text-sm font-semibold group-data-horizontal/tabs:after:bottom-[-1px]"
         >
           <item.icon class="size-3.5" aria-hidden="true" />
           {item.label}
@@ -439,7 +441,7 @@
     role="tabpanel"
     aria-labelledby="review-tab-details"
     hidden={tab !== 'details'}
-    class="border-border bg-card rounded-2xl border shadow-xs"
+    class="panel"
   >
     <ReviewResumeDetails
       {plan}
@@ -492,7 +494,7 @@
     <div
       aria-label="Conteúdo do currículo"
       role="group"
-      class="border-border bg-card divide-border @container min-w-0 divide-y rounded-2xl border shadow-xs xl:col-start-1 xl:row-start-2"
+      class="panel divide-border @container min-w-0 divide-y xl:col-start-1 xl:row-start-2"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-5">
         <div
@@ -508,7 +510,7 @@
               class={[
                 'min-h-7 rounded-md px-2.5 font-medium transition',
                 showAll === option.all
-                  ? 'bg-card text-foreground shadow-xs'
+                  ? 'bg-foreground/[0.08] text-foreground'
                   : 'text-muted-foreground hover:text-foreground'
               ]}
             >
@@ -582,14 +584,11 @@
     </div>
   </div>
 
-  <!-- Sticky Action Bar -->
-  <div
-    class="border-border bg-card/95 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-lg backdrop-blur sm:px-5 sm:py-3.5"
-  >
-    <div class="text-muted-foreground flex flex-wrap items-center gap-2.5 text-xs">
+  <StepActionBar label="Ações da revisão">
+    {#snippet start()}
       {#if hasUnsavedChanges}
-        <Badge variant="outline" class="border-warning/25 bg-warning/10 text-warning font-medium">
-          <span class="bg-warning h-1.5 w-1.5 rounded-full"></span>
+        <Badge variant="outline" class="border-warning/30 bg-warning/10 text-warning font-medium">
+          <span class="bg-warning size-1.5 rounded-full" aria-hidden="true"></span>
           Alterações não salvas
         </Badge>
       {/if}
@@ -599,11 +598,17 @@
         </span>
       {:else}
         <span title="Itens incluídos no currículo: resumo e bullets selecionados">
-          <strong class="text-primary font-semibold">{decisionSummary.aiRewrites}</strong>
+          <strong class="text-primary font-semibold tabular-nums"
+            >{decisionSummary.aiRewrites}</strong
+          >
           {decisionSummary.aiRewrites === 1 ? 'reescrita da IA' : 'reescritas da IA'} ·
-          <strong class="text-foreground font-semibold">{decisionSummary.edited}</strong>
+          <strong class="text-foreground font-semibold tabular-nums"
+            >{decisionSummary.edited}</strong
+          >
           {decisionSummary.edited === 1 ? 'editado' : 'editados'} por você ·
-          <strong class="text-foreground font-semibold">{decisionSummary.original}</strong>
+          <strong class="text-foreground font-semibold tabular-nums"
+            >{decisionSummary.original}</strong
+          >
           {decisionSummary.original === 1 ? 'original' : 'originais'}
         </span>
         {#if writingWarningCount > 0}
@@ -617,31 +622,30 @@
           </span>
         {/if}
       {/if}
-    </div>
-    <div class="flex items-center gap-2">
+    {/snippet}
+    {#snippet end()}
       <Button
         variant="outline"
-        size="sm"
         onclick={() => persistPlan(false)}
         disabled={saving || refining || !hasUnsavedChanges}
         title="Salvar rascunho (Ctrl+S)"
         aria-label="Salvar rascunho"
-        class="rounded-xl px-4"
+        class="rounded-lg"
       >
         <Save class="size-3.5" aria-hidden="true" />
-        <span class="hidden sm:inline">Salvar Rascunho</span>
+        <span class="hidden sm:inline">Salvar rascunho</span>
       </Button>
       <Button
+        size="lg"
         onclick={handleGenerate}
         disabled={saving || Boolean(generateBlockedReason)}
         title={generateBlockedReason ?? undefined}
-        class="rounded-xl px-5"
+        class="rounded-xl px-4"
       >
-        <span class="whitespace-nowrap"
-          >Aprovar e Gerar<span class="hidden sm:inline"> Currículo</span></span
-        >
+        <span class="hidden sm:inline">Aprovar e gerar currículo</span>
+        <span class="sm:hidden">Aprovar e gerar</span>
         <ArrowRight class="size-4" aria-hidden="true" />
       </Button>
-    </div>
-  </div>
+    {/snippet}
+  </StepActionBar>
 </div>

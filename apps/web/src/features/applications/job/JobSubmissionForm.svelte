@@ -68,7 +68,7 @@
 <form
   onsubmit={handleSubmit}
   aria-labelledby="job-submission-label"
-  class="border-border border-t-primary bg-card overflow-hidden rounded-2xl border border-t-2 shadow-sm"
+  class="border-border bg-card overflow-hidden rounded-xl border"
 >
   <div class="from-primary/[0.04] space-y-3 bg-gradient-to-b to-transparent p-5">
     <Label
@@ -120,7 +120,7 @@
             A descrição deve ter pelo menos {MIN_JOB_TEXT_LENGTH} caracteres.
           {/if}
         </p>
-        <Button type="submit" disabled={!canSubmit} class="gap-2 px-4 font-semibold shadow-xs">
+        <Button type="submit" disabled={!canSubmit} class="gap-2 px-4 font-semibold">
           {#if analyzing}
             <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
             Analisando…
