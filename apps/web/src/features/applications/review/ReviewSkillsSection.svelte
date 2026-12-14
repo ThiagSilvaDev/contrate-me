@@ -5,6 +5,7 @@
   import { tick } from 'svelte';
   import { Check, Plus, RotateCcw, Wrench, X } from '@lucide/svelte';
   import { resolveSkillSelection, type SkillCategoryProposal } from '@contrate-me/shared';
+  import { reviewItemId } from '../fit/fit-evidence.js';
   import { useReviewAssist } from './review-assist.svelte.js';
   import {
     getCategoryAvailableSkills,
@@ -109,8 +110,9 @@
         {@const customEdited = hasAiChange && !matchesProposed && !matchesOriginal}
         {@const changedByAi = assist?.changed(cat.id) ?? false}
         <li
+          id={reviewItemId(cat.id)}
           class={[
-            'py-3.5 transition-opacity duration-150 ease-out first:pt-1 last:pb-0',
+            'scroll-mt-24 py-3.5 transition-opacity duration-150 ease-out first:pt-1 last:pb-0',
             !cat.included && 'opacity-60',
             changedByAi && 'bg-primary/5 ring-primary/25 -mx-2 rounded-lg px-2 ring-1'
           ]}

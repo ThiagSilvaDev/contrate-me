@@ -11,7 +11,6 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Select from '$lib/components/ui/select/index.js';
   import { api } from '../../lib/api/index.js';
-  import { buildPdfPreviewUrl } from '../../lib/pdf-preview.js';
   import { toast } from '../../lib/toast.svelte.js';
   import GenerationTimeline from './output/GenerationTimeline.svelte';
   import SectionOrderEditor from './review/SectionOrderEditor.svelte';
@@ -27,6 +26,7 @@
     defaultSectionOrder: ResumeSectionKey[];
     /** Receives the application after the section order is saved to its plan. */
     onPlanSaved: (application: ApplicationDetail) => void;
+    onDensityChange?: (density: DensityPreset) => void;
     onEdit: () => void;
     onRegenerate: (density: DensityPreset) => void;
   }
@@ -39,6 +39,7 @@
     warning,
     defaultSectionOrder,
     onPlanSaved,
+    onDensityChange,
     onEdit,
     onRegenerate
   }: Props = $props();
@@ -91,80 +92,30 @@
       savingOrder = false;
     }
   }
-
-  const pdfPreview = $derived(
-    application.hasPdf
-      ? buildPdfPreviewUrl(
-          api.getPdfDownloadUrl(application.id, { inline: true, version: application.updatedAt })
-        )
-      : null
-  );
 </script>
 
-<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-  <div class="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
-    <GenerationTimeline {generating} {progressEvents} />
+<div class="@container space-y-4">
+  <GenerationTimeline {generating} {progressEvents} />
 
-    {#if pdfPreview && !application.pdfExportError}
-      <section
-        aria-labelledby="output-preview-title"
-        class="panel flex h-[calc(100dvh-8rem)] min-h-[32rem] flex-col overflow-hidden"
-      >
-        <h2
-          id="output-preview-title"
-          class="border-border bg-muted/60 text-foreground shrink-0 border-b px-4 py-2.5 text-sm font-semibold"
-        >
-          Prévia do PDF
-        </h2>
-        <iframe title="Prévia do currículo em PDF" src={pdfPreview} class="min-h-0 w-full flex-1"
-        ></iframe>
-      </section>
-    {:else if !generating && !application.hasDocx}
-      <section class="panel flex flex-col items-center border-dashed px-6 py-14 text-center">
-        <span class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full">
-          <FileText class="size-5" aria-hidden="true" />
-        </span>
-        <h2 class="text-foreground mt-3 text-base font-semibold">Nenhum arquivo gerado ainda</h2>
-        <p class="text-muted-foreground mt-1 max-w-sm text-sm">
-          Aprove a revisão para gerar o currículo em Word e PDF.
-        </p>
-        {#if application.tailoringPlan}
-          <Button variant="outline" class="mt-4 rounded-lg" onclick={onEdit}>
-            <Pencil class="size-3.5" aria-hidden="true" />
-            Voltar para a revisão
-          </Button>
-        {/if}
-      </section>
-    {/if}
+  {#if !generating && !application.hasDocx}
+    <section class="panel flex flex-col items-center border-dashed px-6 py-12 text-center">
+      <span class="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full">
+        <FileText class="size-5" aria-hidden="true" />
+      </span>
+      <h2 class="text-foreground mt-3 text-base font-semibold">Nenhum arquivo gerado ainda</h2>
+      <p class="text-muted-foreground mt-1 max-w-sm text-sm">
+        Aprove a revisão para gerar o currículo em Word e PDF.
+      </p>
+      {#if application.tailoringPlan}
+        <Button variant="outline" class="mt-4 rounded-lg" onclick={onEdit}>
+          <Pencil class="size-3.5" aria-hidden="true" />
+          Voltar para a revisão
+        </Button>
+      {/if}
+    </section>
+  {/if}
 
-    {#if application.hasDocx}
-      <Collapsible.Root class="panel group/text" bind:open={textExpanded}>
-        <Collapsible.Trigger
-          class="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-sm font-semibold"
-        >
-          Texto extraído do Word
-          <ChevronDown
-            class="text-muted-foreground size-4 transition-transform group-data-[state=open]/text:rotate-180"
-            aria-hidden="true"
-          />
-        </Collapsible.Trigger>
-        <Collapsible.Content>
-          <div class="border-border space-y-2 border-t p-4">
-            {#if !extracted || extracted.version !== version || extracted.loading}
-              <p role="status" class="text-muted-foreground text-sm">Extraindo texto…</p>
-            {:else if extracted.error}
-              <ErrorAlert title={extracted.error} onRetry={loadText} />
-            {:else}
-              <pre
-                class="text-foreground max-h-96 overflow-auto text-sm wrap-break-word whitespace-pre-wrap">{extracted.text}</pre>
-            {/if}
-          </div>
-        </Collapsible.Content>
-      </Collapsible.Root>
-    {/if}
-  </div>
-
-  <aside class="min-w-0 space-y-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
+  <div class="grid items-start gap-4 @3xl:grid-cols-2">
     <section aria-labelledby="output-files-title" class="panel p-4">
       <h2 id="output-files-title" class="text-foreground text-sm font-semibold">
         Arquivos do currículo
@@ -240,7 +191,10 @@
           value={density}
           disabled={generating}
           onValueChange={(value) => {
-            if (value === 'normal' || value === 'compact') density = value;
+            if (value === 'normal' || value === 'compact') {
+              density = value;
+              onDensityChange?.(value);
+            }
           }}
         >
           <Select.Trigger class="w-full" aria-label="Densidade dos arquivos">
@@ -297,5 +251,31 @@
         </div>
       </section>
     {/if}
-  </aside>
+  </div>
+
+  {#if application.hasDocx}
+    <Collapsible.Root class="panel group/text" bind:open={textExpanded}>
+      <Collapsible.Trigger
+        class="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-sm font-semibold"
+      >
+        Texto extraído do Word
+        <ChevronDown
+          class="text-muted-foreground size-4 transition-transform group-data-[state=open]/text:rotate-180"
+          aria-hidden="true"
+        />
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        <div class="border-border space-y-2 border-t p-4">
+          {#if !extracted || extracted.version !== version || extracted.loading}
+            <p role="status" class="text-muted-foreground text-sm">Extraindo texto…</p>
+          {:else if extracted.error}
+            <ErrorAlert title={extracted.error} onRetry={loadText} />
+          {:else}
+            <pre
+              class="text-foreground max-h-96 overflow-auto text-sm wrap-break-word whitespace-pre-wrap">{extracted.text}</pre>
+          {/if}
+        </div>
+      </Collapsible.Content>
+    </Collapsible.Root>
+  {/if}
 </div>

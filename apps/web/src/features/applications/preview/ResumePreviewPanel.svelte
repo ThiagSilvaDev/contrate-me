@@ -1,0 +1,187 @@
+<script lang="ts">
+  import { mergeProps } from 'bits-ui';
+  import { FileText, PanelLeftClose, TriangleAlert } from '@lucide/svelte';
+  import {
+    estimateResumePages,
+    type DensityPreset,
+    type ResumeSectionKey,
+    type TailoredResumeData
+  } from '@contrate-me/shared';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
+  import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+  import { cn } from '$lib/utils.js';
+  import ResumePreview from './ResumePreview.svelte';
+  import type { PreviewChange, PreviewHighlights } from './preview-highlights.js';
+
+  export type ResumePreviewMode = 'profile' | 'review' | 'pdf' | 'html-fallback';
+
+  interface Props {
+    mode: ResumePreviewMode;
+    data: TailoredResumeData;
+    sectionOrder: ResumeSectionKey[];
+    density?: DensityPreset;
+    highlights?: PreviewHighlights;
+    pdfUrl?: string | null;
+    pdfPageCount?: number | null;
+    pdfFallbackReason?: string | null;
+    /** Removes the desktop hide toggle and adds clearance for the Sheet close button. */
+    inSheet?: boolean;
+    onHide?: () => void;
+    onSelectHighlight?: (change: PreviewChange) => void;
+    class?: string;
+  }
+
+  let {
+    mode,
+    data,
+    sectionOrder,
+    density = 'normal',
+    highlights,
+    pdfUrl = null,
+    pdfPageCount = null,
+    pdfFallbackReason = null,
+    inSheet = false,
+    onHide,
+    onSelectHighlight,
+    class: className
+  }: Props = $props();
+
+  const estimatedPages = $derived(estimateResumePages(data, density));
+  const showPdf = $derived(mode === 'pdf' && Boolean(pdfUrl));
+
+  const title = $derived(showPdf ? 'Prévia do PDF' : 'Prévia do currículo');
+  const subtitle = $derived.by(() => {
+    switch (mode) {
+      case 'profile':
+        return 'Perfil Mestre';
+      case 'review':
+        return 'Revisão ao vivo';
+      case 'html-fallback':
+        return 'Prévia em HTML';
+      case 'pdf':
+        return null;
+    }
+  });
+
+  const pageLabel = $derived.by(() => {
+    if (showPdf && pdfPageCount && pdfPageCount > 0) {
+      return `${pdfPageCount} ${pdfPageCount === 1 ? 'página' : 'páginas'}`;
+    }
+    if (!showPdf && estimatedPages > 0) {
+      return `~${estimatedPages} ${estimatedPages === 1 ? 'página' : 'páginas'}`;
+    }
+    return null;
+  });
+
+  const pageTooltip = $derived(
+    showPdf
+      ? 'Contagem real de páginas do PDF gerado.'
+      : 'Estimativa aproximada no layout Word. O PDF final informa a contagem exata.'
+  );
+
+  const showLegend = $derived(mode === 'review' && (highlights?.count ?? 0) > 0);
+</script>
+
+<Tooltip.Provider delayDuration={200}>
+  <section
+    aria-label={title}
+    class={cn('flex min-h-0 flex-col overflow-hidden', !inSheet && 'panel', className)}
+  >
+    <header
+      class={cn(
+        'border-border bg-muted/50 flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2.5',
+        inSheet && 'pr-11'
+      )}
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <FileText class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+        <h2 class="text-foreground truncate text-sm font-semibold">{title}</h2>
+        {#if subtitle}
+          <span class="text-muted-foreground truncate text-xs">· {subtitle}</span>
+        {/if}
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        {#if pageLabel}
+          <Tooltip.Root>
+            <Tooltip.Trigger>
+              {#snippet child({ props })}
+                <span
+                  {...props}
+                  data-preview-pages
+                  class="border-border bg-card text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-medium tabular-nums"
+                >
+                  {pageLabel}
+                </span>
+              {/snippet}
+            </Tooltip.Trigger>
+            <Tooltip.Content>{pageTooltip}</Tooltip.Content>
+          </Tooltip.Root>
+        {/if}
+
+        {#if !inSheet && onHide}
+          <Tooltip.Root>
+            <Tooltip.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...mergeProps(props, { onclick: onHide })}
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Ocultar prévia do currículo"
+                  class="text-muted-foreground hover:text-foreground rounded-md"
+                >
+                  <PanelLeftClose class="size-4" aria-hidden="true" />
+                </Button>
+              {/snippet}
+            </Tooltip.Trigger>
+            <Tooltip.Content>Ocultar prévia</Tooltip.Content>
+          </Tooltip.Root>
+        {/if}
+      </div>
+    </header>
+
+    {#if mode === 'html-fallback' && pdfFallbackReason}
+      <div
+        role="status"
+        class="border-border bg-warning/10 text-warning flex shrink-0 items-start gap-2 border-b px-3.5 py-2 text-xs"
+      >
+        <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span>{pdfFallbackReason}</span>
+      </div>
+    {/if}
+
+    {#if showLegend}
+      <div
+        class="border-border bg-muted/30 text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3.5 py-1.5 text-[11px]"
+      >
+        <span class="inline-flex items-center gap-1.5">
+          <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
+          Sugestão da IA
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="bg-primary size-2 rounded-full" aria-hidden="true"></span>
+          Editado por você
+        </span>
+        <span class="sm:ml-auto">Clique em um destaque para ir à revisão</span>
+      </div>
+    {/if}
+
+    {#if showPdf && pdfUrl}
+      <iframe title="Prévia do currículo em PDF" src={pdfUrl} class="min-h-0 w-full flex-1"
+      ></iframe>
+    {:else}
+      <ScrollArea class="bg-muted/35 min-h-0 flex-1 overflow-hidden">
+        <div class="p-3 sm:p-4">
+          <ResumePreview
+            {data}
+            {sectionOrder}
+            {density}
+            highlights={mode === 'review' ? highlights : undefined}
+            {onSelectHighlight}
+          />
+        </div>
+      </ScrollArea>
+    {/if}
+  </section>
+</Tooltip.Provider>

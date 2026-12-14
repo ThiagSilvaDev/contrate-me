@@ -71,6 +71,7 @@
     /** True while this step is the visible one (enables keyboard shortcuts). */
     active?: boolean;
     onModelChange: (model: ModelChoice) => void;
+    onDraftPlanChange?: (plan: TailoringPlan) => void;
     onUpdated: (app: ApplicationDetail) => void;
     onApproveAndGenerate: (savedApp: ApplicationDetail) => void;
     onOpenDiagnosis: () => void;
@@ -84,6 +85,7 @@
     busy = $bindable(false),
     active = true,
     onModelChange,
+    onDraftPlanChange,
     onUpdated,
     onApproveAndGenerate,
     onOpenDiagnosis
@@ -152,11 +154,12 @@
   const visibleIds = $derived(visiblePlanIds(plan));
   // Bullets of a hidden record are not rendered, so a jump falls back to the record.
   const parentTargets = $derived(
-    new Map(
-      [...plan.experiences, ...plan.projects].flatMap((record) =>
+    new Map([
+      ...[...plan.experiences, ...plan.projects].flatMap((record) =>
         record.bullets.map((bullet) => [reviewItemId(bullet.id), reviewItemId(record.id)] as const)
-      )
-    )
+      ),
+      ...plan.skillCategories.map((cat) => [reviewItemId(cat.id), 'review-skills'] as const)
+    ])
   );
 
   const suggestions = $derived.by<AssistantSuggestion[]>(() => {
@@ -237,6 +240,10 @@
   });
   $effect(() => {
     busy = saving || refining;
+  });
+  $effect(() => {
+    if (!savedPlan) return;
+    onDraftPlanChange?.($state.snapshot(plan));
   });
 
   async function persistPlan(
@@ -366,9 +373,12 @@
     }
   }
 
-  async function jumpTo(targetId: string) {
-    tab = 'review';
-    if (!document.getElementById(targetId) && !showAll) {
+  export async function jumpTo(targetId: string, targetTab: 'review' | 'details' = 'review') {
+    if (tab !== targetTab) {
+      tab = targetTab;
+      await tick();
+    }
+    if (targetTab === 'review' && !document.getElementById(targetId) && !showAll) {
       // The target may be an unchanged bullet the changes view leaves out.
       showAll = true;
       await tick();
@@ -390,7 +400,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="space-y-4" inert={saving || refining}>
+<div class="@container space-y-4" inert={saving || refining}>
   {#if profileDriftSummary}
     <div
       role="status"
@@ -458,9 +468,9 @@
     role="tabpanel"
     aria-labelledby="review-tab-review"
     hidden={tab !== 'review'}
-    class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]"
+    class="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]"
   >
-    <div class="min-w-0 xl:col-start-1 xl:row-start-1">
+    <div class="min-w-0 @4xl:col-start-1 @4xl:row-start-1">
       <RequirementCoveragePanel
         {fit}
         {highlightedIds}
@@ -473,8 +483,8 @@
       />
     </div>
 
-    <aside class="min-w-0 self-stretch xl:col-start-2 xl:row-span-2 xl:row-start-1">
-      <div class="xl:sticky xl:top-4">
+    <aside class="min-w-0 self-stretch @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
+      <div class="@4xl:sticky @4xl:top-4">
         <AiAssistantPanel
           bind:this={assistant}
           bind:draft={assistantDraft}
@@ -494,7 +504,7 @@
     <div
       aria-label="Conteúdo do currículo"
       role="group"
-      class="panel divide-border @container min-w-0 divide-y xl:col-start-1 xl:row-start-2"
+      class="panel divide-border @container min-w-0 divide-y @4xl:col-start-1 @4xl:row-start-2"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-5">
         <div

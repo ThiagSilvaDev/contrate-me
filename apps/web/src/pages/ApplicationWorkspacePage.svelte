@@ -1,23 +1,43 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { FileText, PanelLeftOpen } from '@lucide/svelte';
   import {
+    buildResumeDataFromPlan,
+    buildResumeDataFromProfile,
     DEFAULT_MODEL_CHOICE,
     DEFAULT_RESUME_SECTION_ORDER,
+    estimateResumePages,
     fitMatchScore
   } from '@contrate-me/shared';
   import type {
     ApplicationDetail,
     ApplicationTrackingStatus,
-    ModelChoice,
     DensityPreset,
-    GenerateProgressEvent
+    GenerateProgressEvent,
+    ModelChoice,
+    TailoredResumeData,
+    TailoringPlan
   } from '@contrate-me/shared';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import * as Sheet from '$lib/components/ui/sheet/index.js';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import FitDiagnosisStep from '../features/applications/fit/FitDiagnosisStep.svelte';
   import { resolveFit } from '../features/applications/fit/fit-evidence.js';
   import PreflightBanner from '../features/applications/job/PreflightBanner.svelte';
   import InteractiveReviewStep from '../features/applications/InteractiveReviewStep.svelte';
   import JobInputStep from '../features/applications/JobInputStep.svelte';
   import OutputWorkspaceStep from '../features/applications/OutputWorkspaceStep.svelte';
+  import ResumePreviewPanel, {
+    type ResumePreviewMode
+  } from '../features/applications/preview/ResumePreviewPanel.svelte';
+  import {
+    buildPreviewHighlights,
+    type PreviewChange
+  } from '../features/applications/preview/preview-highlights.js';
+  import {
+    readPreviewHidden,
+    writePreviewHidden
+  } from '../features/applications/preview/preview-storage.js';
   import { countReviewChanges } from '../features/applications/review/review-metrics.js';
   import JobDetailsSheet from '../features/applications/workspace/JobDetailsSheet.svelte';
   import WorkspaceHeader from '../features/applications/workspace/WorkspaceHeader.svelte';
@@ -28,14 +48,21 @@
     type WorkspaceStep
   } from '../features/applications/workspace/workspace-steps.js';
   import { workspaceState } from '../features/applications/workspace-state.js';
-  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { api } from '../lib/api/index.js';
   import { appState } from '../lib/app-state.svelte.js';
   import ErrorAlert from '../components/ui/ErrorAlert.svelte';
+  import { buildPdfPreviewUrl } from '../lib/pdf-preview.js';
   import { evaluateProfileReadiness } from '../lib/readiness.js';
   import { router } from '../lib/router.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { registerUnsavedGuard } from '../lib/unsaved-guard.svelte.js';
+
+  const DESKTOP_MEDIA_QUERY = '(min-width: 1280px)';
+
+  function matchesDesktop(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+  }
 
   interface Props {
     applicationId: string | null;
@@ -57,6 +84,14 @@
   let diagnosisBusy = $state(false);
   let generating = $state(false);
   let progressEvents = $state<GenerateProgressEvent[]>([]);
+
+  // Live preview state: desktop split-panel preference and narrow-screen Sheet.
+  let isDesktop = $state(matchesDesktop());
+  let previewHidden = $state(readPreviewHidden());
+  let previewSheetOpen = $state(false);
+  let reviewDraftPlan = $state<TailoringPlan | null>(null);
+  let previewDensityOverride = $state<DensityPreset | null>(null);
+  let reviewStep = $state<ReturnType<typeof InteractiveReviewStep>>();
 
   const profileReadiness = $derived(evaluateProfileReadiness(profile));
 
@@ -90,6 +125,8 @@
     const summaryChanged =
       application?.status !== updated.status || application?.matchScore !== updated.matchScore;
     application = updated;
+    previewDensityOverride = null;
+    if (!updated.tailoringPlan) reviewDraftPlan = null;
     if (summaryChanged) void appState.loadApplications(true).catch(() => {});
   }
 
@@ -118,6 +155,7 @@
       });
       if (finalApp) {
         application = finalApp;
+        previewDensityOverride = null;
         if (finalApp.status === 'generated') {
           toast.success(
             finalApp.pdfExportError ? 'Documento Word gerado.' : 'Currículo gerado com sucesso!'
@@ -130,6 +168,20 @@
       generating = false;
       void appState.loadApplications(true).catch(() => {});
     }
+  }
+
+  function setPreviewHidden(next: boolean) {
+    previewHidden = next;
+    writePreviewHidden(next);
+  }
+
+  async function handlePreviewHighlightClick(change: PreviewChange) {
+    if (previewSheetOpen) {
+      previewSheetOpen = false;
+      await tick();
+    }
+    if (step !== 'review') return;
+    await reviewStep?.jumpTo(change.targetId, change.tab);
   }
 
   const changingApplication = $derived(generating || reviewBusy || jobBusy || diagnosisBusy);
@@ -147,6 +199,64 @@
       busy: changingApplication
     })
   );
+
+  const defaultSectionOrder = $derived(
+    appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
+  );
+  const livePlan = $derived(reviewDraftPlan ?? application?.tailoringPlan ?? null);
+  const previewSectionOrder = $derived(
+    livePlan?.sectionOrder?.length ? livePlan.sectionOrder : defaultSectionOrder
+  );
+  const previewDensity = $derived<DensityPreset>(
+    previewDensityOverride ?? application?.densityPreset ?? 'normal'
+  );
+  const pdfPreviewUrl = $derived(
+    application?.hasPdf && !application.pdfExportError
+      ? buildPdfPreviewUrl(
+          api.getPdfDownloadUrl(application.id, { inline: true, version: application.updatedAt })
+        )
+      : null
+  );
+
+  const previewMode = $derived.by<ResumePreviewMode>(() => {
+    if (step === 'job' || step === 'diagnosis') return 'profile';
+    if (step === 'review') return livePlan ? 'review' : 'profile';
+    return pdfPreviewUrl && !generating ? 'pdf' : 'html-fallback';
+  });
+
+  const pdfFallbackReason = $derived.by(() => {
+    if (previewMode !== 'html-fallback') return null;
+    if (generating) {
+      return 'Gerando os novos arquivos… Exibindo prévia aproximada em HTML enquanto isso.';
+    }
+    if (application?.pdfExportError) {
+      return 'Não foi possível gerar o PDF desta versão. Exibindo prévia aproximada em HTML.';
+    }
+    return 'Nenhum PDF gerado ainda. Exibindo prévia aproximada em HTML.';
+  });
+
+  const previewData = $derived.by<TailoredResumeData | null>(() => {
+    if (!profile) return null;
+    if (step === 'job' || step === 'diagnosis') return buildResumeDataFromProfile(profile);
+    return livePlan
+      ? buildResumeDataFromPlan(profile, livePlan)
+      : buildResumeDataFromProfile(profile);
+  });
+
+  const previewHighlights = $derived(
+    step === 'review' && profile && livePlan ? buildPreviewHighlights(profile, livePlan) : undefined
+  );
+
+  const previewPageBadge = $derived.by(() => {
+    if (previewMode === 'pdf' && application?.pageCount) {
+      return `${application.pageCount} ${application.pageCount === 1 ? 'página' : 'páginas'}`;
+    }
+    if (!previewData) return null;
+    const pages = estimateResumePages(previewData, previewDensity);
+    return pages > 0 ? `~${pages} ${pages === 1 ? 'página' : 'páginas'}` : null;
+  });
+
+  const showDesktopPreview = $derived(isDesktop && !previewHidden && Boolean(previewData));
 
   const fit = $derived(resolveFit(application));
   const steps = $derived(
@@ -176,7 +286,7 @@
 
   onMount(() => {
     void init();
-    return registerUnsavedGuard({
+    const unregisterGuard = registerUnsavedGuard({
       isDirty: () => reviewDirty,
       confirm: () => ({
         title: 'Alterações não salvas',
@@ -185,10 +295,32 @@
         variant: 'warning'
       })
     });
+
+    let cleanupMedia = () => {};
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia(DESKTOP_MEDIA_QUERY);
+      isDesktop = mq.matches;
+      const onMediaChange = (event: MediaQueryListEvent) => {
+        isDesktop = event.matches;
+        if (event.matches) previewSheetOpen = false;
+      };
+      mq.addEventListener('change', onMediaChange);
+      cleanupMedia = () => mq.removeEventListener('change', onMediaChange);
+    }
+
+    return () => {
+      unregisterGuard();
+      cleanupMedia();
+    };
   });
 </script>
 
-<div class="mx-auto max-w-6xl space-y-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
+<div
+  class={[
+    'mx-auto space-y-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-5',
+    showDesktopPreview ? 'max-w-[1600px]' : 'max-w-6xl'
+  ]}
+>
   <WorkspaceHeader
     {application}
     loading={loading && Boolean(applicationId)}
@@ -228,77 +360,167 @@
     />
   {/if}
 
-  {#if !loading && !loadError && profile}
-    {#if step === 'job'}
-      <JobInputStep
-        {application}
-        {selectedModel}
-        {profileReadiness}
-        showPreflight={false}
-        apiKeyConfigured={appState.apiKeyConfigured}
-        bind:busy={jobBusy}
-        onModelChange={(m) => (selectedModel = m)}
-        onAnalyzed={(created) => {
-          updateApplication(created);
-          goToStep('diagnosis');
-          router.navigate(`/applications/${created.id}`, true);
-        }}
-        onGoToDiagnosis={() => goToStep('diagnosis')}
-      />
-    {/if}
-    {#if step === 'diagnosis' && application?.jobAnalysis}
-      <FitDiagnosisStep
-        {application}
-        {profile}
-        {selectedModel}
-        {reviewDirty}
-        {blockedReason}
-        bind:busy={diagnosisBusy}
-        onModelChange={(m) => (selectedModel = m)}
-        onUpdated={updateApplication}
-        onProposeReady={(updated) => {
-          updateApplication(updated);
-          goToStep('review');
-        }}
-        onGoToReview={() => goToStep('review')}
-      />
-    {/if}
-    {#if application?.tailoringPlan}
-      <div hidden={step !== 'review'}>
-        <InteractiveReviewStep
-          {application}
-          {profile}
-          {selectedModel}
-          active={step === 'review'}
-          onModelChange={(m) => (selectedModel = m)}
-          bind:dirty={reviewDirty}
-          bind:busy={reviewBusy}
-          onUpdated={updateApplication}
-          onApproveAndGenerate={(savedApp) => runGeneration(savedApp)}
-          onOpenDiagnosis={() => goToStep('diagnosis')}
-        />
+  {#if !loading && !loadError && profile && previewData}
+    {#if !isDesktop}
+      <div class="flex items-center justify-start">
+        <Button
+          variant="outline"
+          size="sm"
+          class="bg-card rounded-lg"
+          onclick={() => (previewSheetOpen = true)}
+        >
+          <FileText class="size-3.5" aria-hidden="true" />
+          Ver currículo
+          {#if previewPageBadge}
+            <span class="text-muted-foreground font-normal tabular-nums">· {previewPageBadge}</span>
+          {/if}
+        </Button>
+      </div>
+    {:else if previewHidden}
+      <div class="flex items-center justify-start">
+        <Button
+          variant="outline"
+          size="sm"
+          class="bg-card rounded-lg"
+          onclick={() => setPreviewHidden(false)}
+        >
+          <PanelLeftOpen class="size-3.5" aria-hidden="true" />
+          Mostrar prévia
+          {#if previewPageBadge}
+            <span class="text-muted-foreground font-normal tabular-nums">· {previewPageBadge}</span>
+          {/if}
+        </Button>
       </div>
     {/if}
-    {#if outputOpened && application}
-      <div hidden={step !== 'output'}>
-        <OutputWorkspaceStep
-          {application}
-          {generating}
-          {progressEvents}
-          warning={workspace.warning}
-          canRegenerate={workspace.canRegenerate}
-          defaultSectionOrder={appState.settings?.defaultSectionOrder ??
-            DEFAULT_RESUME_SECTION_ORDER}
-          onPlanSaved={updateApplication}
-          onEdit={() => goToStep('review')}
-          onRegenerate={(density) => {
-            if (workspace.canRegenerate && application) void runGeneration(application, density);
-          }}
-        />
+
+    <div
+      class={[
+        showDesktopPreview &&
+          'grid items-start gap-5 xl:grid-cols-[minmax(0,45%)_minmax(0,1fr)] 2xl:gap-6'
+      ]}
+    >
+      {#if showDesktopPreview}
+        <aside class="sticky top-4 min-w-0">
+          <ResumePreviewPanel
+            mode={previewMode}
+            data={previewData}
+            sectionOrder={previewSectionOrder}
+            density={previewDensity}
+            highlights={previewHighlights}
+            pdfUrl={pdfPreviewUrl}
+            pdfPageCount={application?.pageCount ?? null}
+            {pdfFallbackReason}
+            onHide={() => setPreviewHidden(true)}
+            onSelectHighlight={handlePreviewHighlightClick}
+            class="h-[calc(100dvh-4rem)] min-h-[32rem]"
+          />
+        </aside>
+      {/if}
+
+      <div class="@container min-w-0">
+        {#if step === 'job'}
+          <JobInputStep
+            {application}
+            {selectedModel}
+            {profileReadiness}
+            showPreflight={false}
+            apiKeyConfigured={appState.apiKeyConfigured}
+            bind:busy={jobBusy}
+            onModelChange={(m) => (selectedModel = m)}
+            onAnalyzed={(created) => {
+              updateApplication(created);
+              goToStep('diagnosis');
+              router.navigate(`/applications/${created.id}`, true);
+            }}
+            onGoToDiagnosis={() => goToStep('diagnosis')}
+          />
+        {/if}
+        {#if step === 'diagnosis' && application?.jobAnalysis}
+          <FitDiagnosisStep
+            {application}
+            {profile}
+            {selectedModel}
+            {reviewDirty}
+            {blockedReason}
+            bind:busy={diagnosisBusy}
+            onModelChange={(m) => (selectedModel = m)}
+            onUpdated={updateApplication}
+            onProposeReady={(updated) => {
+              updateApplication(updated);
+              goToStep('review');
+            }}
+            onGoToReview={() => goToStep('review')}
+          />
+        {/if}
+        {#if application?.tailoringPlan}
+          <div hidden={step !== 'review'}>
+            <InteractiveReviewStep
+              bind:this={reviewStep}
+              {application}
+              {profile}
+              {selectedModel}
+              active={step === 'review'}
+              onModelChange={(m) => (selectedModel = m)}
+              onDraftPlanChange={(draft) => (reviewDraftPlan = draft)}
+              bind:dirty={reviewDirty}
+              bind:busy={reviewBusy}
+              onUpdated={updateApplication}
+              onApproveAndGenerate={(savedApp) => runGeneration(savedApp)}
+              onOpenDiagnosis={() => goToStep('diagnosis')}
+            />
+          </div>
+        {/if}
+        {#if outputOpened && application}
+          <div hidden={step !== 'output'}>
+            <OutputWorkspaceStep
+              {application}
+              {generating}
+              {progressEvents}
+              warning={workspace.warning}
+              canRegenerate={workspace.canRegenerate}
+              {defaultSectionOrder}
+              onPlanSaved={updateApplication}
+              onDensityChange={(next) => (previewDensityOverride = next)}
+              onEdit={() => goToStep('review')}
+              onRegenerate={(density) => {
+                if (workspace.canRegenerate && application)
+                  void runGeneration(application, density);
+              }}
+            />
+          </div>
+        {/if}
       </div>
-    {/if}
+    </div>
   {/if}
 </div>
+
+{#if !isDesktop && previewData}
+  <Sheet.Root bind:open={previewSheetOpen}>
+    <Sheet.Content
+      side="left"
+      class="gap-0 overflow-hidden p-0 data-[side=left]:w-[min(92vw,36rem)] data-[side=left]:sm:max-w-xl"
+      aria-label="Prévia do currículo"
+    >
+      <Sheet.Title class="sr-only">Prévia do currículo</Sheet.Title>
+      <Sheet.Description class="sr-only">
+        Visualização do currículo atual desta candidatura.
+      </Sheet.Description>
+      <ResumePreviewPanel
+        mode={previewMode}
+        data={previewData}
+        sectionOrder={previewSectionOrder}
+        density={previewDensity}
+        highlights={previewHighlights}
+        pdfUrl={pdfPreviewUrl}
+        pdfPageCount={application?.pageCount ?? null}
+        {pdfFallbackReason}
+        inSheet
+        onSelectHighlight={handlePreviewHighlightClick}
+        class="h-full border-0"
+      />
+    </Sheet.Content>
+  </Sheet.Root>
+{/if}
 
 {#if application?.jobAnalysis}
   <JobDetailsSheet bind:open={jobDetailsOpen} {application} analysis={application.jobAnalysis} />
