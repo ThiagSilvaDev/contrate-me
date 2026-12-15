@@ -388,4 +388,4 @@ When changing AI behavior, add a regression test for the **guard or patcher** (d
 - **Word layout**: update the renderer styles in `services/documents/docx.ts`.
 - **New resume section**: add a key in `domain/resume-sections.ts`, a label, a template block, and builder support.
 - **Multi-profile / multi-user**: currently out of scope — the profile and template ids are fixed defaults and there is no auth.
-- **Limits**: one current Word file and one last successful PDF per application; page-fit is controlled by exclusion toggles and the two density presets, not automatic layout search; the grounding guard is lexical (exact numbers, known-term matching), so paraphrases that add unlisted facts in prose are mitigated by prompts and human review, not by code.
+- **Limits**: one current Word file and one last successful PDF per application; page-fit is controlled by exclusions and one automatic density step (Normal, then Compacto when the PDF passes one page), not a full layout search; the grounding guard is lexical (exact numbers, known-term matching), so paraphrases that add unlisted facts in prose are mitigated by prompts and human review, not by code.

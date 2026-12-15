@@ -5,6 +5,10 @@ import {
   MIN_JOB_TEXT_LENGTH,
   buildResumeDataFromPlan,
   canBeSubmitted,
+  estimateResumePages,
+  type DensityPreset,
+  type ResumeSectionKey,
+  type TailoredResumeData,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
   type ApplicationStatus,
@@ -650,29 +654,47 @@ export class ApplicationService {
       throw new HttpError(400, 'Aprove um plano de revisão antes de gerar o currículo.');
     }
 
-    const densityPreset =
-      input.densityPreset ?? (row.densityPreset === 'compact' ? 'compact' : 'normal');
     const sectionOrder = plan.sectionOrder?.length ? plan.sectionOrder : getDefaultSectionOrder(db);
-    onProgress?.({ stage: 'preparing', densityPreset, message: 'Preparando a revisão aprovada…' });
     const tailoredData = buildResumeDataFromPlan(getFullProfile(db), plan);
     const planHash = applicationRepo.contentHash(row.tailoringPlanJson);
+    // An explicit layout wins; otherwise Normal, switching to Compacto past one page.
+    const fixed = input.densityPreset;
+    let densityPreset: DensityPreset = fixed ?? 'normal';
+    onProgress?.({ stage: 'preparing', densityPreset, message: 'Preparando a revisão aprovada…' });
 
-    onProgress?.({ stage: 'rendering', densityPreset, message: 'Gerando o documento Word…' });
-    const docx = renderResumeDocx(tailoredData, densityPreset, sectionOrder);
+    let rendered = await this.renderDocuments(
+      tailoredData,
+      densityPreset,
+      sectionOrder,
+      onProgress
+    );
+    // The real PDF page count decides; without one (no PDF exporter), the estimate does.
+    const pages = rendered.pdf?.pageCount ?? estimateResumePages(tailoredData, densityPreset);
+    if (!fixed && pages > 1) {
+      densityPreset = 'compact';
+      onProgress?.({
+        stage: 'rendering',
+        densityPreset,
+        message: 'Passou de 1 página: gerando no layout compacto…'
+      });
+      rendered = await this.renderDocuments(tailoredData, densityPreset, sectionOrder, onProgress);
+    }
+
+    const { docx, pdf } = rendered;
     const exportId = crypto.randomUUID();
     const docxPath = await persistResumeArtifact(config.artifactsDir, exportId, 'docx', docx);
     let pdfPath: string | null = null;
-    let pageCount: number | null = null;
-    let pdfExportError: string | null = null;
-
-    try {
-      onProgress?.({ stage: 'compiling', densityPreset, message: 'Exportando a prévia em PDF…' });
-      const pdf = await (this.deps.pdfExporter ?? exportResumePdf)(docx);
-      pdfPath = await persistResumeArtifact(config.artifactsDir, exportId, 'pdf', pdf.buffer);
-      pageCount = pdf.pageCount;
-    } catch {
-      pdfExportError =
-        'O PDF desta revisão ficou indisponível. Você pode baixar o Word ou tentar gerar novamente.';
+    const pageCount = pdf?.pageCount ?? null;
+    const pdfExportError = pdf
+      ? null
+      : 'O PDF desta revisão ficou indisponível. Você pode baixar o Word ou tentar gerar novamente.';
+    if (pdf) {
+      try {
+        pdfPath = await persistResumeArtifact(config.artifactsDir, exportId, 'pdf', pdf.buffer);
+      } catch (error) {
+        await deleteArtifact(docxPath);
+        throw error;
+      }
     }
 
     let application: ApplicationDetail;
@@ -705,6 +727,24 @@ export class ApplicationService {
         application
       }
     };
+  }
+
+  /** Renders the Word file in one layout and converts it to PDF; a failed PDF is null. */
+  private async renderDocuments(
+    data: TailoredResumeData,
+    densityPreset: DensityPreset,
+    sectionOrder: ResumeSectionKey[],
+    onProgress?: (event: GenerateProgressEvent) => void
+  ): Promise<{ docx: Buffer; pdf: { buffer: Buffer; pageCount: number | null } | null }> {
+    onProgress?.({ stage: 'rendering', densityPreset, message: 'Gerando o documento Word…' });
+    const docx = renderResumeDocx(data, densityPreset, sectionOrder);
+    try {
+      onProgress?.({ stage: 'compiling', densityPreset, message: 'Exportando a prévia em PDF…' });
+      const pdf = await (this.deps.pdfExporter ?? exportResumePdf)(docx);
+      return { docx, pdf: { buffer: pdf.buffer, pageCount: pdf.pageCount } };
+    } catch {
+      return { docx, pdf: null };
+    }
   }
 
   async getDocxText(id: string): Promise<{ text: string }> {

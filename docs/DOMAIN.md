@@ -220,7 +220,7 @@ Preconditions enforced by `ApplicationService`:
 
 Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `deepseek-flash` with reasoning `off`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
 
-Density precedence on generate: request `densityPreset` ▸ application's last density ▸ `normal`.
+Density on generate: a request `densityPreset` wins. Otherwise the résumé is rendered in `normal` and, when the PDF has more than one page, rendered again in `compact`, whatever its page count then. Without a PDF page count (export failed or unknown), `estimateResumePages` decides. Each generation decides again, so a shorter résumé returns to `normal`.
 
 Section order precedence: `plan.sectionOrder` ▸ global default (settings) ▸ `DEFAULT_RESUME_SECTION_ORDER`. `normalizeSectionOrder` drops unknown/duplicate keys and appends missing ones, so an order is always a full permutation.
 
