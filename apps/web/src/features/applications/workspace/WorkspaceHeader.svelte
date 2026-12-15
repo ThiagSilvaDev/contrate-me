@@ -1,5 +1,15 @@
+<script lang="ts" module>
+  /** Opens the résumé preview when it is not docked beside the steps. */
+  export interface PreviewAction {
+    label: string;
+    /** Page estimate shown after the label, e.g. "~2 páginas". */
+    detail: string | null;
+    onClick: () => void;
+  }
+</script>
+
 <script lang="ts">
-  import { ArrowLeft, ExternalLink, ListChecks } from '@lucide/svelte';
+  import { ArrowLeft, ExternalLink, FileText, ListChecks } from '@lucide/svelte';
   import type { ApplicationDetail, ApplicationTrackingStatus } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
@@ -12,9 +22,17 @@
     onBack: () => void;
     onTrack: (status: ApplicationTrackingStatus) => Promise<void>;
     onOpenJobDetails: () => void;
+    previewAction?: PreviewAction | null;
   }
 
-  let { application, loading = false, onBack, onTrack, onOpenJobDetails }: Props = $props();
+  let {
+    application,
+    loading = false,
+    onBack,
+    onTrack,
+    onOpenJobDetails,
+    previewAction = null
+  }: Props = $props();
 
   const analysis = $derived(application?.jobAnalysis ?? null);
   const facts = $derived(
@@ -24,6 +42,20 @@
   );
   const eligibility = $derived(analysis?.eligibility ?? []);
 </script>
+
+{#snippet previewLink(action: PreviewAction)}
+  <button
+    type="button"
+    onclick={action.onClick}
+    class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"
+  >
+    <FileText class="size-3.5" aria-hidden="true" />
+    {action.label}
+    {#if action.detail}
+      <span class="text-muted-foreground font-normal tabular-nums">· {action.detail}</span>
+    {/if}
+  </button>
+{/snippet}
 
 <!--
   Two quiet lines: title + status, then job facts with text links. The match score is
@@ -57,6 +89,9 @@
           <div class="hover:bg-muted flex h-7 shrink-0 items-center rounded-md px-1.5 text-xs">
             <ApplicationStatusMenu item={application} {onTrack} />
           </div>
+        {:else if previewAction}
+          <!-- A new application has no links line: the preview link sits beside the title. -->
+          <div class="mt-1 shrink-0 text-xs">{@render previewLink(previewAction)}</div>
         {/if}
       </div>
 
@@ -65,7 +100,7 @@
           Cole uma vaga: a IA extrai os requisitos, compara com o seu Perfil Mestre e propõe um
           currículo adaptado para você revisar.
         </p>
-      {:else if facts.length || analysis || application.jobUrl}
+      {:else if facts.length || analysis || application.jobUrl || previewAction}
         <p class="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {#if facts.length}
             <span class="min-w-0 wrap-break-word">{facts.join(' · ')}</span>
@@ -104,6 +139,9 @@
               Vaga original
               <ExternalLink class="size-3" aria-hidden="true" />
             </a>
+          {/if}
+          {#if previewAction}
+            {@render previewLink(previewAction)}
           {/if}
         </p>
       {/if}

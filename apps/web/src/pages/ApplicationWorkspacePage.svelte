@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { FileText, PanelRightOpen } from '@lucide/svelte';
   import {
     buildResumeDataFromPlan,
     buildResumeDataFromProfile,
@@ -18,7 +17,7 @@
     TailoredResumeData,
     TailoringPlan
   } from '@contrate-me/shared';
-  import { Button } from '$lib/components/ui/button/index.js';
+  import { FileText } from '@lucide/svelte';
   import * as Sheet from '$lib/components/ui/sheet/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import FitDiagnosisStep from '../features/applications/fit/FitDiagnosisStep.svelte';
@@ -40,7 +39,9 @@
   } from '../features/applications/preview/preview-storage.js';
   import { countReviewChanges } from '../features/applications/review/review-metrics.js';
   import JobDetailsSheet from '../features/applications/workspace/JobDetailsSheet.svelte';
-  import WorkspaceHeader from '../features/applications/workspace/WorkspaceHeader.svelte';
+  import WorkspaceHeader, {
+    type PreviewAction
+  } from '../features/applications/workspace/WorkspaceHeader.svelte';
   import WorkspaceStepper from '../features/applications/workspace/WorkspaceStepper.svelte';
   import {
     initialStep,
@@ -117,6 +118,7 @@
 
   function goToStep(next: WorkspaceStep) {
     if (next === 'output') outputOpened = true;
+    previewSheetOpen = false;
     if (next !== step) document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
     step = next;
   }
@@ -256,9 +258,33 @@
     return pages > 0 ? `~${pages} ${pages === 1 ? 'página' : 'páginas'}` : null;
   });
 
-  const showDesktopSplit = $derived(
-    isDesktop && !previewHidden && !loadError && (loading || Boolean(previewData))
+  // The preview only changes in Revisão and Word & PDF; earlier steps show the untouched
+  // Master Profile. On desktop the column is always there: a slim rail on Vaga and
+  // Diagnóstico (or when hidden) that slides open on the docked steps, so the résumé never
+  // pops in from nowhere.
+  const previewDockable = $derived(step === 'review' || step === 'output');
+  const desktopColumn = $derived(isDesktop && !loadError);
+  const previewExpanded = $derived(
+    desktopColumn &&
+      // While a saved application loads, hold the column open: most reopen on a docked step.
+      ((loading && Boolean(applicationId)) ||
+        (previewDockable && !previewHidden && Boolean(previewData)))
   );
+  const showPreviewSheet = $derived(!isDesktop || !previewDockable);
+  // Phones have no rail: the preview link lives in the header's links line instead.
+  const previewAction = $derived.by<PreviewAction | null>(() => {
+    if (isDesktop || loading || loadError || !profile || !previewData) return null;
+    return {
+      label: 'Ver currículo',
+      detail: previewPageBadge,
+      onClick: () => (previewSheetOpen = true)
+    };
+  });
+
+  function openPreviewFromRail() {
+    if (previewDockable) setPreviewHidden(false);
+    else previewSheetOpen = true;
+  }
 
   const fit = $derived(resolveFit(application));
   const steps = $derived(
@@ -304,7 +330,7 @@
       isDesktop = mq.matches;
       const onMediaChange = (event: MediaQueryListEvent) => {
         isDesktop = event.matches;
-        if (event.matches) previewSheetOpen = false;
+        if (event.matches && previewDockable) previewSheetOpen = false;
       };
       mq.addEventListener('change', onMediaChange);
       cleanupMedia = () => mq.removeEventListener('change', onMediaChange);
@@ -318,19 +344,22 @@
 </script>
 
 <div
-  data-workspace-layout={showDesktopSplit ? 'split' : 'single'}
+  data-workspace-layout={!desktopColumn ? 'single' : previewExpanded ? 'split' : 'rail'}
   class={[
-    showDesktopSplit
-      ? 'grid w-full items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,45%)]'
+    desktopColumn
+      ? [
+          // Both column templates share one shape so the browser can interpolate them.
+          '@container/workspace grid w-full items-start transition-[grid-template-columns] duration-300 ease-out motion-reduce:transition-none',
+          previewExpanded
+            ? 'grid-cols-[minmax(0,1fr)_minmax(0,45%)]'
+            : 'grid-cols-[minmax(0,1fr)_minmax(0,2.75rem)]'
+        ]
       : 'mx-auto max-w-6xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5'
   ]}
 >
   <div
     data-workspace-content-column
-    class={[
-      '@container min-w-0 space-y-4',
-      showDesktopSplit && 'px-5 py-4 lg:py-5 xl:px-6 2xl:px-8'
-    ]}
+    class={['@container min-w-0 space-y-4', desktopColumn && 'px-5 py-4 lg:py-5 xl:px-6 2xl:px-8']}
   >
     <WorkspaceHeader
       {application}
@@ -338,6 +367,7 @@
       onBack={() => router.navigate('/applications')}
       onTrack={trackApplication}
       onOpenJobDetails={() => (jobDetailsOpen = true)}
+      {previewAction}
     />
 
     {#if loading}
@@ -372,42 +402,6 @@
     {/if}
 
     {#if !loading && !loadError && profile && previewData}
-      {#if !isDesktop}
-        <div class="flex items-center justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            class="bg-card rounded-lg"
-            onclick={() => (previewSheetOpen = true)}
-          >
-            <FileText class="size-3.5" aria-hidden="true" />
-            Ver currículo
-            {#if previewPageBadge}
-              <span class="text-muted-foreground font-normal tabular-nums"
-                >· {previewPageBadge}</span
-              >
-            {/if}
-          </Button>
-        </div>
-      {:else if previewHidden}
-        <div class="flex items-center justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            class="bg-card rounded-lg"
-            onclick={() => setPreviewHidden(false)}
-          >
-            <PanelRightOpen class="size-3.5" aria-hidden="true" />
-            Mostrar prévia
-            {#if previewPageBadge}
-              <span class="text-muted-foreground font-normal tabular-nums"
-                >· {previewPageBadge}</span
-              >
-            {/if}
-          </Button>
-        </div>
-      {/if}
-
       {#if step === 'job'}
         <JobInputStep
           {application}
@@ -481,11 +475,42 @@
     {/if}
   </div>
 
-  {#if showDesktopSplit}
-    <aside class="sticky top-0 min-w-0" data-workspace-preview-column>
-      {#if loading}
+  {#if desktopColumn}
+    <aside
+      class="sticky top-0 h-dvh min-w-0 overflow-hidden"
+      data-workspace-preview-column
+      data-state={previewExpanded ? 'expanded' : 'rail'}
+    >
+      {#if !previewExpanded}
+        <button
+          type="button"
+          data-workspace-preview-rail
+          disabled={!previewData}
+          onclick={openPreviewFromRail}
+          aria-label={previewDockable ? 'Mostrar prévia do currículo' : 'Ver currículo'}
+          title={previewDockable ? 'Mostrar prévia do currículo' : 'Ver currículo'}
+          class="border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/50 flex h-full w-full flex-col items-center gap-3 border-l pt-5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:pointer-events-none"
+        >
+          <FileText class="size-4 shrink-0" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            class="rotate-180 text-xs font-medium [writing-mode:vertical-rl]"
+          >
+            Currículo
+          </span>
+          {#if previewPageBadge}
+            <span
+              aria-hidden="true"
+              class="text-muted-foreground/80 rotate-180 text-[11px] tabular-nums [writing-mode:vertical-rl]"
+            >
+              {previewPageBadge}
+            </span>
+          {/if}
+        </button>
+      {:else if loading}
+        <!-- Sized to the open column so the slide-in reveals it instead of squeezing it. -->
         <div
-          class="border-border bg-card flex h-dvh flex-col gap-4 border-l p-5"
+          class="border-border bg-card flex h-dvh w-[45cqw] flex-col gap-4 border-l p-5"
           aria-hidden="true"
         >
           <Skeleton class="h-6 w-40 rounded-md" />
@@ -493,6 +518,7 @@
         </div>
       {:else if previewData}
         <ResumePreviewPanel
+          class="w-[45cqw]"
           mode={previewMode}
           data={previewData}
           sectionOrder={previewSectionOrder}
@@ -510,7 +536,7 @@
   {/if}
 </div>
 
-{#if !isDesktop && previewData}
+{#if showPreviewSheet && previewData}
   <Sheet.Root bind:open={previewSheetOpen}>
     <Sheet.Content
       side="right"

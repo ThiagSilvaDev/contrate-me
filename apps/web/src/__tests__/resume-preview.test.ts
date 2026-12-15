@@ -483,9 +483,12 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     expect(target.querySelector('article[aria-label="Documento do currículo"]')).toBeNull();
     expect(window.localStorage.getItem(PREVIEW_HIDDEN_STORAGE_KEY)).toBe('true');
 
-    const showBtn = [...target.querySelectorAll('button')].find((btn) =>
-      /Mostrar prévia/.test(btn.textContent ?? '')
+    // Hiding collapses the column into the rail, which brings it back.
+    expect(target.querySelector('[data-workspace-layout="rail"]')).toBeTruthy();
+    const showBtn = target.querySelector<HTMLButtonElement>(
+      '[data-workspace-preview-rail][aria-label="Mostrar prévia do currículo"]'
     )!;
+    expect(showBtn).toBeTruthy();
     showBtn.click();
     await flushUi();
 
@@ -495,7 +498,7 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     expect(window.localStorage.getItem(PREVIEW_HIDDEN_STORAGE_KEY)).toBe('false');
   });
 
-  it('shows Master Profile preview on Vaga/Diagnóstico and PDF or HTML fallback on Word & PDF', async () => {
+  it('expands the preview on Revisão and Word & PDF and keeps it as a rail on Vaga/Diagnóstico', async () => {
     const { target } = await mountWorkspace({
       status: 'generated',
       hasDocx: true,
@@ -508,16 +511,49 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     const iframes = target.querySelectorAll('iframe[title="Prévia do currículo em PDF"]');
     expect(iframes).toHaveLength(1);
 
-    // Switching to Vaga shows the untouched Master Profile preview.
-    const vagaStepBtn = [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((btn) =>
-      /Etapa 1: Vaga/.test(btn.getAttribute('aria-label') ?? '')
+    expect(target.querySelector('[data-workspace-layout="split"]')).toBeTruthy();
+
+    const stepButton = (label: RegExp) =>
+      [...target.querySelectorAll<HTMLButtonElement>('nav button')].find((btn) =>
+        label.test(btn.getAttribute('aria-label') ?? '')
+      )!;
+
+    // Vaga and Diagnóstico collapse the column into a slim rail: it stays in place, so the
+    // preview never pops in from nowhere when the review starts.
+    for (const label of [/Etapa 1: Vaga/, /Etapa 2: Diagnóstico/]) {
+      stepButton(label).click();
+      await flushUi();
+      expect(target.querySelector('[data-workspace-layout="rail"]')).toBeTruthy();
+      expect(
+        target.querySelector('[data-workspace-preview-column]')?.getAttribute('data-state')
+      ).toBe('rail');
+      expect(document.querySelector('article[aria-label="Documento do currículo"]')).toBeNull();
+    }
+
+    // On desktop the rail replaces the header link and opens the untouched profile in a Sheet.
+    expect(
+      [...target.querySelectorAll('header button')].some((btn) =>
+        /Ver currículo/.test(btn.textContent ?? '')
+      )
+    ).toBe(false);
+    const toggleBtn = target.querySelector<HTMLButtonElement>(
+      '[data-workspace-preview-rail][aria-label="Ver currículo"]'
     )!;
-    vagaStepBtn.click();
+    expect(toggleBtn).toBeTruthy();
+    toggleBtn.click();
     await flushUi();
 
-    const preview = target.querySelector('article[aria-label="Documento do currículo"]')!;
+    const sheet = document.querySelector('[data-slot="sheet-content"][data-side="right"]')!;
+    const preview = sheet.querySelector('article[aria-label="Documento do currículo"]')!;
     expect(preview.textContent).toContain('Desenvolveu APIs REST em Node.js.');
     expect(preview.querySelector('[data-preview-change]')).toBeNull();
+
+    // Moving to a docked step closes the Sheet and expands the column again.
+    stepButton(/Etapa 4: Word/).click();
+    await flushUi();
+    expect(document.querySelector('[data-slot="sheet-content"]')).toBeNull();
+    expect(target.querySelector('[data-workspace-layout="split"]')).toBeTruthy();
+    expect(target.querySelectorAll('iframe[title="Prévia do currículo em PDF"]')).toHaveLength(1);
   });
 
   it('falls back to HTML preview with a note on Word & PDF when pdfExportError is set', async () => {
