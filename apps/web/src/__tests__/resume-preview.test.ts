@@ -334,6 +334,31 @@ describe('buildPreviewHighlights', () => {
     expect(updated.experienceBullets.get('exp-1')?.[0]).toBeNull();
     expect(updated.summary?.kind).toBe('edited');
   });
+
+  it('highlights name and contact edits separately and ignores legacy headline edits', () => {
+    const profile = createProfile();
+    const plan = createPlan();
+
+    plan.resumeEdits = { basics: { headline: 'Título legado' } };
+    const headlineOnly = buildPreviewHighlights(profile, plan);
+    expect(headlineOnly.basicsName).toBeNull();
+    expect(headlineOnly.basicsContact).toBeNull();
+
+    plan.resumeEdits = { basics: { email: 'outro-email@exemplo.com' } };
+    const contactOnly = buildPreviewHighlights(profile, plan);
+    expect(contactOnly.basicsName).toBeNull();
+    expect(contactOnly.basicsContact).toMatchObject({
+      kind: 'edited',
+      targetId: 'resume-details-title',
+      tab: 'details'
+    });
+
+    plan.resumeEdits = { basics: { fullName: 'Outro Nome Completo' } };
+    const nameOnly = buildPreviewHighlights(profile, plan);
+    expect(nameOnly.basicsName).toMatchObject({ kind: 'edited', tab: 'details' });
+    expect(nameOnly.basicsContact).toBeNull();
+    expect(nameOnly.count).toBe(contactOnly.count);
+  });
 });
 
 describe('ApplicationWorkspacePage live résumé preview', () => {
@@ -370,11 +395,18 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     expect(preview().textContent).toContain(
       'Arquitetou APIs REST de alta escala em Node.js e TypeScript.'
     );
-    const bulletHighlight = preview().querySelector<HTMLButtonElement>(
+    const bulletHighlight = preview().querySelector<HTMLElement>(
       '[data-preview-target="review-item-b-1"]'
     );
     expect(bulletHighlight).toBeTruthy();
     expect(bulletHighlight!.dataset.previewChange).toBe('ai');
+    // Keyboard-focusable button whose accessible name keeps the bullet text.
+    expect(bulletHighlight!.getAttribute('role')).toBe('button');
+    expect(bulletHighlight!.tabIndex).toBe(0);
+    expect(bulletHighlight!.hasAttribute('aria-label')).toBe(false);
+    expect(bulletHighlight!.querySelector('.sr-only')?.textContent).toContain(
+      'clique para revisar'
+    );
 
     // Clicking the highlighted bullet scrolls the right panel to the review item and flashes it.
     const bulletRow = document.getElementById('review-item-b-1')!;
@@ -383,6 +415,13 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     await flushUi();
     expect(scrollSpy).toHaveBeenCalledTimes(1);
     expect(bulletRow.classList.contains('review-flash')).toBe(true);
+
+    // Enter and Space activate it too; other keys do not.
+    for (const key of ['Enter', ' ', 'a']) {
+      bulletHighlight!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      await flushUi();
+    }
+    expect(scrollSpy).toHaveBeenCalledTimes(3);
 
     // Undo the AI change in InteractiveReviewStep by choosing "Original".
     const originalBtn = [...bulletRow.querySelectorAll('button')].find((btn) =>

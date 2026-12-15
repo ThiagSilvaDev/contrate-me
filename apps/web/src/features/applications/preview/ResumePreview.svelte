@@ -36,6 +36,12 @@
       : 'border-l-2 border-success/65 bg-success/8 hover:bg-success/14 focus-visible:ring-success/30';
   }
 
+  function handleHighlightKeydown(event: KeyboardEvent, change: PreviewChange): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onSelectHighlight?.(change);
+  }
+
   const contacts = $derived(
     joinParts([data.basics.email, data.basics.phone, data.basics.location])
   );
@@ -88,20 +94,28 @@
 
 {#snippet interactive(change: PreviewChange | null | undefined, content: Snippet)}
   {#if change}
-    <button
-      type="button"
+    <!--
+      A native <button> may only hold phrasing content, but the highlighted blocks
+      contain headings and paragraphs, so this is a div with button semantics.
+      The visible content stays the accessible name; the cue is appended for
+      screen readers instead of replacing it via aria-label.
+    -->
+    <div
+      role="button"
+      tabindex="0"
       title={change.label}
-      aria-label={change.label}
       data-preview-change={change.kind}
       data-preview-target={change.targetId}
       onclick={() => onSelectHighlight?.(change)}
+      onkeydown={(event) => handleHighlightKeydown(event, change)}
       class={[
-        '-mx-1.5 block w-[calc(100%+0.75rem)] rounded-r-sm px-1.5 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+        '-mx-1.5 block w-[calc(100%+0.75rem)] cursor-pointer rounded-r-sm px-1.5 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
         highlightClass(change.kind)
       ]}
     >
       {@render content()}
-    </button>
+      <span class="sr-only"> ({change.label})</span>
+    </div>
   {:else}
     {@render content()}
   {/if}
@@ -134,7 +148,7 @@
             {data.basics.fullName}
           </h3>
         {/snippet}
-        {@render interactive(highlights?.basicsDetails, nameBlock)}
+        {@render interactive(highlights?.basicsName, nameBlock)}
       {/if}
 
       {#if data.basics.headline.trim()}
@@ -155,7 +169,7 @@
             {/if}
           </div>
         {/snippet}
-        {@render interactive(highlights?.basicsDetails, contactBlock)}
+        {@render interactive(highlights?.basicsContact, contactBlock)}
       {/if}
     </header>
 

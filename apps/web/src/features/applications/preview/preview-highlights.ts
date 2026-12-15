@@ -25,7 +25,8 @@ export interface PreviewChange {
 
 export interface PreviewHighlights {
   headline: PreviewChange | null;
-  basicsDetails: PreviewChange | null;
+  basicsName: PreviewChange | null;
+  basicsContact: PreviewChange | null;
   summary: PreviewChange | null;
   experienceHeaders: Map<string, PreviewChange>;
   experienceBullets: Map<string, (PreviewChange | null)[]>;
@@ -117,13 +118,26 @@ export function buildPreviewHighlights(
       : null
   );
 
-  const basicsDetails = track(
-    hasRecordEdits(profile.basics, plan.resumeEdits?.basics, ['headline'])
+  // The name and the contact lines render as separate blocks, so each gets its
+  // own highlight instead of one change appearing twice in the preview.
+  const basicsEdits = plan.resumeEdits?.basics;
+  const basicsName = track(
+    hasRecordEdits(profile.basics, basicsEdits && { fullName: basicsEdits.fullName })
       ? {
           kind: 'edited',
           targetId: 'resume-details-title',
           tab: 'details',
-          label: 'Dados de identificação ou contato editados — clique para revisar'
+          label: 'Nome editado — clique para revisar'
+        }
+      : null
+  );
+  const basicsContact = track(
+    hasRecordEdits(profile.basics, basicsEdits, ['headline', 'fullName'])
+      ? {
+          kind: 'edited',
+          targetId: 'resume-details-title',
+          tab: 'details',
+          label: 'Dados de contato editados — clique para revisar'
         }
       : null
   );
@@ -275,7 +289,8 @@ export function buildPreviewHighlights(
 
   return {
     headline,
-    basicsDetails,
+    basicsName,
+    basicsContact,
     summary,
     experienceHeaders,
     experienceBullets,
