@@ -304,7 +304,7 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.7 Settings
 
-- `defaultModel` ∈ {`deepseek-flash`, `deepseek-v4-pro`}; `defaultReasoning` ∈ {`off`, `low`, `high`, `max`}.
+- `defaultModel` is always `deepseek-flash` (stored `deepseek-v4-pro` values migrate to it); `defaultReasoning` ∈ {`off`, `low`, `high`, `max`}.
 - API key source is reported as `database | env | none`; the key itself is never returned (only `hasApiKey` and a masked value).
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
 

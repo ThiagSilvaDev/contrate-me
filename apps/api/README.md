@@ -42,7 +42,7 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | `ARTIFACTS_DIR`              | `./data/artifacts`         | Generated Word and PDF storage        |
 | `DEEPSEEK_API_KEY`           | _(empty)_                  | DeepSeek key; can also be set in-app  |
 | `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` | OpenAI-compatible endpoint            |
-| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | `deepseek-flash` or `deepseek-v4-pro` |
+| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | The only supported model              |
 | `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`         |
 
 `GET /api/settings` never returns the key itself, only whether it is present, where it came from, and a masked value.

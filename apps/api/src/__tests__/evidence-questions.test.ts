@@ -263,13 +263,13 @@ describe('evidence questions routes', () => {
     const generated = await ctx.app.inject({
       method: 'POST',
       url: `${path}/evidence-questions`,
-      payload: { model: 'deepseek-v4-pro', reasoning: 'high' }
+      payload: { model: 'deepseek-flash', reasoning: 'high' }
     });
     expect(generated.statusCode).toBe(200);
     expect(generated.json().evidenceQuestions.questions).toHaveLength(2);
     const call = vi.mocked(ctx.deepseek.askEvidenceQuestions).mock.calls[0]!;
     expect(call[2].requirements.map(({ id }) => id)).toEqual(['requirement-1', 'requirement-2']);
-    expect(call[3]).toEqual({ model: 'deepseek-v4-pro', reasoning: 'high' });
+    expect(call[3]).toEqual({ model: 'deepseek-flash', reasoning: 'high' });
 
     const answered = await ctx.app.inject({
       method: 'PATCH',

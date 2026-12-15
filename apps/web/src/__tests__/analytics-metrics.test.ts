@@ -162,7 +162,7 @@ describe('analytics-metrics helpers', () => {
       createSummary('2', 'generated', {
         matchScore: 84,
         densityPreset: 'compact',
-        modelUsed: 'deepseek-v4-pro'
+        modelUsed: 'deepseek-flash'
       }),
       createSummary('3', 'reviewing', {
         matchScore: 70,
@@ -172,7 +172,7 @@ describe('analytics-metrics helpers', () => {
       createSummary('4', 'failed', {
         matchScore: 45,
         densityPreset: 'compact',
-        modelUsed: 'deepseek-v4-pro'
+        modelUsed: 'deepseek-flash'
       }),
       createSummary('5', 'draft', {
         matchScore: null,

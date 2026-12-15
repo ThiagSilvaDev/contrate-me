@@ -16,7 +16,7 @@ describe('shared snapshots', () => {
     const pending = new Promise<SettingsResponse>((done) => (resolve = done));
     vi.mocked(api.getSettings).mockReturnValueOnce(pending);
     const old = { defaultModel: 'deepseek-flash' } as SettingsResponse;
-    const saved = { defaultModel: 'deepseek-v4-pro' } as SettingsResponse;
+    const saved = { defaultModel: 'deepseek-flash', defaultReasoning: 'high' } as SettingsResponse;
 
     const first = appState.loadSettings();
     const second = appState.loadSettings();

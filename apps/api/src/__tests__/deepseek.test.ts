@@ -217,9 +217,9 @@ describe('DeepSeekService', () => {
   ] as const)(
     'builds a JSON-mode request with reasoning %s',
     (reasoning, thinking, effort, temperature, maxTokens) => {
-      const choice: ModelChoice = { model: 'deepseek-v4-pro', reasoning };
+      const choice: ModelChoice = { model: 'deepseek-flash', reasoning };
       const first = completionRequest(choice, [], false);
-      expect(first).toMatchObject({ model: 'deepseek-v4-pro', thinking, max_tokens: maxTokens });
+      expect(first).toMatchObject({ model: 'deepseek-flash', thinking, max_tokens: maxTokens });
       expect(first.response_format).toEqual({ type: 'json_object' });
       expect(first.reasoning_effort).toBe(effort);
       expect(first.temperature).toBe(temperature);

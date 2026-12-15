@@ -88,7 +88,7 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 
 ### ADR-04: DeepSeek Multi-Model Support
 
-- **Decision**: Use DeepSeek's OpenAI-compatible API. A model choice is a model (`deepseek-flash`, fast and cheap, or `deepseek-v4-pro`, more capable) plus a thinking level (`reasoning`: `off | low | high | max`), selectable globally (settings) and per application.
+- **Decision**: Use DeepSeek's OpenAI-compatible API. Every AI step runs on `deepseek-flash`; the only choice is its thinking level (`reasoning`: `off | low | high | max`), selectable globally (settings) and per message. `deepseek-v4-pro` was dropped: stored rows, settings, and old clients that name it map to Flash with thinking `high`.
 - **Nuance**: every request uses `response_format: json_object`. Thinking is a request parameter (`thinking: {type: enabled | disabled}` plus `reasoning_effort`); with thinking off the request also sends `temperature: 0.2`, which thinking mode ignores. Thinking answers also return `reasoning_content`, which is stored with the plan. Both modes go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
 - **Migration**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. Migration 15 rewrites stored values (`deepseek-chat` → Flash with thinking off, `deepseek-reasoner` → Flash with thinking `high`), and `DeepSeekModelSchema` coerces the old IDs from older clients and `.env` files the same way.
 
@@ -322,15 +322,15 @@ flowchart LR
 
 ## 6. Configuration
 
-| Variable                     | Default                    | Notes                                                             |
-| ---------------------------- | -------------------------- | ----------------------------------------------------------------- |
-| `PORT` / `HOST`              | `3001` / `127.0.0.1`       | Keep loopback-only                                                |
-| `DATABASE_PATH`              | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root               |
-| `ARTIFACTS_DIR`              | `./data/artifacts`         | Word and PDF output                                               |
-| `DEEPSEEK_API_KEY`           | —                          | Alternatively stored via Settings (DB); never returned            |
-| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` |                                                                   |
-| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | Or `deepseek-v4-pro`; overridable in Settings and per application |
-| `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`; overridable like the model         |
+| Variable                     | Default                    | Notes                                                     |
+| ---------------------------- | -------------------------- | --------------------------------------------------------- |
+| `PORT` / `HOST`              | `3001` / `127.0.0.1`       | Keep loopback-only                                        |
+| `DATABASE_PATH`              | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root       |
+| `ARTIFACTS_DIR`              | `./data/artifacts`         | Word and PDF output                                       |
+| `DEEPSEEK_API_KEY`           | —                          | Alternatively stored via Settings (DB); never returned    |
+| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` |                                                           |
+| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | The only supported model; legacy IDs map to it            |
+| `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`; overridable like the model |
 
 `.env` is loaded from the repo root (and by `mise`). `.env` and `data/` are never committed.
 

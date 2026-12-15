@@ -8,7 +8,7 @@ Your data stays on your machine: profile and applications live in a local SQLite
 
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Cascading job extraction**: HTTP fetch with `schema.org/JobPosting` JSON-LD and Mozilla Readability, a headless Playwright fallback for JS-heavy sites, and a manual-paste prompt when a login wall or bot challenge blocks extraction.
-- **Truthful AI tailoring**: `deepseek-flash` (fast and cheap) or `deepseek-v4-pro` (more capable), each with optional thinking that leaves an inspectable reasoning trace. Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
+- **Truthful AI tailoring**: `deepseek-flash` with a selectable thinking level that leaves an inspectable reasoning trace. Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
 - **Interactive review**: see the match score, select sections and bullets, refine AI proposals, and edit the résumé for this application.
 - **Word and PDF**: download the editable `.docx`, inspect its extracted text, and preview or download the PDF. The layout supports normal and compact density and a configurable section order.
 

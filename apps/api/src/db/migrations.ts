@@ -474,6 +474,19 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
         sqlite.exec('ALTER TABLE applications ADD COLUMN evidence_questions_json TEXT');
       }
     }
+  },
+  {
+    version: 17,
+    name: 'drop_deepseek_v4_pro',
+    // Every AI step now runs on Flash: rows and settings that named Pro keep
+    // their thinking level and switch to Flash.
+    up: (sqlite) => {
+      sqlite.exec(`
+        UPDATE applications SET model_used = 'deepseek-flash' WHERE model_used = 'deepseek-v4-pro';
+        UPDATE app_settings SET value = 'deepseek-flash'
+          WHERE key = 'defaultModel' AND value = 'deepseek-v4-pro';
+      `);
+    }
   }
 ];
 

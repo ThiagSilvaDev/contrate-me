@@ -317,7 +317,7 @@
           <div class="flex items-center gap-2">
             <Cpu class="text-primary h-5 w-5" aria-hidden="true" />
             <h3 class="text-card-foreground text-base font-semibold">
-              DeepSeek API & Modelo Padrão
+              DeepSeek API & Raciocínio Padrão
             </h3>
           </div>
           {#if hasUnsavedChanges}

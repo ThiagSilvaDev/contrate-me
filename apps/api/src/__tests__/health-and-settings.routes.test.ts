@@ -29,11 +29,11 @@ describe('Health and settings routes', () => {
     const settingsRes = await ctx.app.inject({
       method: 'PUT',
       url: '/api/settings',
-      payload: { defaultModel: 'deepseek-v4-pro', defaultReasoning: 'high' }
+      payload: { defaultModel: 'deepseek-flash', defaultReasoning: 'high' }
     });
     expect(settingsRes.statusCode).toBe(200);
     expect(settingsRes.json()).toMatchObject({
-      defaultModel: 'deepseek-v4-pro',
+      defaultModel: 'deepseek-flash',
       defaultReasoning: 'high'
     });
 
@@ -43,6 +43,14 @@ describe('Health and settings routes', () => {
       payload: { defaultModel: 'deepseek-chat' }
     });
     expect(legacyRes.json().defaultModel).toBe('deepseek-flash');
+
+    // The dropped Pro model maps to Flash with high thinking.
+    const proRes = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { defaultModel: 'deepseek-v4-pro' }
+    });
+    expect(proRes.json()).toMatchObject({ defaultModel: 'deepseek-flash' });
   });
 
   it('persists and normalizes defaultSectionOrder via PUT and GET /api/settings', async () => {

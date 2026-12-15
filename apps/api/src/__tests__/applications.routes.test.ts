@@ -170,7 +170,8 @@ describe('Applications routes', () => {
     });
     expect(createRes.statusCode).toBe(201);
     const appId = createRes.json().id as string;
-    expect(createRes.json()).toMatchObject({ modelUsed: 'deepseek-v4-pro', reasoningUsed: 'max' });
+    // The dropped Pro model is accepted from old clients and runs on Flash.
+    expect(createRes.json()).toMatchObject({ modelUsed: 'deepseek-flash', reasoningUsed: 'max' });
 
     const proposeRes = await ctx.app.inject({
       method: 'POST',
