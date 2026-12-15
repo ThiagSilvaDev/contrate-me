@@ -54,10 +54,11 @@ import {
   readArtifact,
   sanitizeFilename
 } from './artifact-storage.js';
-import type {
-  DeepSeekClientInterface,
-  ResumeSizeTarget,
-  PromptInstructionSkill
+import {
+  candidateAnswers,
+  type DeepSeekClientInterface,
+  type ResumeSizeTarget,
+  type PromptInstructionSkill
 } from './ai/index.js';
 import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
@@ -107,7 +108,7 @@ function modelColumns(choice: ModelChoice): Pick<ApplicationRow, 'modelUsed' | '
 }
 
 /** The configured length goal, measured in the density this application last used. */
-function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
+export function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
   return {
     targetPages: getTargetPages(db),
     densityPreset: row.densityPreset === 'compact' ? 'compact' : 'normal'
@@ -141,17 +142,17 @@ function chooseInstructionSkills(
 }
 
 /** The writing preferences sent to the proposal and refinement steps. */
-function rowInstructionSkills(row: ApplicationRow): PromptInstructionSkill[] {
+export function rowInstructionSkills(row: ApplicationRow): PromptInstructionSkill[] {
   return applicationRepo
     .appliedInstructionSkillSnapshots(row)
     .map(({ name, body }) => ({ name, body }));
 }
 
-function rowFit(row: ApplicationRow): FitAssessment | null {
+export function rowFit(row: ApplicationRow): FitAssessment | null {
   return applicationRepo.parseJsonOrNull<FitAssessment>(row.fitAssessmentJson);
 }
 
-function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
+export function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
   const jobAnalysis = applicationRepo.parseJobAnalysis(row.jobAnalysisJson);
   if (!jobAnalysis) {
     throw new HttpError(400, 'Análise da vaga ausente para esta candidatura.');
@@ -565,7 +566,10 @@ export class ApplicationService {
       model,
       storedFit ?? undefined,
       sizeTarget(db, row),
-      rowInstructionSkills(row)
+      rowInstructionSkills(row),
+      candidateAnswers(
+        applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
+      )
     );
     // Without a prior diagnosis the proposal assessed the requirements itself.
     const legacyFit = fitFromPlan(plan);

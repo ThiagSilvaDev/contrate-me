@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ChatCard,
+  ChatMessage,
+  ChatThread,
+  ChatTurnEvent,
+  TailoringPlan
+} from '@contrate-me/shared';
+import { ApplicationService } from '../services/application-service.js';
+import { ChatService } from '../services/chat-service.js';
+import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
+
+const JOB_TEXT =
+  'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
+
+function parseEvents(body: string): ChatTurnEvent[] {
+  return body
+    .split('\n\n')
+    .map((chunk) => chunk.trim())
+    .filter((chunk) => chunk.startsWith('data: '))
+    .map((chunk) => JSON.parse(chunk.slice('data: '.length)) as ChatTurnEvent);
+}
+
+function messagesOf(events: ChatTurnEvent[]): ChatMessage[] {
+  return events.flatMap((event) => (event.type === 'message' ? [event.message] : []));
+}
+
+function cardsOf<K extends ChatCard['kind']>(messages: ChatMessage[], kind: K) {
+  return messages.flatMap(({ cards }) =>
+    cards.filter((card): card is Extract<ChatCard, { kind: K }> => card.kind === kind)
+  );
+}
+
+describe('Chat routes', () => {
+  let ctx: TestAppContext;
+
+  beforeEach(async () => {
+    ctx = await createTestApp();
+    await populateTestProfile(ctx.app);
+  });
+
+  afterEach(async () => {
+    await ctx.cleanup();
+  });
+
+  async function send(url: string, payload: object) {
+    const res = await ctx.app.inject({ method: 'POST', url, payload });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/event-stream');
+    return parseEvents(res.body);
+  }
+
+  async function startApplication() {
+    const events = await send('/api/applications/chat', { text: JOB_TEXT });
+    const id = messagesOf(events)[0]!.applicationId;
+    return { id, events };
+  }
+
+  async function thread(id: string): Promise<ChatThread> {
+    const res = await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}/chat` });
+    expect(res.statusCode).toBe(200);
+    return res.json();
+  }
+
+  it('runs a new application from the job text to the evidence questions', async () => {
+    const { id, events } = await startApplication();
+    const messages = messagesOf(events);
+
+    expect(messages.map(({ role }) => role)).toEqual([
+      'user',
+      'assistant',
+      'assistant',
+      'assistant'
+    ]);
+    expect(messages[0]!.text).toBe(JOB_TEXT);
+    expect(cardsOf(messages, 'job')).toHaveLength(1);
+    expect(cardsOf(messages, 'fit')[0]!.fit.matchScore).toBe(83);
+    expect(cardsOf(messages, 'questions')[0]!.questions.map(({ id: qid }) => qid)).toEqual([
+      'question-1',
+      'question-2'
+    ]);
+    const done = events.at(-1)!;
+    expect(done.type).toBe('done');
+    // No draft yet: the chat waits for answers or "pode seguir".
+    expect(done.type === 'done' && done.application.tailoringPlan).toBeNull();
+    expect(ctx.deepseek.proposeTailoring).not.toHaveBeenCalled();
+
+    const stored = await thread(id);
+    expect(stored.messages).toHaveLength(4);
+    expect(stored.checkpoints).toEqual([]);
+  });
+
+  it('reports a failed start without storing anything', async () => {
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/applications/chat',
+      payload: { text: 'curta' }
+    });
+    const events = parseEvents(res.body);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({ type: 'error' });
+    const list = await ctx.app.inject({ method: 'GET', url: '/api/applications' });
+    expect(list.json()).toEqual([]);
+  });
+
+  it('turns answers into profile suggestions, drafts, edits, restores and exports', async () => {
+    const { id } = await startApplication();
+
+    // An answer is saved on the application and polished into a suggestion card.
+    const answered = messagesOf(
+      await send(`/api/applications/${id}/chat`, { text: 'Usei Docker no deploy da API.' })
+    );
+    const suggestion = cardsOf(answered, 'profile_suggestion')[0]!;
+    expect(suggestion.questionId).toBe('question-1');
+    expect(ctx.deepseek.polishEvidenceAnswer).toHaveBeenCalledTimes(1);
+    const profileBefore = (await ctx.app.inject({ method: 'GET', url: '/api/profile' })).json();
+
+    // "pode seguir" drafts, passing the answer as evidence for this application.
+    const drafted = messagesOf(await send(`/api/applications/${id}/chat`, { text: 'pode seguir' }));
+    const draft = cardsOf(drafted, 'changes')[0]!;
+    expect(draft.draft).toBe(true);
+    expect(draft.changes.length).toBeGreaterThan(0);
+    const proposeArgs = vi.mocked(ctx.deepseek.proposeTailoring).mock.calls[0]!;
+    expect(proposeArgs[6]).toEqual([
+      expect.objectContaining({ id: 'question-1', answer: 'Usei Docker no deploy da API.' })
+    ]);
+    // Nothing reached the Master Profile without the explicit action.
+    const profileAfter = (await ctx.app.inject({ method: 'GET', url: '/api/profile' })).json();
+    expect(profileAfter).toEqual(profileBefore);
+
+    // An edit applies at once and checkpoints the new plan.
+    const editEvents = await send(`/api/applications/${id}/chat`, {
+      text: 'encurte o resumo',
+      reasoning: 'high'
+    });
+    const edit = cardsOf(messagesOf(editEvents), 'changes')[0]!;
+    expect(edit.beforeCheckpointId).toBe(draft.checkpointId);
+    expect(edit.changes).toEqual([
+      expect.objectContaining({ itemId: 'summary', after: 'Resumo encurtado.' })
+    ]);
+    const chatCall = vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)!;
+    expect(chatCall[1]).toEqual({ model: 'deepseek-flash', reasoning: 'high' });
+    expect(chatCall[0].conversation.at(-1)?.text).not.toBe('encurte o resumo');
+
+    // "Desfazer" restores the draft as a new checkpoint; nothing is deleted.
+    const restored = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat/restore`,
+      payload: { checkpointId: draft.checkpointId }
+    });
+    expect(restored.statusCode).toBe(200);
+    const restoredBody = restored.json();
+    const restoredPlan = restoredBody.application.tailoringPlan as TailoringPlan;
+    expect(restoredPlan.summary.finalText).not.toBe('Resumo encurtado.');
+    expect(restoredBody.checkpoints.map(({ origin }: { origin: string }) => origin)).toEqual([
+      'ai',
+      'ai',
+      'restore'
+    ]);
+    expect(restoredBody.messages[0].cards[0]).toMatchObject({
+      kind: 'restore',
+      restoredCheckpointId: draft.checkpointId
+    });
+
+    // A manual text fix is its own checkpoint.
+    const manual = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat/manual-edit`,
+      payload: { itemId: 'summary', text: 'Resumo escrito por mim.' }
+    });
+    expect(manual.statusCode).toBe(200);
+    expect(manual.json().application.tailoringPlan.summary).toMatchObject({
+      decision: 'edited',
+      finalText: 'Resumo escrito por mim.'
+    });
+    expect(manual.json().checkpoints.at(-1)).toMatchObject({ origin: 'manual', changeCount: 1 });
+
+    // Word & PDF only when asked.
+    expect(ctx.pdfExporter).not.toHaveBeenCalled();
+    const exported = messagesOf(
+      await send(`/api/applications/${id}/chat`, { command: 'generate' })
+    );
+    expect(exported[0]).toMatchObject({ role: 'user', text: 'Gerar Word & PDF.' });
+    expect(cardsOf(exported, 'documents')[0]).toMatchObject({ hasDocx: true, hasPdf: true });
+  });
+
+  it('posts a failed turn as an error bubble and retries without a new user message', async () => {
+    const { id } = await startApplication();
+    vi.mocked(ctx.deepseek.chatTurn).mockRejectedValueOnce(new Error('DeepSeek fora do ar'));
+    const failed = messagesOf(await send(`/api/applications/${id}/chat`, { text: 'o que falta?' }));
+    expect(failed.at(-1)).toMatchObject({ role: 'assistant', status: 'error' });
+    expect(cardsOf(failed, 'error')[0]!.message).toBe('DeepSeek fora do ar');
+
+    const before = (await thread(id)).messages.length;
+    const retried = messagesOf(await send(`/api/applications/${id}/chat`, { retry: true }));
+    expect(retried.map(({ role }) => role)).toEqual(['assistant']);
+    expect((await thread(id)).messages).toHaveLength(before + 1);
+    expect(vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)![0].message).toBe('o que falta?');
+  });
+
+  it('gives applications drafted before the chat their plan as the first checkpoint', async () => {
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/applications',
+      payload: { rawJobText: JOB_TEXT }
+    });
+    const id = created.json().id as string;
+    await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+
+    const first = await thread(id);
+    expect(first.messages).toEqual([]);
+    expect(first.checkpoints).toEqual([expect.objectContaining({ origin: 'initial' })]);
+    expect((await thread(id)).checkpoints).toHaveLength(1);
+  });
+
+  it('answers 404 for unknown applications', async () => {
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/applications/missing/chat',
+      payload: { text: 'oi' }
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('Chat service', () => {
+  it('drops an edit when the turn is stopped and marks the message interrupted', async () => {
+    const ctx = await createTestApp();
+    try {
+      await populateTestProfile(ctx.app);
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/applications',
+        payload: { rawJobText: JOB_TEXT }
+      });
+      const id = created.json().id as string;
+      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+
+      // A service over the same database, with a model call the user stops.
+      const controller = new AbortController();
+      const answer = vi.mocked(ctx.deepseek.chatTurn).getMockImplementation()!;
+      const deepseek = {
+        ...ctx.deepseek,
+        chatTurn: vi.fn(async (...args: Parameters<typeof answer>) => {
+          controller.abort();
+          return answer(...args);
+        })
+      };
+      const applications = new ApplicationService({
+        db: ctx.db,
+        config: ctx.config,
+        scraper: ctx.scraper,
+        deepseek
+      });
+      const chat = new ChatService({ db: ctx.db, deepseek, applications });
+      const events: ChatTurnEvent[] = [];
+      await chat.runTurn(
+        id,
+        { text: 'encurte o resumo', references: [] },
+        (event) => events.push(event),
+        controller.signal
+      );
+
+      const stored = chat.getThread(id);
+      expect(stored.messages).toEqual([
+        expect.objectContaining({ role: 'user', status: 'interrupted' })
+      ]);
+      expect(stored.checkpoints.map(({ origin }) => origin)).toEqual(['initial']);
+      expect(applications.getById(id).tailoringPlan?.summary.finalText).not.toBe(
+        'Resumo encurtado.'
+      );
+      expect(events.some(({ type }) => type === 'done')).toBe(false);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});

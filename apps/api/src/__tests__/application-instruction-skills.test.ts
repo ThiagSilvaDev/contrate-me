@@ -63,8 +63,11 @@ describe('Skills on applications', () => {
       payload: { rawJobText: JOB_TEXT, ...payload }
     });
   // instructionSkills is the last argument of the writing steps.
-  const lastInstructionSkillsArg = (fn: (...args: never[]) => unknown): unknown =>
-    vi.mocked(fn).mock.calls.at(-1)?.at(-1);
+  // The skills follow the size target: 6th argument of a proposal, 9th of a refinement.
+  const lastInstructionSkillsArg = (fn: (...args: never[]) => unknown): unknown => {
+    const index = fn === ctx.deepseek.proposeTailoring ? 5 : 8;
+    return vi.mocked(fn).mock.calls.at(-1)?.[index];
+  };
 
   it('uses up to 3 enabled skills when instructionSkillIds is absent, and none for []', async () => {
     await populateTestProfile(ctx.app);

@@ -6,8 +6,10 @@ import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { DeepSeekService, type DeepSeekClientInterface } from './services/ai/index.js';
 import type { PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
+import { ChatService } from './services/chat-service.js';
 import { JobScraperService } from './services/scraper/index.js';
 import { registerApplicationRoutes } from './routes/applications.js';
+import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
@@ -56,6 +58,12 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
     pdfExporter: options.pdfExporter
   });
 
+  const chatService = new ChatService({
+    db: dbHandle.db,
+    deepseek,
+    applications: applicationService
+  });
+
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: 4 * 1024 * 1024
@@ -91,6 +99,7 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
   registerSettingsRoutes(app, dbHandle.db, config);
   registerInstructionSkillRoutes(app, dbHandle.db);
   registerApplicationRoutes(app, applicationService);
+  registerChatRoutes(app, chatService);
 
   app.addHook('onClose', async () => {
     dbHandle.close();

@@ -2,6 +2,9 @@ export {
   DeepSeekService,
   completionRequest,
   extractJsonString,
+  type ChatAction,
+  type ChatTurnContext,
+  type ChatTurnResult,
   type DeepSeekClientInterface,
   type DeepSeekServiceOptions,
   type ResumeSizeTarget,
@@ -29,6 +32,7 @@ export {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
+export { candidateAnswers, withAnswerEvidence, type CandidateAnswer } from './candidate-answers.js';
 export {
   evidenceQuestionsSchema,
   unsupportedSuggestionNumbers,

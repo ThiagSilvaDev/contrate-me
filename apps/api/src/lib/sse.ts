@@ -15,7 +15,8 @@ export function openSseStream<T>(reply: FastifyReply): SseStream<T> {
 
   return {
     send(event: T): void {
-      if (!reply.raw.writableEnded) {
+      // The client may have gone away (a stopped chat turn): writes are dropped.
+      if (!reply.raw.writableEnded && !reply.raw.destroyed) {
         reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
       }
     },

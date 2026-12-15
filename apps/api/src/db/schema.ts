@@ -154,6 +154,36 @@ export const applications = sqliteTable('applications', {
   updatedAt: text('updated_at').notNull()
 });
 
+/** The application chat, oldest first by `seq` (see `ChatMessage`). */
+export const applicationMessages = sqliteTable('application_messages', {
+  id: text('id').primaryKey(),
+  applicationId: text('application_id')
+    .notNull()
+    .references(() => applications.id, { onDelete: 'cascade' }),
+  seq: integer('seq').notNull(),
+  role: text('role').notNull(),
+  text: text('text').notNull().default(''),
+  status: text('status').notNull().default('ok'),
+  cardsJson: text('cards_json').notNull().default('[]'),
+  referencesJson: text('references_json').notNull().default('[]'),
+  createdAt: text('created_at').notNull()
+});
+
+/** A stored plan the chat can restore; every plan change adds one. */
+export const applicationCheckpoints = sqliteTable('application_checkpoints', {
+  id: text('id').primaryKey(),
+  applicationId: text('application_id')
+    .notNull()
+    .references(() => applications.id, { onDelete: 'cascade' }),
+  messageId: text('message_id'),
+  seq: integer('seq').notNull(),
+  origin: text('origin').notNull(),
+  label: text('label').notNull().default(''),
+  changeCount: integer('change_count').notNull().default(0),
+  planJson: text('plan_json').notNull(),
+  createdAt: text('created_at').notNull()
+});
+
 /** Imported SKILL.md files ("Skills de IA"), unrelated to the profile's skill categories. */
 export const instructionSkills = sqliteTable('instruction_skills', {
   id: text('id').primaryKey(),

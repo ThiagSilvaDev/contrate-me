@@ -6,12 +6,14 @@ import { vi } from 'vitest';
 import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
 import { buildApp } from '../app.js';
 import type { AppConfig } from '../config.js';
+import type { AppDatabase } from '../db/client.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
-import type { DeepSeekClientInterface } from '../services/ai/index.js';
+import type { ChatTurnContext, DeepSeekClientInterface } from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
 
 export interface TestAppContext {
   app: FastifyInstance;
+  db: AppDatabase;
   config: AppConfig;
   tempArtifactsDir: string;
   pdfExporter: PdfExporter;
@@ -163,6 +165,49 @@ export async function createTestApp(): Promise<TestAppContext> {
         refinementHistory: []
       })
     ),
+    // Edits shorten the summary; "pode seguir" drafts, "pdf" generates, the rest answers.
+    chatTurn: vi.fn(async ({ plan, message, questions }: ChatTurnContext) => {
+      const answers = questions
+        .filter(() => /docker/i.test(message))
+        .slice(0, 1)
+        .map(({ id }) => ({ questionId: id, answer: message }));
+      if (/pode seguir/i.test(message)) {
+        return {
+          action: 'draft' as const,
+          reply: 'Vou escrever o rascunho.',
+          rejections: [],
+          answers,
+          focus: {}
+        };
+      }
+      if (/pdf/i.test(message)) {
+        return {
+          action: 'generate' as const,
+          reply: 'Vou gerar os arquivos.',
+          rejections: [],
+          answers,
+          focus: {}
+        };
+      }
+      if (plan && /encurt/i.test(message)) {
+        const text = 'Resumo encurtado.';
+        return {
+          action: 'edit' as const,
+          reply: 'Encurtei o resumo.',
+          plan: { ...plan, summary: { ...plan.summary, proposed: text, finalText: text } },
+          rejections: [],
+          answers,
+          focus: {}
+        };
+      }
+      return {
+        action: 'answer' as const,
+        reply: 'Resposta da IA.',
+        rejections: [],
+        answers,
+        focus: {}
+      };
+    }),
     refineTailoring: vi.fn(
       async (
         _profile: FullProfile,
@@ -184,7 +229,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     buffer: Buffer.from('%PDF-1.4 test'),
     pageCount: 2
   }));
-  const { app } = buildApp({ config, deepseek, scraper, pdfExporter });
+  const { app, dbHandle } = buildApp({ config, deepseek, scraper, pdfExporter });
   await app.ready();
 
   const cleanup = async (): Promise<void> => {
@@ -194,6 +239,7 @@ export async function createTestApp(): Promise<TestAppContext> {
 
   return {
     app,
+    db: dbHandle.db,
     config,
     tempArtifactsDir,
     pdfExporter,

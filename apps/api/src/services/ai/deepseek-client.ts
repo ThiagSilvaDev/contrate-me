@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { ZodError, type z } from 'zod';
+import { z, ZodError } from 'zod';
 import {
   JobAnalysisSchema,
   MAX_JOB_TEXT_LENGTH,
@@ -13,6 +13,8 @@ import {
   resolveProposalText,
   resumeWordBudget,
   withPlanHeadline,
+  type ChatReference,
+  type ChatRole,
   type ModelChoice,
   type DensityPreset,
   type EvidenceQuestion,
@@ -20,9 +22,16 @@ import {
   type FitAssessment,
   type FullProfile,
   type JobAnalysis,
+  type RequirementFocus,
   type TailoringPlan,
   type TargetPages
 } from '@contrate-me/shared';
+import {
+  candidateAnswers,
+  candidateAnswersField,
+  withAnswerEvidence,
+  type CandidateAnswer
+} from './candidate-answers.js';
 import {
   projectProfile,
   type Evidence,
@@ -46,8 +55,11 @@ import {
   validateEvidenceSuggestion
 } from './evidence-questions.js';
 import {
+  CHAT_ACTIONS,
   analyzeJobPrompt,
   assessFitPrompt,
+  chatTurnPrompt,
+  noChatChangesFeedback,
   evidenceQuestionsPrompt,
   noRefinementChangesFeedback,
   polishEvidenceAnswerPrompt,
@@ -132,10 +144,13 @@ function proposedIds(patch: PlanPatch): Set<string> {
  */
 function initialProposal(
   profile: FullProfile,
-  masterProfile: ProjectedProfile,
+  projected: ProjectedProfile,
   keywords: string[],
-  timeline: Evidence[]
+  timelineItems: Evidence[],
+  answers: CandidateAnswer[] = []
 ) {
+  const { profile: masterProfile, general } = withAnswerEvidence(projected, answers);
+  const timeline = [...timelineItems, ...general];
   const apply = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
     applyPlanPatch(
       plan,
@@ -163,6 +178,82 @@ function initialProposal(
       return apply(start, patch);
     }
   };
+}
+
+/** The plan as the model sees it: effective texts, inclusions, order and selections. */
+function currentPlanPayload(plan: TailoringPlan, masterProfile: ProjectedProfile) {
+  const text = (item: TailoringPlan['summary']) => ({
+    included: item.included,
+    decision: item.decision,
+    text: resolveProposalText(item)
+  });
+  const record = ({
+    id,
+    included,
+    bullets
+  }: TailoringPlan['experiences'][number] | TailoringPlan['projects'][number]) => ({
+    id,
+    included,
+    bullets: bullets.map((bullet) => ({ id: bullet.id, ...text(bullet) }))
+  });
+  return {
+    headline: text(planHeadline(plan, masterProfile.basics)),
+    summary: text(plan.summary),
+    experiences: plan.experiences.map(record),
+    projects: plan.projects.map(record),
+    skillCategories: plan.skillCategories.map(({ id, included, finalSkills }) => ({
+      id,
+      included,
+      finalSkills
+    })),
+    selectedEducationIds: plan.selectedEducationIds,
+    selectedCertificationIds: plan.selectedCertificationIds,
+    selectedLanguageIds: plan.selectedLanguageIds,
+    ...(plan.sectionOrder?.length ? { sectionOrder: plan.sectionOrder } : {})
+  };
+}
+
+export type ChatAction = (typeof CHAT_ACTIONS)[number];
+
+const chatTurnSchema = planPatchSchema.extend({
+  action: z.enum(CHAT_ACTIONS),
+  reply: z.string().trim().min(1),
+  answers: z
+    .array(z.object({ questionId: z.string(), answer: z.string().trim().min(1) }))
+    .default([]),
+  focus: z
+    .array(
+      z.object({
+        requirementId: z.string(),
+        focus: z.enum(['highlight', 'normal', 'ignore'])
+      })
+    )
+    .default([])
+});
+
+/** Everything one chat turn needs; the plan is null before the first draft. */
+export interface ChatTurnContext {
+  profile: FullProfile;
+  jobAnalysis: JobAnalysis;
+  fit: FitAssessment | null;
+  plan: TailoringPlan | null;
+  questions: EvidenceQuestion[];
+  conversation: { role: ChatRole; text: string }[];
+  references: ChatReference[];
+  message: string;
+  size?: ResumeSizeTarget;
+  instructionSkills?: PromptInstructionSkill[];
+}
+
+export interface ChatTurnResult {
+  action: ChatAction;
+  reply: string;
+  /** Set only for an edit that changed the plan. */
+  plan?: TailoringPlan;
+  /** Rewrites the evidence guard kept as they were. */
+  rejections: RewriteRejection[];
+  answers: { questionId: string; answer: string }[];
+  focus: Record<string, RequirementFocus>;
 }
 
 export interface DeepSeekClientInterface {
@@ -202,8 +293,11 @@ export interface DeepSeekClientInterface {
     model: ModelChoice,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
-    instructionSkills?: PromptInstructionSkill[]
+    instructionSkills?: PromptInstructionSkill[],
+    answers?: CandidateAnswer[]
   ): Promise<TailoringPlan>;
+  /** One chat turn: picks an action, writes the reply and, for edits, the patched plan. */
+  chatTurn(input: ChatTurnContext, model: ModelChoice): Promise<ChatTurnResult>;
   refineTailoring(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
@@ -550,13 +644,30 @@ export class DeepSeekService implements DeepSeekClientInterface {
     model: ModelChoice,
     fit?: FitAssessment,
     size?: ResumeSizeTarget,
-    instructionSkills: PromptInstructionSkill[] = []
+    instructionSkills: PromptInstructionSkill[] = [],
+    answers: CandidateAnswer[] = []
   ): Promise<TailoringPlan> {
-    if (fit) return this.proposeFromFit(profile, jobAnalysis, model, fit, size, instructionSkills);
+    if (fit) {
+      return this.proposeFromFit(
+        profile,
+        jobAnalysis,
+        model,
+        fit,
+        size,
+        instructionSkills,
+        answers
+      );
+    }
     const masterProfile = projectProfile(profile);
     const requirements = jobRequirements(jobAnalysis);
     const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
-    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis), timeline);
+    const proposal = initialProposal(
+      profile,
+      masterProfile,
+      jobTerms(jobAnalysis),
+      timeline,
+      answers
+    );
     const { data, reasoningContent, previous } = await this.completeJson(
       model,
       proposeTailoringPrompt,
@@ -567,7 +678,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
         timelineEvidence: timeline,
         requirements,
         resumeSize: resumeSize(basePlan(profile), size),
-        ...instructionSkillsField(instructionSkills)
+        ...instructionSkillsField(instructionSkills),
+        ...candidateAnswersField(answers)
       }),
       proposalSchema,
       (patch) => proposal.feedback(patch)
@@ -587,7 +699,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     model: ModelChoice,
     fit: FitAssessment,
     size?: ResumeSizeTarget,
-    instructionSkills: PromptInstructionSkill[] = []
+    instructionSkills: PromptInstructionSkill[] = [],
+    answers: CandidateAnswer[] = []
   ): Promise<TailoringPlan> {
     const masterProfile = projectProfile(profile);
     const requirements = fit.requirements.map(
@@ -601,7 +714,13 @@ export class DeepSeekService implements DeepSeekClientInterface {
       })
     );
     const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
-    const proposal = initialProposal(profile, masterProfile, jobTerms(jobAnalysis), timeline);
+    const proposal = initialProposal(
+      profile,
+      masterProfile,
+      jobTerms(jobAnalysis),
+      timeline,
+      answers
+    );
     const { data, reasoningContent, previous } = await this.completeJson(
       model,
       proposeFromFitPrompt,
@@ -611,7 +730,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
         timelineEvidence: timeline,
         requirements,
         resumeSize: resumeSize(basePlan(profile), size),
-        ...instructionSkillsField(instructionSkills)
+        ...instructionSkillsField(instructionSkills),
+        ...candidateAnswersField(answers)
       }),
       diagnosedProposalSchema,
       (patch) => proposal.feedback(patch)
@@ -624,6 +744,111 @@ export class DeepSeekService implements DeepSeekClientInterface {
       strategySummary:
         data.strategySummary?.trim() || previous?.strategySummary?.trim() || fields.strategySummary,
       reasoningContent: reasoningContent ?? fit.reasoningContent
+    };
+  }
+
+  /**
+   * One chat turn. The model picks an action; an edit is a plan patch applied
+   * under the evidence guard, exactly like a refinement, with the candidate's
+   * answers (stored and just given) as extra sources.
+   */
+  async chatTurn(input: ChatTurnContext, model: ModelChoice): Promise<ChatTurnResult> {
+    const { profile, jobAnalysis, fit, questions } = input;
+    const currentPlan = input.plan ? withPlanHeadline(input.plan, profile.basics) : null;
+    const projected = projectProfile(applyResumeEdits(profile, currentPlan?.resumeEdits));
+    const timeline = this.timelineEvidence(projected, jobAnalysis);
+    const stored = candidateAnswers(questions);
+    const guard = (fresh: { questionId: string; answer: string }[]) => {
+      const { profile: guarded, general } = withAnswerEvidence(
+        projected,
+        candidateAnswers(questions, fresh)
+      );
+      return (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
+        applyPlanPatch(plan, patch, guarded, jobTerms(jobAnalysis), rejections, [
+          ...timeline,
+          ...general
+        ]);
+    };
+    const comparable = (plan: TailoringPlan) =>
+      JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
+    const original = currentPlan ? comparable(currentPlan) : '';
+    const requirements = fit?.requirements.map(
+      ({ id, text, priority, status, evidenceIds, focus, note }) => ({
+        id,
+        text,
+        priority,
+        status,
+        evidenceIds,
+        focus,
+        note
+      })
+    );
+
+    const { data, previous } = await this.completeJson(
+      model,
+      chatTurnPrompt,
+      JSON.stringify({
+        masterProfile: projected,
+        jobAnalysis,
+        timelineEvidence: timeline,
+        ...(requirements ? { requirements } : {}),
+        ...(questions.length
+          ? {
+              evidenceQuestions: questions.map(({ id, question, answer }) => ({
+                id,
+                question,
+                answer
+              }))
+            }
+          : {}),
+        ...candidateAnswersField(stored),
+        ...(currentPlan
+          ? {
+              currentPlan: currentPlanPayload(currentPlan, projected),
+              resumeSize: resumeSize(currentPlan, input.size)
+            }
+          : {}),
+        ...instructionSkillsField(input.instructionSkills ?? []),
+        conversation: input.conversation,
+        ...(input.references.length ? { references: input.references } : {}),
+        userMessage: input.message
+      }),
+      chatTurnSchema,
+      (turn) => {
+        if (turn.action !== 'edit' || !currentPlan) return undefined;
+        const rejections: RewriteRejection[] = [];
+        const changed = comparable(guard(turn.answers)(currentPlan, turn, rejections)) !== original;
+        if (rejections.length) return rejectedRewritesFeedback(rejections);
+        return changed ? undefined : noChatChangesFeedback;
+      }
+    );
+
+    const focus = Object.fromEntries(
+      data.focus.map(({ requirementId, focus: value }) => [requirementId, value])
+    );
+    const answers = [...(previous?.answers ?? []), ...data.answers];
+    // An edit before the first draft has nothing to patch: it becomes the draft.
+    const action: ChatAction = data.action === 'edit' && !currentPlan ? 'draft' : data.action;
+    if (action !== 'edit' || !currentPlan) {
+      return { action, reply: data.reply, rejections: [], answers, focus };
+    }
+
+    const apply = guard(answers);
+    // A corrected answer applies over the first one, keeping its accepted changes.
+    const firstRejections: RewriteRejection[] = [];
+    const start =
+      previous?.action === 'edit' ? apply(currentPlan, previous, firstRejections) : currentPlan;
+    const rejections: RewriteRejection[] = [];
+    const next = apply(start, data, rejections);
+    const retried = proposedIds(data);
+    const changed = comparable(next) !== original;
+    return {
+      action,
+      reply: data.reply,
+      ...(changed ? { plan: next } : {}),
+      rejections: [...firstRejections.filter(({ id }) => !retried.has(id)), ...rejections],
+      answers,
+      focus
     };
   }
 
@@ -664,29 +889,6 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const targetRequirementIds = requirements
       .filter(({ id }) => requirementIds.includes(id))
       .map(({ id }) => id);
-    const {
-      summary,
-      experiences,
-      projects,
-      skillCategories,
-      selectedEducationIds,
-      selectedCertificationIds,
-      selectedLanguageIds
-    } = currentPlan;
-    const text = (item: TailoringPlan['summary']) => ({
-      included: item.included,
-      decision: item.decision,
-      text: resolveProposalText(item)
-    });
-    const record = ({
-      id,
-      included,
-      bullets
-    }: TailoringPlan['experiences'][number] | TailoringPlan['projects'][number]) => ({
-      id,
-      included,
-      bullets: bullets.map((bullet) => ({ id: bullet.id, ...text(bullet) }))
-    });
     const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
     const applyPatch = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
       applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections, timeline);
@@ -703,20 +905,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         timelineEvidence: timeline,
         requirements,
         ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
-        currentPlan: {
-          headline: text(planHeadline(currentPlan, masterProfile.basics)),
-          summary: text(summary),
-          experiences: experiences.map(record),
-          projects: projects.map(record),
-          skillCategories: skillCategories.map(({ id, included, finalSkills }) => ({
-            id,
-            included,
-            finalSkills
-          })),
-          selectedEducationIds,
-          selectedCertificationIds,
-          selectedLanguageIds
-        },
+        currentPlan: currentPlanPayload(currentPlan, masterProfile),
         resumeSize: resumeSize(currentPlan, size),
         ...instructionSkillsField(instructionSkills),
         userInstruction

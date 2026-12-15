@@ -487,6 +487,41 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
           WHERE key = 'defaultModel' AND value = 'deepseek-v4-pro';
       `);
     }
+  },
+  {
+    version: 18,
+    name: 'add_application_chat',
+    // One conversation per application plus a stored plan per checkpoint.
+    up: (sqlite) => {
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS application_messages (
+          id TEXT PRIMARY KEY,
+          application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+          seq INTEGER NOT NULL,
+          role TEXT NOT NULL,
+          text TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'ok',
+          cards_json TEXT NOT NULL DEFAULT '[]',
+          references_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS application_messages_application_seq
+          ON application_messages (application_id, seq);
+        CREATE TABLE IF NOT EXISTS application_checkpoints (
+          id TEXT PRIMARY KEY,
+          application_id TEXT NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+          message_id TEXT,
+          seq INTEGER NOT NULL,
+          origin TEXT NOT NULL,
+          label TEXT NOT NULL DEFAULT '',
+          change_count INTEGER NOT NULL DEFAULT 0,
+          plan_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS application_checkpoints_application_seq
+          ON application_checkpoints (application_id, seq);
+      `);
+    }
   }
 ];
 
