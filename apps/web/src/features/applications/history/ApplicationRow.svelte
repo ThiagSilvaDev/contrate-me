@@ -42,9 +42,25 @@
   // Every row in preparation has a next step; once sent, the status menu drives tracking.
   const showPrimaryAction = $derived(variant === 'preparation');
   const dateLabel = $derived(variant === 'sent' ? item.tracking.submittedAt : item.updatedAt);
+
+  // Controls inside the row keep their own behaviour; the title button already calls onOpen.
+  const ROW_CLICK_IGNORE =
+    'button, a, input, select, textarea, [role^="menuitem"], [data-row-click-ignore]';
+
+  function handleRowClick(event: MouseEvent & { currentTarget: HTMLTableRowElement }) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const row = event.currentTarget;
+    const interactive = event.target instanceof Element && event.target.closest(ROW_CLICK_IGNORE);
+    if (interactive && interactive !== row && row.contains(interactive)) return;
+    if (window.getSelection()?.toString()) return;
+    onOpen(item.id);
+  }
 </script>
 
-<Table.Row>
+<!-- The title button is the keyboard and screen-reader entry point; the row click is a pointer shortcut. -->
+<Table.Row class="hover:bg-muted cursor-pointer" onclick={handleRowClick}>
   <Table.Cell class="max-w-md min-w-56 whitespace-normal">
     <button
       type="button"
