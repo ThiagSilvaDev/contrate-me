@@ -13,91 +13,103 @@
   let { steps, currentStep, disabled, onSelectStep }: Props = $props();
 
   const current = $derived(steps.find(({ id }) => id === currentStep));
+
+  function barClass(step: StepItem, active: boolean): string {
+    if (step.state === 'attention') return 'bg-warning';
+    if (step.state === 'done') return 'bg-primary';
+    if (active) return 'bg-primary/45';
+    return step.enabled ? 'bg-border' : 'bg-border/60';
+  }
 </script>
 
 <!--
-  Connected horizontal stepper (Carbon / Untitled UI pattern): a marker per step joined by a line,
-  no box around it. Completed and unlocked steps stay clickable because the flow is not a strict
-  wizard: the user goes back to the diagnosis or the review at any time.
+  Progress segments: four equal columns, each topped by a bar that fills as the step is
+  finished (accent), turns yellow when it needs the user (unsaved review, stale files) and
+  stays grey until then. The bars read as one progress bar for the whole application; the
+  label and one-line status under each bar keep the state visible without opening a step.
+
+  Built as a nav of buttons rather than shadcn Tabs: Tabs needs each step wrapped in a tab
+  panel, but the review and output steps must stay mounted while hidden, and these are
+  workflow steps (aria-current="step"), not tab panels.
 -->
 <nav aria-label="Etapas da candidatura">
-  {#if current}
-    <p class="text-muted-foreground mb-2 text-xs sm:hidden">
-      Etapa {current.number} de {steps.length} ·
-      <span class="text-foreground font-semibold">{current.label}</span>
-      · <span class={current.state === 'attention' ? 'text-warning' : ''}>{current.caption}</span>
-    </p>
-  {/if}
-  <ol class="flex items-start">
-    {#each steps as step, index (step.id)}
+  <ol class="grid grid-cols-4 gap-1.5 sm:gap-2">
+    {#each steps as step (step.id)}
       {@const active = currentStep === step.id}
       {@const attention = step.state === 'attention'}
       {@const done = step.state === 'done'}
-      {@const last = index === steps.length - 1}
-      <li class={['flex min-w-0 items-start', !last && 'flex-1']}>
+      {@const status = step.enabled ? step.caption : (step.lockedReason ?? step.caption)}
+      <li class="min-w-0">
         <button
           type="button"
+          data-step={step.id}
           disabled={!step.enabled || disabled}
           onclick={() => onSelectStep(step.id)}
           aria-current={active ? 'step' : undefined}
-          aria-label={`Etapa ${step.number}: ${step.label}. ${step.enabled ? step.caption : (step.lockedReason ?? step.caption)}`}
-          title={step.enabled ? undefined : step.lockedReason}
-          class="group flex min-w-0 shrink-0 items-start gap-2.5 rounded-lg text-left disabled:cursor-not-allowed sm:max-w-[13rem]"
+          aria-label={`Etapa ${step.number}: ${step.label}. ${status}`}
+          title={status}
+          class={[
+            'group focus-visible:ring-ring/50 flex w-full min-w-0 flex-col gap-1.5 rounded-lg px-1.5 pt-1.5 pb-2 text-left transition-colors outline-none focus-visible:ring-2 disabled:cursor-not-allowed sm:px-2.5 sm:pt-2',
+            active ? 'bg-primary/8' : step.enabled && 'hover:bg-muted/70'
+          ]}
         >
           <span
             aria-hidden="true"
-            class={[
-              'grid size-7 shrink-0 place-items-center rounded-full border-[1.5px] text-xs font-semibold tabular-nums transition-colors duration-150',
-              attention
-                ? 'border-warning bg-warning/10 text-warning'
-                : active
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : done
-                    ? 'border-primary text-primary group-hover:bg-primary/10'
-                    : step.enabled
-                      ? 'border-border text-muted-foreground group-hover:border-muted-foreground'
-                      : 'border-border text-muted-foreground/60'
-            ]}
-          >
-            {#if attention}
-              <CircleAlert class="size-3.5" />
-            {:else if done && !active}
-              <Check class="size-3.5" strokeWidth={2.75} />
-            {:else}
-              {step.number}
-            {/if}
-          </span>
-          <span class="hidden min-w-0 pt-0.5 sm:block">
+            class={['h-1 w-full rounded-full transition-colors', barClass(step, active)]}
+          ></span>
+
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden="true" class="hidden size-4 shrink-0 place-items-center sm:grid">
+              {#if attention}
+                <CircleAlert class="text-warning size-3.5" />
+              {:else if done}
+                <Check class="text-primary size-3.5" strokeWidth={2.75} />
+              {:else}
+                <span
+                  class={[
+                    'grid size-4 place-items-center rounded-full text-[10px] leading-none font-semibold tabular-nums',
+                    active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+                  ]}
+                >
+                  {step.number}
+                </span>
+              {/if}
+            </span>
             <span
               class={[
-                'block truncate text-sm leading-5',
+                'truncate text-xs leading-5 sm:text-sm',
                 active
                   ? 'text-foreground font-semibold'
                   : step.enabled
-                    ? 'text-foreground/80 group-hover:text-foreground font-medium'
-                    : 'text-muted-foreground font-medium'
+                    ? 'text-foreground/75 group-hover:text-foreground font-medium'
+                    : 'text-muted-foreground/70 font-medium'
               ]}
             >
               {step.label}
             </span>
-            <span
-              class={[
-                'block truncate text-xs leading-4',
-                attention ? 'text-warning font-medium' : 'text-muted-foreground'
-              ]}
-            >
-              {step.caption}
-            </span>
           </span>
-        </button>
-        {#if !last}
-          <!-- The connector fills once the step before it is finished. -->
+
           <span
             aria-hidden="true"
-            class={['mx-2 mt-3.5 h-px min-w-4 flex-1 sm:mx-3', done ? 'bg-primary' : 'bg-border']}
-          ></span>
-        {/if}
+            class={[
+              'hidden truncate text-xs leading-4 sm:block',
+              attention ? 'text-warning font-medium' : 'text-muted-foreground'
+            ]}
+          >
+            {step.caption}
+          </span>
+        </button>
       </li>
     {/each}
   </ol>
+
+  {#if current}
+    <!-- Phones have no room for every status line: show the current step's under the bars. -->
+    <p aria-hidden="true" class="text-muted-foreground mt-1 px-1.5 text-xs sm:hidden">
+      Etapa {current.number} de {steps.length} ·
+      <span class={current.state === 'attention' ? 'text-warning font-medium' : ''}
+        >{current.caption}</span
+      >
+    </p>
+  {/if}
 </nav>
