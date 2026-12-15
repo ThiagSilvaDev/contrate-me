@@ -17,7 +17,7 @@ Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shar
 flowchart TB
     subgraph Web["apps/web (Svelte 5 + Vite)"]
         ProfileUI["Master Profile CRUD"]
-        AppUI["4-Step Application Workspace<br/>1. Vaga → 2. Diagnóstico → 3. Revisão → 4. Word & PDF"]
+        AppUI["Application Chat<br/>conversation + side panel (Currículo · Vaga · Histórico)"]
         TemplateUI["Default Section Order"]
         SettingsUI["Settings & Health Monitor"]
         AnalyticsUI["Analytics"]
@@ -126,6 +126,12 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 - **Why**: Rewriting cannot prove more than the profile holds. Asking targeted questions is the honest way to close gaps. Because every profile edit is the user's own words, ADR-05 and ADR-06 still hold: later proposals cite the new bullet or skill like any other record.
 - **Guarantee**: The question ids are checked in code (`validateEvidenceQuestions`). Questions with unknown requirement, record or bullet ids, a bullet outside its record, an ignored requirement, or an already proven requirement (unless they ask about a bullet) are dropped. The add-to-profile endpoint stores only the text in its request body. Adding text never reruns the diagnosis or the proposal; the UI suggests "Reavaliar" instead.
 
+### ADR-11: The Application Is a Chat Over the Same Guarded Pipeline
+
+- **Decision**: The application page is one conversation per application. The first message (job URL or text) runs job analysis, fit diagnosis and evidence questions; later messages go through one JSON "router" call (`chatTurn`) that returns `{action, reply}` plus, for edits, a plan patch. Actions are `answer`, `edit`, `draft`, `generate`, `reassess` and `ask_questions`; the server carries them out with the existing service methods. Edits apply at once and every plan change stores a checkpoint (`application_checkpoints`); restoring adds a new checkpoint, so nothing is lost.
+- **Why**: A single router call keeps one decision per turn, testable with the fake client, and reuses the patcher and evidence guard unchanged (ADR-06). A tool-calling loop was rejected for now: DeepSeek requires sending back every turn's `reasoning_content` with tools, and parallel calls are undocumented. The stored message format does not depend on the choice.
+- **Evidence answers**: answers given in the chat count as citable sources for this application only (`candidateAnswers`): a bullet may cite an answer about its own record, the summary and headline any answer. They reach the Master Profile only through the "Adicionar ao Perfil mestre" card (ADR-10).
+
 ---
 
 ## 3. Data Model (SQLite + Drizzle ORM)
@@ -183,6 +189,7 @@ erDiagram
 ```
 
 - `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and an optional DeepSeek API key stored in the database.
+- `application_messages` and `application_checkpoints` (migration 18, `add_application_chat`) hold the chat: messages ordered by `seq` with JSON `cards_json` and `references_json`, and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
 - `instruction_skills` (migration 13, `add_instruction_skills`) holds imported `SKILL.md` preferences. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` (migration 16, `add_application_evidence_questions`) stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
 - Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
@@ -222,7 +229,7 @@ When a user submits only a URL without `rawJobText`, the API falls back to the c
 | 6    | `POST /api/applications/:id/refine`                                        | `refineTailoring` patches the current plan from a natural-language instruction                                                                                                                                                                                                                                           | unchanged              |
 | 7    | `POST /api/applications/:id/generate`                                      | Build resume data → export Word → optionally convert to PDF; **SSE** when `Accept: text/event-stream`                                                                                                                                                                                                                    | `generated` / `failed` |
 
-The web workspace follows the same order: **Vaga → Diagnóstico → Revisão → Word & PDF**. The diagnosis step has two tabs, **Requisitos** and the optional **Perguntas** (evidence questions, 3a–3d), so reassessing after adding answers to the profile and generating the proposal happen from the same action bar. A persistent header keeps the job facts, match score and eligibility conditions visible on every step, and the full job analysis opens in a side sheet. The diagnosis is the latest assessment and owns the listed `matchScore`; a proposal copies its score, strengths and gaps into the plan. Applications created before the diagnosis step have no `fitAssessment`: their first proposal assesses requirements itself (legacy path) and stores the result as the diagnosis.
+The web app drives these steps through the chat (§4.5); the REST endpoints stay for the extension and for scripts. The diagnosis is the latest assessment and owns the listed `matchScore`; a proposal copies its score, strengths and gaps into the plan. Applications created before the diagnosis step have no `fitAssessment`: their first proposal assesses requirements itself (legacy path) and stores the result as the diagnosis.
 
 SSE `generate` events follow `GenerateProgressEvent`: `preparing → rendering → compiling → completed | error`. Pre-stream failures (validation, missing plan) return normal HTTP errors; once the stream is open, errors are delivered as an `error` event.
 
@@ -307,13 +314,28 @@ flowchart LR
 - The API passes that Word file to LibreOffice Writer with an isolated temporary profile. Poppler's `pdfinfo` reads the resulting page count when available.
 - The API stores DOCX and PDF as separate artifacts linked to the approved plan hash. If PDF conversion fails, the new Word export is available and the last good PDF is preserved.
 
+### 4.5 Application Chat
+
+| Endpoint                                      | Effect                                                                                                                                                          |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/applications/:id/chat`              | `{messages, checkpoints}`. An application with a plan and no checkpoint gets its plan as the `initial` checkpoint                                               |
+| `POST /api/applications/chat` (SSE)           | First message of a new application: scrape (if a bare URL) → `analyzeJob` → fit → evidence questions; stops at the questions or writes the draft when none      |
+| `POST /api/applications/:id/chat` (SSE)       | One turn: `{text, references?, reasoning?}`, a command (`continue`, `proceed`, `generate`) or `{retry: true}` (reruns the last user message without storing it) |
+| `POST /api/applications/:id/chat/restore`     | Puts a checkpoint's plan back as a new `restore` checkpoint                                                                                                     |
+| `POST /api/applications/:id/chat/manual-edit` | Sets one text item (headline, summary or bullet) to the user's text as an `edited` decision, with a `manual` checkpoint                                         |
+
+- **Events** (`ChatTurnEvent`): `status` (stage + pt-BR text), `message` (each stored message, the user's first), `done` (application + checkpoints), and `error` only for a failed start that stored nothing. Later failures are stored as an assistant message with an `error` card and change nothing.
+- **Stop**: closing the connection aborts the turn. The service checks the signal before storing; a draft already written by `proposeTailoring` is reverted, and the user's message is marked `interrupted`.
+- **Cards**: `job`, `fit`, `questions`, `changes` (diff from `diffPlans`, rejected rewrites, `beforeCheckpointId` for "Desfazer"), `profile_suggestion`, `documents`, `restore`, `error`. The model sees the last `CHAT_HISTORY_WINDOW` (12) messages, with cards summarized in one line each.
+- **Model**: every step runs on `deepseek-flash`; the message box only picks the thinking level.
+
 ## 5. Frontend Architecture
 
 - **Routing**: custom History-API router (`lib/router.svelte.ts`) with an unsaved-changes guard (`lib/unsaved-guard.svelte.ts`) that blocks navigation away from dirty forms.
 - **State**: Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`); module-level rune stores in `lib/*.svelte.ts` (app state, theme, toasts, confirm dialogs). No legacy stores.
-- **Pages** (`src/pages/`): Home (history), Profile, ApplicationWorkspace (4-step stepper), Template, Settings, Analytics.
-- **Features** (`src/features/`): `profile` (section editors, modals, preview), `applications` (job input, interactive review with word-level highlighting of removed text via `lib/text-diff.ts`, non-blocking writing hints from the shared `lintPlan`/`lintBullets` lint under each text and as a count in the action bar, output workspace, section-order editor), `analytics` (metrics derived client-side from application summaries).
-- **Skills de IA**: Settings has a "Skills de IA" tab (`/settings/instruction-skills`, `features/settings/InstructionSkillsSettings.svelte`) to import a `.md` file or pasted text, show its warnings, enable/disable and delete (the API also accepts a rename). The job step lists saved skills with checkboxes (enabled ones pre-checked, at most 3); the review shows "Skills de IA usadas: …".
+- **Pages** (`src/pages/`): Home (overview with a quick start that opens the chat), Applications (history), Profile, ApplicationChat (one page for `/applications/new` and `/applications/:id`; a new chat keeps its state when it adopts the created id), Settings, Analytics.
+- **Features** (`src/features/`): `profile` (section editors, modals, preview), `chat` (messages and cards, the message box with suggestions and the thinking-level picker, and the side panel: **Currículo** with the live preview, the latest changes tinted, point-and-ask and quick text edits; **Vaga** with the job analysis and requirement coverage; **Histórico** with checkpoints to restore), `applications` (history list, status menu, résumé preview), `settings` (section-order editor, skills), `analytics` (metrics derived client-side from application summaries). On phones the side panel opens as a bottom sheet.
+- **Skills de IA**: Settings has a "Skills de IA" tab (`/settings/instruction-skills`, `features/settings/InstructionSkillsSettings.svelte`) to import a `.md` file or pasted text, show its warnings, enable/disable and delete (the API also accepts a rename). New applications use the enabled skills (at most 3).
 - **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; responses are typed, not re-validated at runtime); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
 - **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings page.

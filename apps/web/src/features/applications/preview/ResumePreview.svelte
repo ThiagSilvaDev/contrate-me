@@ -8,17 +8,26 @@
     type ResumeSectionKey,
     type TailoredResumeData
   } from '@contrate-me/shared';
-  import type { PreviewChange, PreviewHighlights } from './preview-highlights.js';
+  import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
 
   interface Props {
     data: TailoredResumeData;
     sectionOrder: ResumeSectionKey[];
     density?: DensityPreset;
-    highlights?: PreviewHighlights;
-    onSelectHighlight?: (change: PreviewChange) => void;
+    /** Items the user can point at; the latest changes are tinted. */
+    marks?: PreviewMarks;
+    selectedItemId?: string | null;
+    onSelectItem?: (item: PreviewItem) => void;
   }
 
-  let { data, sectionOrder, density = 'normal', highlights, onSelectHighlight }: Props = $props();
+  let {
+    data,
+    sectionOrder,
+    density = 'normal',
+    marks,
+    selectedItemId = null,
+    onSelectItem
+  }: Props = $props();
 
   const compact = $derived(density === 'compact');
   const orderedSections = $derived(normalizeSectionOrder(sectionOrder));
@@ -30,16 +39,19 @@
       .join(separator);
   }
 
-  function highlightClass(kind: PreviewChange['kind']): string {
-    return kind === 'edited'
-      ? 'border-l-2 border-primary/65 bg-primary/8 hover:bg-primary/14 focus-visible:ring-primary/30'
-      : 'border-l-2 border-success/65 bg-success/8 hover:bg-success/14 focus-visible:ring-success/30';
+  function markClass(item: PreviewItem): string {
+    if (item.itemId === selectedItemId) {
+      return 'border-l-2 border-primary bg-primary/12 ring-1 ring-primary/30';
+    }
+    return item.changed
+      ? 'border-l-2 border-success/65 bg-success/8 hover:bg-success/14 focus-visible:ring-success/30'
+      : 'border-l-2 border-transparent hover:border-border hover:bg-muted/60 focus-visible:ring-primary/30';
   }
 
-  function handleHighlightKeydown(event: KeyboardEvent, change: PreviewChange): void {
+  function handleMarkKeydown(event: KeyboardEvent, item: PreviewItem): void {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
-    onSelectHighlight?.(change);
+    onSelectItem?.(item);
   }
 
   const contacts = $derived(
@@ -92,10 +104,10 @@
   );
 </script>
 
-{#snippet interactive(change: PreviewChange | null | undefined, content: Snippet)}
-  {#if change}
+{#snippet interactive(item: PreviewItem | null | undefined, content: Snippet)}
+  {#if item && onSelectItem}
     <!--
-      A native <button> may only hold phrasing content, but the highlighted blocks
+      A native <button> may only hold phrasing content, but the marked blocks
       contain headings and paragraphs, so this is a div with button semantics.
       The visible content stays the accessible name; the cue is appended for
       screen readers instead of replacing it via aria-label.
@@ -103,18 +115,19 @@
     <div
       role="button"
       tabindex="0"
-      title={change.label}
-      data-preview-change={change.kind}
-      data-preview-target={change.targetId}
-      onclick={() => onSelectHighlight?.(change)}
-      onkeydown={(event) => handleHighlightKeydown(event, change)}
+      title="Selecionar para perguntar à IA ou editar"
+      aria-pressed={item.itemId === selectedItemId}
+      data-preview-item={item.itemId}
+      data-preview-changed={item.changed || undefined}
+      onclick={() => onSelectItem?.(item)}
+      onkeydown={(event) => handleMarkKeydown(event, item)}
       class={[
         '-mx-1.5 block w-[calc(100%+0.75rem)] cursor-pointer rounded-r-sm px-1.5 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
-        highlightClass(change.kind)
+        markClass(item)
       ]}
     >
       {@render content()}
-      <span class="sr-only"> ({change.label})</span>
+      {#if item.changed}<span class="sr-only"> (alterado na última mudança)</span>{/if}
     </div>
   {:else}
     {@render content()}
@@ -148,14 +161,14 @@
             {data.basics.fullName}
           </h3>
         {/snippet}
-        {@render interactive(highlights?.basicsName, nameBlock)}
+        {@render nameBlock()}
       {/if}
 
       {#if data.basics.headline.trim()}
         {#snippet headlineBlock()}
           <p class="text-foreground">{data.basics.headline}</p>
         {/snippet}
-        {@render interactive(highlights?.headline, headlineBlock)}
+        {@render interactive(marks?.headline, headlineBlock)}
       {/if}
 
       {#if contacts || links}
@@ -169,7 +182,7 @@
             {/if}
           </div>
         {/snippet}
-        {@render interactive(highlights?.basicsContact, contactBlock)}
+        {@render contactBlock()}
       {/if}
     </header>
 
@@ -188,7 +201,7 @@
           {#snippet summaryBlock()}
             <p class="whitespace-pre-line">{data.basics.summary}</p>
           {/snippet}
-          {@render interactive(highlights?.summary, summaryBlock)}
+          {@render interactive(marks?.summary, summaryBlock)}
         {:else if sectionKey === 'experiences'}
           <div class={compact ? 'space-y-2' : 'space-y-2.5'}>
             {#each data.experiences as exp (exp.id)}
@@ -197,8 +210,7 @@
                 formatPeriod(exp.startDate, exp.endDate, { isCurrent: exp.isCurrent }),
                 exp.location
               ])}
-              {@const headerChange = highlights?.experienceHeaders.get(exp.id)}
-              {@const bulletChanges = highlights?.experienceBullets.get(exp.id)}
+              {@const bulletMarks = marks?.experienceBullets.get(exp.id)}
               <div>
                 {#snippet expHeaderBlock()}
                   <div>
@@ -213,12 +225,12 @@
                     {/if}
                   </div>
                 {/snippet}
-                {@render interactive(headerChange, expHeaderBlock)}
+                {@render expHeaderBlock()}
 
                 {#if exp.bullets.length > 0}
                   <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
                     {#each exp.bullets as bullet, idx (`${exp.id}-${idx}`)}
-                      {@const change = bulletChanges?.[idx] ?? null}
+                      {@const mark = bulletMarks?.[idx] ?? null}
                       <li>
                         {#snippet bulletContent()}
                           <span class="flex items-start gap-1.5">
@@ -226,7 +238,7 @@
                             <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
                           </span>
                         {/snippet}
-                        {@render interactive(change, bulletContent)}
+                        {@render interactive(mark, bulletContent)}
                       </li>
                     {/each}
                   </ul>
@@ -242,8 +254,7 @@
                 formatPeriod(proj.startDate, proj.endDate, { isCurrent: proj.isCurrent })
               ])}
               {@const projLinks = joinParts([...new Set([proj.url, proj.repoUrl])])}
-              {@const headerChange = highlights?.projectHeaders.get(proj.id)}
-              {@const bulletChanges = highlights?.projectBullets.get(proj.id)}
+              {@const bulletMarks = marks?.projectBullets.get(proj.id)}
               <div>
                 {#snippet projHeaderBlock()}
                   <div>
@@ -259,12 +270,12 @@
                     {/if}
                   </div>
                 {/snippet}
-                {@render interactive(headerChange, projHeaderBlock)}
+                {@render projHeaderBlock()}
 
                 {#if proj.bullets.length > 0}
                   <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
                     {#each proj.bullets as bullet, idx (`${proj.id}-${idx}`)}
-                      {@const change = bulletChanges?.[idx] ?? null}
+                      {@const mark = bulletMarks?.[idx] ?? null}
                       <li>
                         {#snippet bulletContent()}
                           <span class="flex items-start gap-1.5">
@@ -272,7 +283,7 @@
                             <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
                           </span>
                         {/snippet}
-                        {@render interactive(change, bulletContent)}
+                        {@render interactive(mark, bulletContent)}
                       </li>
                     {/each}
                   </ul>
@@ -283,20 +294,20 @@
         {:else if sectionKey === 'skills'}
           <div class={compact ? 'space-y-0.5' : 'space-y-1'}>
             {#each data.skillCategories as category (category.id)}
-              {@const change = highlights?.skillCategories.get(category.id)}
+              {@const mark = marks?.skillCategories.get(category.id)}
               {#snippet skillBlock()}
                 <p>
                   <span class="font-medium">{category.name}:</span>
                   {category.skills.join(', ')}
                 </p>
               {/snippet}
-              {@render interactive(change, skillBlock)}
+              {@render interactive(mark, skillBlock)}
             {/each}
             {#if languagesLine}
               {#snippet languagesBlock()}
                 <p>{languagesLine}</p>
               {/snippet}
-              {@render interactive(highlights?.languages, languagesBlock)}
+              {@render languagesBlock()}
             {/if}
           </div>
         {:else if sectionKey === 'educations'}
@@ -307,7 +318,6 @@
                 edu.institution,
                 formatPeriod(edu.startDate, edu.endDate)
               ])}
-              {@const change = highlights?.educations.get(edu.id)}
               {#snippet eduBlock()}
                 <div>
                   {#if eduTitle}
@@ -318,14 +328,13 @@
                   {/if}
                 </div>
               {/snippet}
-              {@render interactive(change, eduBlock)}
+              {@render eduBlock()}
             {/each}
           </div>
         {:else if sectionKey === 'certifications'}
           <div class={compact ? 'space-y-1.5' : 'space-y-2'}>
             {#each data.certifications as cert (cert.id)}
               {@const certMeta = joinParts([cert.issuer, cert.issueDate, cert.url])}
-              {@const change = highlights?.certifications.get(cert.id)}
               {#snippet certBlock()}
                 <div>
                   <p class="text-foreground font-bold">{cert.name}</p>
@@ -334,7 +343,7 @@
                   {/if}
                 </div>
               {/snippet}
-              {@render interactive(change, certBlock)}
+              {@render certBlock()}
             {/each}
           </div>
         {/if}

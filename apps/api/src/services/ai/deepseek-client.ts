@@ -29,6 +29,7 @@ import {
 import {
   candidateAnswers,
   candidateAnswersField,
+  groundAnswers,
   withAnswerEvidence,
   type CandidateAnswer
 } from './candidate-answers.js';
@@ -817,7 +818,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       (turn) => {
         if (turn.action !== 'edit' || !currentPlan) return undefined;
         const rejections: RewriteRejection[] = [];
-        const changed = comparable(guard(turn.answers)(currentPlan, turn, rejections)) !== original;
+        const fresh = groundAnswers(turn.answers, input.message);
+        const changed = comparable(guard(fresh)(currentPlan, turn, rejections)) !== original;
         if (rejections.length) return rejectedRewritesFeedback(rejections);
         return changed ? undefined : noChatChangesFeedback;
       }
@@ -826,7 +828,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const focus = Object.fromEntries(
       data.focus.map(({ requirementId, focus: value }) => [requirementId, value])
     );
-    const answers = [...(previous?.answers ?? []), ...data.answers];
+    // Only the user's own words become evidence (and get stored as answers).
+    const answers = groundAnswers([...(previous?.answers ?? []), ...data.answers], input.message);
     // An edit before the first draft has nothing to patch: it becomes the draft.
     const action: ChatAction = data.action === 'edit' && !currentPlan ? 'draft' : data.action;
     if (action !== 'edit' || !currentPlan) {

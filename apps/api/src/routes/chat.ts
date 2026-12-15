@@ -48,8 +48,9 @@ export function registerChatRoutes(app: FastifyInstance, chat: ChatService): voi
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat', async (request, reply) => {
     const input = parseBodyOrThrow(ChatTurnInputSchema, request.body, 'Mensagem inválida');
-    // Unknown applications fail as plain JSON before the stream opens.
+    // Unknown applications and a turn already running fail as plain JSON before the stream opens.
     chat.getThread(request.params.id);
+    chat.assertIdle(request.params.id);
     await streamTurn(reply, (emit, signal) => chat.runTurn(request.params.id, input, emit, signal));
   });
 

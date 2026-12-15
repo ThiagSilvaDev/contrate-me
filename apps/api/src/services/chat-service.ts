@@ -165,7 +165,20 @@ function draftText(changes: PlanChange[]): string {
  * assistant's answer with its cards. Every plan change adds a checkpoint.
  */
 export class ChatService {
+  /** Applications with a turn in flight: one turn, restore or edit at a time. */
+  private readonly active = new Set<string>();
+
   constructor(private readonly deps: ChatServiceDeps) {}
+
+  /** Rejects a second turn, a restore or an edit while a turn is still running. */
+  assertIdle(id: string): void {
+    if (this.active.has(id)) {
+      throw new HttpError(
+        409,
+        'A IA ainda está respondendo nesta candidatura. Aguarde ou pare a resposta.'
+      );
+    }
+  }
 
   private requireRow(id: string): ApplicationRow {
     const row = applicationRepo.findById(this.deps.db, id);
@@ -253,8 +266,13 @@ export class ChatService {
       signal,
       emit
     };
-    const userMessage = this.post(turn, { role: 'user', text });
-    await this.guarded(turn, userMessage, () => this.continuePipeline(turn));
+    this.active.add(created.id);
+    try {
+      const userMessage = this.post(turn, { role: 'user', text });
+      await this.guarded(turn, userMessage, () => this.continuePipeline(turn));
+    } finally {
+      this.active.delete(created.id);
+    }
   }
 
   /** One turn on an existing application: a message, a command or a retry. */
@@ -265,6 +283,22 @@ export class ChatService {
     signal: AbortSignal
   ): Promise<void> {
     const row = this.requireRow(applicationId);
+    this.assertIdle(applicationId);
+    this.active.add(applicationId);
+    try {
+      await this.runTurnLocked(row, input, emit, signal);
+    } finally {
+      this.active.delete(applicationId);
+    }
+  }
+
+  private async runTurnLocked(
+    row: ApplicationRow,
+    input: ChatTurnInput,
+    emit: ChatEmit,
+    signal: AbortSignal
+  ): Promise<void> {
+    const applicationId = row.id;
     this.ensureInitialCheckpoint(applicationId);
     const turn: Turn = {
       applicationId,
@@ -339,20 +373,28 @@ export class ChatService {
 
     const analysis = requireJobAnalysis(row);
     if (!hasCard('job')) {
+      // Applications made before the chat already have later stages: say so instead.
       const where = analysis.company ? ` na ${analysis.company}` : '';
+      const storedFit = rowFit(row);
+      const next = this.rowPlan(row)
+        ? 'O rascunho desta candidatura está ao lado: me diga o que mudar.'
+        : storedFit
+          ? ''
+          : 'Agora vou comparar com o seu Perfil mestre.';
       this.post(turn, {
         role: 'assistant',
-        text: `Li a vaga de ${analysis.title || 'emprego'}${where}. Agora vou comparar com o seu Perfil mestre.`,
-        cards: [{ kind: 'job', analysis }]
+        text: `Li a vaga de ${analysis.title || 'emprego'}${where}. ${next}`.trim(),
+        cards: [{ kind: 'job', analysis }, ...(storedFit ? [fitCard(storedFit)] : [])]
       });
     }
 
     if (!rowFit(row)) {
       this.status(turn, 'assessing', 'Comparando a vaga com o seu Perfil mestre…');
       const detail = await applications.assessFit(id, { reasoning: turn.model.reasoning });
-      this.check(turn);
+      // The stage is already stored, so its card is posted even if the user stopped.
       const fit = detail.fitAssessment!;
       this.post(turn, { role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
+      this.check(turn);
       row = this.requireRow(id);
     }
 
@@ -364,7 +406,6 @@ export class ChatService {
       const detail = await applications.generateEvidenceQuestions(id, {
         reasoning: turn.model.reasoning
       });
-      this.check(turn);
       questions = detail.evidenceQuestions?.questions ?? [];
     }
     const open = questions.filter(({ answer }) => !answer.trim());
@@ -372,6 +413,7 @@ export class ChatService {
       this.postQuestions(turn, open);
       return;
     }
+    this.check(turn);
     await this.draft(turn);
   }
 
@@ -403,7 +445,9 @@ export class ChatService {
         tailoringPlanJson: before.tailoringPlanJson,
         matchScore: before.matchScore,
         status: before.status,
-        fitAssessmentJson: before.fitAssessmentJson
+        fitAssessmentJson: before.fitAssessmentJson,
+        modelUsed: before.modelUsed,
+        reasoningUsed: before.reasoningUsed
       });
       throw new ChatAbortedError();
     }
@@ -692,6 +736,8 @@ export class ChatService {
   /** Puts a checkpoint's plan back as a new checkpoint; later ones stay restorable. */
   restore(id: string, checkpointId: string): ChatMutationResult {
     const { db } = this.deps;
+    this.requireRow(id);
+    this.assertIdle(id);
     this.ensureInitialCheckpoint(id);
     const current = this.rowPlan(this.requireRow(id));
     const target = chatRepo.findCheckpoint(db, id, checkpointId);
@@ -720,9 +766,13 @@ export class ChatService {
 
   /** A quick text fix from the preview, checkpointed like any other change. */
   manualEdit(id: string, input: ChatManualEditInput): ChatMutationResult {
+    this.requireRow(id);
+    this.assertIdle(id);
     this.ensureInitialCheckpoint(id);
-    const current = this.rowPlan(this.requireRow(id));
-    if (!current) throw new HttpError(400, 'Ainda não há um rascunho para editar.');
+    const stored = this.rowPlan(this.requireRow(id));
+    if (!stored) throw new HttpError(400, 'Ainda não há um rascunho para editar.');
+    // Plans saved before the headline item show the profile headline, editable here too.
+    const current = withPlanHeadline(stored, getFullProfile(this.deps.db).basics);
     const next = applyManualPlanEdit(current, input.itemId, input.text);
     if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
     const changes = diffPlans(current, next);

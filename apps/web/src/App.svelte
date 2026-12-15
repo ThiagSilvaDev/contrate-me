@@ -9,7 +9,7 @@
   import { router } from './lib/router.svelte.js';
   import { themeStore } from './lib/theme.svelte.js';
   import AnalyticsPage from './pages/AnalyticsPage.svelte';
-  import ApplicationWorkspacePage from './pages/ApplicationWorkspacePage.svelte';
+  import ApplicationChatPage from './pages/ApplicationChatPage.svelte';
   import HistoryPage from './pages/HistoryPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
   import ProfilePage from './pages/ProfilePage.svelte';
@@ -59,12 +59,11 @@
         <HistoryPage tab={router.current.tab ?? null} />
       {:else if router.current.name === 'analytics'}
         <AnalyticsPage />
-      {:else if router.current.name === 'new-application'}
-        <ApplicationWorkspacePage applicationId={null} />
-      {:else if router.current.name === 'application'}
-        {#key router.current.id}
-          <ApplicationWorkspacePage applicationId={router.current.id} />
-        {/key}
+      {:else if router.current.name === 'new-application' || router.current.name === 'application'}
+        <!-- One page for both: a new chat keeps its state when it adopts its new id. -->
+        <ApplicationChatPage
+          applicationId={router.current.name === 'application' ? router.current.id : null}
+        />
       {:else if router.current.name === 'profile'}
         <ProfilePage />
       {:else if router.current.name === 'settings'}

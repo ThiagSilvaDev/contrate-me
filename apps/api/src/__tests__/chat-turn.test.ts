@@ -187,6 +187,39 @@ describe('chat turn', () => {
     expect(result.rejections).toEqual([expect.objectContaining({ id: 'b-2', reason: 'evidence' })]);
   });
 
+  it('keeps only the user’s own words as answers, so the model cannot launder a claim', async () => {
+    const invented = {
+      action: 'edit',
+      reply: 'Incluí Docker com 500 serviços.',
+      answers: [{ questionId: 'question-1', answer: 'Usei Docker em 500 serviços.' }],
+      experiences: [
+        {
+          id: 'exp-1',
+          bullets: [
+            {
+              id: 'b-1',
+              proposed: 'Construiu APIs em Node.js com Docker em 500 serviços.',
+              evidenceIds: ['b-1', 'question-1']
+            }
+          ]
+        }
+      ]
+    };
+    const { deepseek } = service(invented, invented);
+    const result = await deepseek.chatTurn(context({ message: 'Usei Docker no deploy.' }), {
+      model: 'deepseek-flash',
+      reasoning: 'off'
+    });
+    // The invented answer is replaced by what the user wrote, which has no "500".
+    expect(result.answers).toEqual([
+      { questionId: 'question-1', answer: 'Usei Docker no deploy.' }
+    ]);
+    expect(result.plan).toBeUndefined();
+    expect(result.rejections).toEqual([
+      expect.objectContaining({ id: 'b-1', reason: 'number', values: ['500'] })
+    ]);
+  });
+
   it('turns an edit before the first draft into the draft action', async () => {
     const { deepseek } = service({ action: 'edit', reply: 'Vou escrever o rascunho.' });
     const result = await deepseek.chatTurn(context({ plan: null }), {

@@ -9,7 +9,7 @@ Your data stays on your machine: profile and applications live in a local SQLite
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Cascading job extraction**: HTTP fetch with `schema.org/JobPosting` JSON-LD and Mozilla Readability, a headless Playwright fallback for JS-heavy sites, and a manual-paste prompt when a login wall or bot challenge blocks extraction.
 - **Truthful AI tailoring**: `deepseek-flash` with a selectable thinking level that leaves an inspectable reasoning trace. Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
-- **Interactive review**: see the match score, select sections and bullets, refine AI proposals, and edit the résumé for this application.
+- **Chat workspace**: talk to the AI about one application. It reads the job, compares it with your profile, asks what could prove more, drafts the résumé and applies the changes you ask for, with every version kept in the history.
 - **Word and PDF**: download the editable `.docx`, inspect its extracted text, and preview or download the PDF. The layout supports normal and compact density and a configurable section order.
 
 ## Architecture at a glance
@@ -79,10 +79,9 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 1. **Meu Perfil**: fill in your Master Profile, or load the sample data to try things out.
 2. **Modelo do currículo** (optional) sets the default section order.
-3. **Nova Candidatura**: pick a model and paste a job URL or description. The app extracts the requirements and ATS keywords and compares them with your profile.
-4. **Diagnóstico** lists each requirement as proven, partial, or missing, with the profile records that prove it. Choose what to highlight or ignore, update your profile for real gaps and reassess, then generate the proposal. Its **Perguntas** tab (_Perguntas para fortalecer o currículo_) is optional: it asks targeted questions about gaps and bullets without metrics, one at a time. You answer in your own words, the AI polishes the answer into a bullet (for a chosen experience or project) or a skill (for a chosen category), and you review it before adding it to the Master Profile. Then reassess.
-5. **Revisão** shows the requirements next to the resume content: jump to the evidence, ask the **Assistente de IA** for targeted adjustments, see what each adjustment changed, and edit details in **Dados deste currículo**.
-6. **Word & PDF** lets you download both formats and go back to the review for edits. PDF files already in history remain available. Regenerate a previous application to get a Word version from its saved review.
+3. **Nova candidatura**: paste a job URL or description in the chat. The AI extracts the requirements, compares them with your profile (shown in the **Vaga** tab) and asks a few questions that could prove more. Answer in your own words or say "pode seguir"; each answer can also become a bullet or skill for your Master Profile, but only when you click to add it.
+4. The AI writes the first draft, shown live in the **Currículo** tab. Ask for changes in the chat ("deixe em 1 página", "destaque Docker"), or click a passage in the preview to ask about it or fix its text. Every change lists what changed, can be undone, and is kept in **Histórico**.
+5. Ask for the Word and PDF files in the chat or with **Gerar Word & PDF**. The panel marks them as outdated when the résumé changes afterwards.
 
 ## Scripts
 

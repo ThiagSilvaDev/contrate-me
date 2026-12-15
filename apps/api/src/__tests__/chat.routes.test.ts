@@ -213,6 +213,32 @@ describe('Chat routes', () => {
     expect((await thread(id)).checkpoints).toHaveLength(1);
   });
 
+  it('edits the headline of a plan saved before the headline item existed', async () => {
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/applications',
+      payload: { rawJobText: JOB_TEXT }
+    });
+    const id = created.json().id as string;
+    const proposed = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/propose`,
+      payload: {}
+    });
+    expect(proposed.json().tailoringPlan.headline).toBeUndefined();
+
+    const edited = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat/manual-edit`,
+      payload: { itemId: 'headline', text: 'Engenheira Full-Stack' }
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json().application.tailoringPlan.headline).toMatchObject({
+      decision: 'edited',
+      finalText: 'Engenheira Full-Stack'
+    });
+  });
+
   it('answers 404 for unknown applications', async () => {
     const res = await ctx.app.inject({
       method: 'POST',
@@ -224,6 +250,57 @@ describe('Chat routes', () => {
 });
 
 describe('Chat service', () => {
+  it('refuses a restore or a second turn while a turn is running', async () => {
+    const ctx = await createTestApp();
+    try {
+      await populateTestProfile(ctx.app);
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/applications',
+        payload: { rawJobText: JOB_TEXT }
+      });
+      const id = created.json().id as string;
+      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+
+      let release!: () => void;
+      const answer = vi.mocked(ctx.deepseek.chatTurn).getMockImplementation()!;
+      const deepseek = {
+        ...ctx.deepseek,
+        chatTurn: vi.fn(async (...args: Parameters<typeof answer>) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return answer(...args);
+        })
+      };
+      const applications = new ApplicationService({
+        db: ctx.db,
+        config: ctx.config,
+        scraper: ctx.scraper,
+        deepseek
+      });
+      const chat = new ChatService({ db: ctx.db, deepseek, applications });
+      const [initial] = chat.getThread(id).checkpoints;
+      const running = chat.runTurn(
+        id,
+        { text: 'encurte o resumo', references: [] },
+        () => {},
+        new AbortController().signal
+      );
+      await vi.waitFor(() => expect(deepseek.chatTurn).toHaveBeenCalled());
+
+      expect(() => chat.restore(id, initial!.id)).toThrow(/ainda está respondendo/);
+      expect(() => chat.manualEdit(id, { itemId: 'summary', text: 'x' })).toThrow(/ainda/);
+      await expect(
+        chat.runTurn(id, { text: 'oi', references: [] }, () => {}, new AbortController().signal)
+      ).rejects.toThrow(/ainda/);
+
+      release();
+      await running;
+      expect(chat.restore(id, initial!.id).checkpoints.at(-1)?.origin).toBe('restore');
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
   it('drops an edit when the turn is stopped and marks the message interrupted', async () => {
     const ctx = await createTestApp();
     try {

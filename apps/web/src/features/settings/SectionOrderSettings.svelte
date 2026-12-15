@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@contrate-me/shared';
   import ErrorAlert from '../../components/ui/ErrorAlert.svelte';
-  import SectionOrderEditor from '../applications/review/SectionOrderEditor.svelte';
+  import SectionOrderEditor from './SectionOrderEditor.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { api } from '$lib/api/index.js';

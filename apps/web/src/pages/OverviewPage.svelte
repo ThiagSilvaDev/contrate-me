@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ArrowRight, CircleCheck } from '@lucide/svelte';
-  import { DEFAULT_MODEL_CHOICE, type ApplicationSummary } from '@contrate-me/shared';
+  import type { ApplicationSummary } from '@contrate-me/shared';
   import PageHeader from '../components/layout/PageHeader.svelte';
   import ErrorAlert from '../components/ui/ErrorAlert.svelte';
-  import JobInputStep from '../features/applications/JobInputStep.svelte';
+  import { setPendingChatStart } from '../features/chat/chat-launch.js';
   import { formatRelativeTime } from '../features/applications/history/application-status.js';
   import { monthlyOutcomes, nextActions } from '../features/applications/history/next-actions.js';
   import { api } from '$lib/api/index.js';
@@ -20,6 +20,7 @@
   let busyIds = $state<string[]>([]);
   let active = false;
   let followUpOpen = $state(false);
+  let quickStart = $state('');
   let followUpMessage = $state('');
   let followUpPath = $state('');
   let followUpJobUrl = $state<string | null>(null);
@@ -135,21 +136,29 @@
     description="Cole uma vaga para adaptar seu currículo ou avance nas candidaturas em andamento."
   />
 
-  <JobInputStep
-    application={null}
-    compact
-    selectedModel={appState.settings
-      ? { model: appState.settings.defaultModel, reasoning: appState.settings.defaultReasoning }
-      : DEFAULT_MODEL_CHOICE}
-    profileReadiness={appState.profileReadiness}
-    apiKeyConfigured={appState.apiKeyConfigured}
-    onModelChange={() => {}}
-    onAnalyzed={(created) => {
-      void appState.loadApplications(true).catch(() => {});
-      if (active) void router.navigate(`/applications/${encodeURIComponent(created.id)}`);
+  <form
+    class="panel space-y-3 p-4"
+    aria-label="Nova candidatura"
+    onsubmit={(event) => {
+      event.preventDefault();
+      if (!quickStart.trim()) return;
+      setPendingChatStart(quickStart);
+      void router.navigate('/applications/new');
     }}
-    onGoToDiagnosis={() => {}}
-  />
+  >
+    <label for="quick-start" class="text-foreground text-sm font-semibold">Nova candidatura</label>
+    <Textarea
+      id="quick-start"
+      bind:value={quickStart}
+      rows={3}
+      autosize
+      placeholder="Cole o link ou o texto da vaga. A conversa com a IA começa a partir daqui."
+      class="max-h-60"
+    />
+    <div class="flex justify-end">
+      <Button type="submit" disabled={!quickStart.trim()}>Começar conversa</Button>
+    </div>
+  </form>
 
   {#if loading}
     <p role="status" class="text-muted-foreground text-sm">Carregando candidaturas…</p>

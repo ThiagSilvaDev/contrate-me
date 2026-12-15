@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { mergeProps } from 'bits-ui';
   import { FileText, PanelRightClose, TriangleAlert } from '@lucide/svelte';
   import {
@@ -12,7 +13,7 @@
   import * as Tooltip from '$lib/components/ui/tooltip/index.js';
   import { cn } from '$lib/utils.js';
   import ResumePreview from './ResumePreview.svelte';
-  import type { PreviewChange, PreviewHighlights } from './preview-highlights.js';
+  import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
 
   export type ResumePreviewMode = 'profile' | 'review' | 'pdf' | 'html-fallback';
 
@@ -21,7 +22,8 @@
     data: TailoredResumeData;
     sectionOrder: ResumeSectionKey[];
     density?: DensityPreset;
-    highlights?: PreviewHighlights;
+    marks?: PreviewMarks;
+    selectedItemId?: string | null;
     pdfUrl?: string | null;
     pdfPageCount?: number | null;
     pdfFallbackReason?: string | null;
@@ -30,7 +32,11 @@
     /** Renders flush edge-to-edge as the full-height right column on large screens. */
     docked?: boolean;
     onHide?: () => void;
-    onSelectHighlight?: (change: PreviewChange) => void;
+    onSelectItem?: (item: PreviewItem) => void;
+    /** Actions shown under the header (export, stale badge…). */
+    toolbar?: Snippet;
+    /** Pinned under the document (the selected item's actions). */
+    footer?: Snippet;
     class?: string;
   }
 
@@ -39,14 +45,17 @@
     data,
     sectionOrder,
     density = 'normal',
-    highlights,
+    marks,
+    selectedItemId = null,
     pdfUrl = null,
     pdfPageCount = null,
     pdfFallbackReason = null,
     inSheet = false,
     docked = false,
     onHide,
-    onSelectHighlight,
+    onSelectItem,
+    toolbar,
+    footer,
     class: className
   }: Props = $props();
 
@@ -83,7 +92,7 @@
       : 'Estimativa aproximada no layout Word. O PDF final informa a contagem exata.'
   );
 
-  const showLegend = $derived(mode === 'review' && (highlights?.count ?? 0) > 0);
+  const showLegend = $derived(mode === 'review' && Boolean(marks && onSelectItem));
 </script>
 
 <Tooltip.Provider delayDuration={200}>
@@ -148,6 +157,12 @@
       </div>
     </header>
 
+    {#if toolbar}
+      <div class="border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-3.5 py-2">
+        {@render toolbar()}
+      </div>
+    {/if}
+
     {#if mode === 'html-fallback' && pdfFallbackReason}
       <div
         role="status"
@@ -164,13 +179,9 @@
       >
         <span class="inline-flex items-center gap-1.5">
           <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
-          Sugestão da IA
+          Alterado na última mudança
         </span>
-        <span class="inline-flex items-center gap-1.5">
-          <span class="bg-primary size-2 rounded-full" aria-hidden="true"></span>
-          Editado por você
-        </span>
-        <span class="sm:ml-auto">Clique em um destaque para ir à revisão</span>
+        <span class="sm:ml-auto">Clique em um trecho para perguntar à IA ou editar</span>
       </div>
     {/if}
 
@@ -184,11 +195,18 @@
             {data}
             {sectionOrder}
             {density}
-            highlights={mode === 'review' ? highlights : undefined}
-            {onSelectHighlight}
+            marks={mode === 'review' ? marks : undefined}
+            {selectedItemId}
+            {onSelectItem}
           />
         </div>
       </ScrollArea>
+    {/if}
+
+    {#if footer}
+      <div class="border-border bg-card shrink-0 border-t px-3.5 py-2.5">
+        {@render footer()}
+      </div>
     {/if}
   </section>
 </Tooltip.Provider>

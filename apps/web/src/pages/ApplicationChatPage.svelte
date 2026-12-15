@@ -1,0 +1,638 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from 'svelte';
+  import {
+    DEFAULT_MODEL_CHOICE,
+    DEFAULT_RESUME_SECTION_ORDER,
+    type ApplicationDetail,
+    type ApplicationTrackingStatus,
+    type ChatCheckpoint,
+    type ChatMessage,
+    type ChatReference,
+    type ChatTurnEvent,
+    type FullProfile,
+    type ModelChoice
+  } from '@contrate-me/shared';
+  import { ArrowLeft, ExternalLink, FileText, Sparkles } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import * as Dialog from '$lib/components/ui/dialog/index.js';
+  import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
+  import * as Sheet from '$lib/components/ui/sheet/index.js';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
+  import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import ErrorAlert from '../components/ui/ErrorAlert.svelte';
+  import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
+  import { takePendingChatStart } from '../features/chat/chat-launch.js';
+  import {
+    chatPhase,
+    changedItemIdsOf,
+    composerPlaceholder,
+    isJobUrl,
+    latestChangesCard,
+    STAGE_FALLBACK,
+    suggestionChips,
+    upsertMessage
+  } from '../features/chat/chat-model.js';
+  import ChatComposer from '../features/chat/ChatComposer.svelte';
+  import ChatMessageItem from '../features/chat/ChatMessageItem.svelte';
+  import ChatSidePanel, { type SideTab } from '../features/chat/ChatSidePanel.svelte';
+  import type { PreviewItem } from '../features/chat/preview-marks.js';
+  import { api } from '../lib/api/index.js';
+  import type { ChatTurnPayload } from '../lib/api/chat.js';
+  import { appState } from '../lib/app-state.svelte.js';
+  import { evaluateProfileReadiness } from '../lib/readiness.js';
+  import { router } from '../lib/router.svelte.js';
+  import { toast } from '../lib/toast.svelte.js';
+  import { registerUnsavedGuard } from '../lib/unsaved-guard.svelte.js';
+
+  const DESKTOP_MEDIA_QUERY = '(min-width: 1280px)';
+
+  function matchesDesktop(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+  }
+
+  interface Props {
+    applicationId: string | null;
+  }
+
+  let { applicationId }: Props = $props();
+
+  // The application this page shows; a new chat adopts the one its first message creates.
+  let loadedId = $state<string | null>(null);
+  let application = $state<ApplicationDetail | null>(null);
+  let messages = $state<ChatMessage[]>([]);
+  let checkpoints = $state<ChatCheckpoint[]>([]);
+  let loading = $state(true);
+  let loadError = $state('');
+
+  let model = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
+  let draft = $state('');
+  let references = $state<ChatReference[]>([]);
+  let running = $state(false);
+  let statusText = $state('');
+  /** The first message of a new chat, shown until the server stores it. */
+  let pendingText = $state<string | null>(null);
+  /** A failure before anything was stored (new chats only). */
+  let localError = $state<{ message: string; payload: ChatTurnPayload } | null>(null);
+  let controller: AbortController | null = null;
+
+  let selectedItem = $state<PreviewItem | null>(null);
+  let sideTab = $state<SideTab>('resume');
+  let sheetOpen = $state(false);
+  let isDesktop = $state(matchesDesktop());
+  let editing = $state<{ item: PreviewItem; text: string; saving: boolean } | null>(null);
+
+  let scrollViewport = $state<HTMLElement | null>(null);
+  let composer = $state<ReturnType<typeof ChatComposer>>();
+
+  const profile = $derived<FullProfile | null>(appState.profile);
+  const readiness = $derived(evaluateProfileReadiness(profile));
+  const blockedReason = $derived(
+    appState.apiKeyConfigured === false
+      ? 'Configure a chave da DeepSeek API em Configurações para usar a IA.'
+      : !readiness.isReadyForApplications
+        ? 'Complete seu Perfil mestre para usar a IA.'
+        : null
+  );
+  const phase = $derived(chatPhase(application));
+  const lastChanges = $derived(latestChangesCard(messages));
+  const changedIds = $derived(changedItemIdsOf(lastChanges));
+  const suggestions = $derived(suggestionChips(application));
+  const defaultSectionOrder = $derived(
+    appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
+  );
+  const lastMessageId = $derived(messages.at(-1)?.id ?? null);
+
+  function resetState() {
+    controller?.abort();
+    controller = null;
+    application = null;
+    messages = [];
+    checkpoints = [];
+    draft = '';
+    references = [];
+    running = false;
+    statusText = '';
+    pendingText = null;
+    localError = null;
+    selectedItem = null;
+    sideTab = 'resume';
+  }
+
+  // Each load gets a token: a load superseded by another one touches nothing.
+  let loadSeq = 0;
+
+  async function load(id: string | null) {
+    const token = ++loadSeq;
+    resetState();
+    loadedId = id;
+    loading = true;
+    loadError = '';
+    let failed = '';
+    try {
+      const [, settings] = await Promise.all([appState.loadProfile(), appState.loadSettings()]);
+      const [detail, thread] = id
+        ? await Promise.all([api.getApplication(id), api.getChat(id)])
+        : [null, null];
+      if (token !== loadSeq) return;
+      model = {
+        model: 'deepseek-flash',
+        reasoning: detail?.reasoningUsed ?? settings.defaultReasoning
+      };
+      if (detail && thread) {
+        application = detail;
+        messages = thread.messages;
+        checkpoints = thread.checkpoints;
+      }
+    } catch (err) {
+      failed = err instanceof Error ? err.message : 'Erro ao carregar a candidatura.';
+    }
+    if (token !== loadSeq) return;
+    loadError = failed;
+    loading = false;
+    if (loadError) return;
+    await scrollToBottom();
+    if (!id) {
+      const pending = takePendingChatStart();
+      if (pending) void send(pending);
+      else composer?.focus();
+    } else if (application && !messages.length && !blockedReason) {
+      // Captured by the extension (or drafted before the chat): run what is missing.
+      void runTurn({ command: 'continue' });
+    }
+  }
+
+  // Loads on mount and when the route moves to another application. A new chat that
+  // created its application already shows it, so adopting its id does not reload.
+  $effect(() => {
+    const id = applicationId;
+    untrack(() => {
+      if (id !== loadedId || loading) void load(id);
+    });
+  });
+
+  async function scrollToBottom() {
+    await tick();
+    scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight, behavior: 'smooth' });
+  }
+
+  function handleEvent(event: ChatTurnEvent) {
+    switch (event.type) {
+      case 'status':
+        statusText = event.message || STAGE_FALLBACK[event.stage];
+        break;
+      case 'message':
+        if (event.message.role === 'user') pendingText = null;
+        messages = upsertMessage(messages, event.message);
+        if (!loadedId) loadedId = event.message.applicationId;
+        void scrollToBottom();
+        break;
+      case 'done': {
+        const summaryChanged =
+          application?.status !== event.application.status ||
+          application?.matchScore !== event.application.matchScore;
+        application = event.application;
+        checkpoints = event.checkpoints;
+        if (summaryChanged || !applicationId) {
+          void appState.loadApplications(true).catch(() => {});
+        }
+        break;
+      }
+      case 'error':
+        localError = { message: event.message, payload: { text: pendingText ?? '' } };
+        break;
+    }
+  }
+
+  async function runTurn(payload: ChatTurnPayload) {
+    if (running) return;
+    running = true;
+    statusText = STAGE_FALLBACK.thinking;
+    localError = null;
+    const turn = new AbortController();
+    controller = turn;
+    const id = loadedId;
+    try {
+      if (id) await api.sendChat(id, payload, handleEvent, turn.signal);
+      else await api.startChat(payload, handleEvent, turn.signal);
+    } catch (err) {
+      if (turn.signal.aborted) {
+        // The server marks the message; mirror it until the next load.
+        const last = [...messages].reverse().find(({ role }) => role === 'user');
+        if (last) messages = upsertMessage(messages, { ...last, status: 'interrupted' });
+      } else if (!id && !loadedId) {
+        localError = {
+          message: err instanceof Error ? err.message : 'Não foi possível enviar.',
+          payload
+        };
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Não foi possível enviar a mensagem.');
+      }
+    } finally {
+      // A turn superseded by a page switch leaves the new page's state alone.
+      if (controller === turn) {
+        controller = null;
+        running = false;
+        statusText = '';
+        if (!loadedId) pendingText = null;
+        void adoptCreatedApplication();
+      }
+    }
+  }
+
+  /**
+   * A new chat moves to its application's address once it exists. When the first
+   * turn was stopped after the application was created, no "done" event arrived:
+   * fetch it so the page and the URL still point at it.
+   */
+  async function adoptCreatedApplication() {
+    const id = loadedId;
+    if (applicationId || !id) return;
+    if (!application) {
+      try {
+        const [detail, thread] = await Promise.all([api.getApplication(id), api.getChat(id)]);
+        if (loadedId !== id) return;
+        application = detail;
+        messages = thread.messages;
+        checkpoints = thread.checkpoints;
+        void appState.loadApplications(true).catch(() => {});
+      } catch {
+        return;
+      }
+    }
+    void router.navigate(`/applications/${encodeURIComponent(id)}`, true);
+  }
+
+  async function send(text: string) {
+    if (running || blockedReason) return;
+    const attached = references;
+    draft = '';
+    references = [];
+    selectedItem = null;
+    if (!loadedId) pendingText = text;
+    await scrollToBottom();
+    if (!loadedId) {
+      await runTurn({ text: isJobUrl(text) ? text.trim() : text, reasoning: model.reasoning });
+      return;
+    }
+    await runTurn({ text, references: attached, reasoning: model.reasoning });
+  }
+
+  function stop() {
+    controller?.abort();
+  }
+
+  function retry() {
+    if (localError && !loadedId) {
+      const text = localError.payload.text ?? '';
+      localError = null;
+      if (text) void send(text);
+      return;
+    }
+    void runTurn({ retry: true, reasoning: model.reasoning });
+  }
+
+  function applyMutation(result: {
+    application: ApplicationDetail;
+    messages: ChatMessage[];
+    checkpoints: ChatCheckpoint[];
+  }) {
+    application = result.application;
+    checkpoints = result.checkpoints;
+    for (const message of result.messages) messages = upsertMessage(messages, message);
+    void scrollToBottom();
+  }
+
+  async function restore(checkpointId: string) {
+    if (!loadedId || running) return;
+    try {
+      applyMutation(await api.restoreCheckpoint(loadedId, checkpointId));
+      selectedItem = null;
+      toast.success('Versão restaurada.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível restaurar a versão.');
+    }
+  }
+
+  function ask(item: PreviewItem) {
+    if (!references.some(({ itemId }) => itemId === item.itemId)) {
+      references = [...references, { itemId: item.itemId, label: item.label, text: item.text }];
+    }
+    selectedItem = null;
+    sheetOpen = false;
+    composer?.focus();
+  }
+
+  async function saveEdit() {
+    if (!editing || !loadedId || !editing.text.trim()) return;
+    editing.saving = true;
+    try {
+      applyMutation(
+        await api.manualEdit(loadedId, { itemId: editing.item.itemId, text: editing.text.trim() })
+      );
+      editing = null;
+      selectedItem = null;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a edição.');
+      if (editing) editing.saving = false;
+    }
+  }
+
+  async function trackApplication(status: ApplicationTrackingStatus) {
+    const target = application;
+    if (!target) return;
+    try {
+      const tracking = await api.updateApplicationTracking(target.id, status);
+      if (application?.id === target.id) application = { ...application, tracking };
+      appState.setApplicationTracking(target.id, tracking);
+      toast.success('Acompanhamento atualizado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
+    }
+  }
+
+  onMount(() => {
+    // Leaving mid-turn stops it; the server keeps nothing the turn had not stored yet.
+    const unregisterGuard = registerUnsavedGuard({
+      isDirty: () => running,
+      confirm: () => ({
+        title: 'A IA ainda está trabalhando',
+        message: 'Se você sair agora, esta resposta será interrompida.',
+        confirmLabel: 'Sair e interromper',
+        variant: 'warning'
+      })
+    });
+
+    let cleanupMedia = () => {};
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia(DESKTOP_MEDIA_QUERY);
+      isDesktop = mq.matches;
+      const onMediaChange = (event: MediaQueryListEvent) => {
+        isDesktop = event.matches;
+        if (event.matches) sheetOpen = false;
+      };
+      mq.addEventListener('change', onMediaChange);
+      cleanupMedia = () => mq.removeEventListener('change', onMediaChange);
+    }
+
+    return () => {
+      controller?.abort();
+      unregisterGuard();
+      cleanupMedia();
+    };
+  });
+</script>
+
+{#snippet sidePanel(inSheet: boolean)}
+  {#if profile}
+    <ChatSidePanel
+      {application}
+      {profile}
+      {checkpoints}
+      changedItemIds={changedIds}
+      {selectedItem}
+      tab={sideTab}
+      {running}
+      {defaultSectionOrder}
+      {inSheet}
+      class={inSheet ? 'h-full' : undefined}
+      onTabChange={(next) => (sideTab = next)}
+      onSelectItem={(item) => (selectedItem = item)}
+      onAsk={ask}
+      onEdit={(item) => {
+        sheetOpen = false;
+        editing = { item, text: item.text, saving: false };
+      }}
+      onGenerate={() => void runTurn({ command: 'generate', reasoning: model.reasoning })}
+      onRestore={(checkpoint) => void restore(checkpoint.id)}
+    />
+  {/if}
+{/snippet}
+
+<div
+  data-chat-layout={isDesktop ? 'split' : 'single'}
+  class={[
+    'h-dvh w-full',
+    isDesktop ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,42%)]' : 'flex flex-col'
+  ]}
+>
+  <section class="flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
+    <header class="border-border flex shrink-0 items-start gap-2 border-b px-4 py-3 sm:px-6">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="text-muted-foreground -ml-1.5 shrink-0 rounded-lg"
+        onclick={() => router.navigate('/applications')}
+        aria-label="Voltar para Candidaturas"
+        title="Voltar para Candidaturas"
+      >
+        <ArrowLeft class="size-4" aria-hidden="true" />
+      </Button>
+      <div class="min-w-0 flex-1">
+        {#if loading && applicationId}
+          <Skeleton class="h-6 w-2/3 rounded-md" />
+        {:else}
+          <div class="flex items-start justify-between gap-3">
+            <h1
+              class="font-display text-foreground line-clamp-1 min-w-0 text-lg leading-7 font-bold tracking-tight"
+              title={application?.jobTitle}
+            >
+              {application ? application.jobTitle : 'Nova candidatura'}
+            </h1>
+            {#if application}
+              <div class="hover:bg-muted flex h-7 shrink-0 items-center rounded-md px-1.5 text-xs">
+                <ApplicationStatusMenu item={application} onTrack={trackApplication} />
+              </div>
+            {/if}
+          </div>
+          <p class="text-muted-foreground flex flex-wrap items-center gap-x-3 text-xs">
+            {#if application}
+              <span>
+                {[application.companyName, application.jobAnalysis?.seniority]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              {#if application.jobUrl}
+                <a
+                  href={application.jobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium hover:underline"
+                >
+                  Vaga original <ExternalLink class="size-3" aria-hidden="true" />
+                </a>
+              {/if}
+            {:else}
+              <span>Converse com a IA para adaptar seu currículo a uma vaga.</span>
+            {/if}
+            {#if !isDesktop && profile}
+              <button
+                type="button"
+                class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium hover:underline"
+                onclick={() => (sheetOpen = true)}
+              >
+                <FileText class="size-3.5" aria-hidden="true" /> Ver currículo
+              </button>
+            {/if}
+          </p>
+        {/if}
+      </div>
+    </header>
+
+    {#if loadError}
+      <div class="p-4 sm:p-6">
+        <ErrorAlert
+          title="Não foi possível carregar a candidatura."
+          message={loadError}
+          onRetry={() => load(applicationId)}
+        />
+      </div>
+    {:else}
+      <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
+        <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6" aria-live="polite">
+          {#if loading}
+            <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
+              <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
+              <Skeleton class="h-24 w-full rounded-xl" />
+            </div>
+          {:else if !messages.length && !pendingText}
+            <div class="flex flex-col items-center gap-3 py-16 text-center">
+              <span
+                class="bg-primary/10 text-primary flex size-10 items-center justify-center rounded-full"
+              >
+                <Sparkles class="size-5" aria-hidden="true" />
+              </span>
+              <div class="space-y-1">
+                <p class="text-foreground font-semibold">Comece pela vaga</p>
+                <p class="text-muted-foreground max-w-md text-sm">
+                  Cole o link ou o texto da vaga. A IA analisa os requisitos, compara com o seu
+                  Perfil mestre, faz algumas perguntas e escreve o rascunho. Depois é só pedir as
+                  mudanças aqui.
+                </p>
+              </div>
+            </div>
+          {/if}
+
+          {#each messages as message (message.id)}
+            <ChatMessageItem
+              {message}
+              {application}
+              {profile}
+              busy={running}
+              isLast={message.id === lastMessageId}
+              canProceed={phase === 'questions' && message.id === lastMessageId}
+              onUndo={(checkpointId) => void restore(checkpointId)}
+              onRetry={retry}
+              onProceed={() => void runTurn({ command: 'proceed', reasoning: model.reasoning })}
+              onProfileAdded={(updated, updatedProfile) => {
+                application = updated;
+                appState.setProfile(updatedProfile);
+              }}
+            />
+          {/each}
+
+          {#if pendingText}
+            <div class="flex justify-end">
+              <div
+                class="bg-primary/80 text-primary-foreground max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap"
+              >
+                {pendingText}
+              </div>
+            </div>
+          {/if}
+
+          {#if localError}
+            <div
+              role="alert"
+              class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-xl border p-3 text-sm"
+            >
+              <p class="text-foreground min-w-0 flex-1">{localError.message}</p>
+              <Button size="sm" variant="outline" onclick={retry}>Tentar de novo</Button>
+            </div>
+          {/if}
+
+          {#if running}
+            <div class="text-muted-foreground flex items-center gap-2 text-sm" role="status">
+              <span class="bg-primary/60 size-2 animate-pulse rounded-full" aria-hidden="true"
+              ></span>
+              {statusText}
+            </div>
+          {/if}
+        </div>
+      </ScrollArea>
+
+      <div class="border-border shrink-0 border-t px-4 py-3 sm:px-6">
+        <div class="mx-auto max-w-3xl">
+          <ChatComposer
+            bind:this={composer}
+            bind:value={draft}
+            bind:references
+            placeholder={composerPlaceholder(phase)}
+            {running}
+            {blockedReason}
+            {model}
+            {suggestions}
+            onModelChange={(next) => (model = next)}
+            onSend={(text) => void send(text)}
+            onStop={stop}
+          />
+        </div>
+      </div>
+    {/if}
+  </section>
+
+  {#if isDesktop}
+    <aside class="sticky top-0 h-dvh min-w-0 overflow-hidden" aria-label="Painel da candidatura">
+      {#if loading}
+        <div
+          class="border-border bg-card flex h-dvh flex-col gap-4 border-l p-5"
+          aria-hidden="true"
+        >
+          <Skeleton class="h-8 w-full rounded-md" />
+          <Skeleton class="min-h-0 flex-1 rounded-lg" />
+        </div>
+      {:else}
+        {@render sidePanel(false)}
+      {/if}
+    </aside>
+  {/if}
+</div>
+
+{#if !isDesktop}
+  <Sheet.Root bind:open={sheetOpen}>
+    <Sheet.Content
+      side="bottom"
+      class="gap-0 overflow-hidden rounded-t-2xl p-0 data-[side=bottom]:h-[88dvh] data-[side=bottom]:max-h-[88dvh]"
+      aria-label="Painel da candidatura"
+    >
+      <Sheet.Title class="sr-only">Currículo, vaga e histórico</Sheet.Title>
+      <Sheet.Description class="sr-only">
+        Prévia do currículo, análise da vaga e versões desta candidatura.
+      </Sheet.Description>
+      {@render sidePanel(true)}
+    </Sheet.Content>
+  </Sheet.Root>
+{/if}
+
+<Dialog.Root
+  open={Boolean(editing)}
+  onOpenChange={(open) => {
+    if (!open) editing = null;
+  }}
+>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Editar texto</Dialog.Title>
+      <Dialog.Description>
+        {editing?.item.label}. A edição vira uma nova versão no histórico.
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if editing}
+      <Textarea bind:value={editing.text} rows={5} autosize aria-label="Texto do currículo" />
+    {/if}
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (editing = null)}>Cancelar</Button>
+      <Button disabled={!editing?.text.trim() || editing?.saving} onclick={saveEdit}>Salvar</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
