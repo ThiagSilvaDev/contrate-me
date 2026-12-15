@@ -1,6 +1,6 @@
 <script lang="ts">
   import { mergeProps } from 'bits-ui';
-  import { FileText, PanelLeftClose, TriangleAlert } from '@lucide/svelte';
+  import { FileText, PanelRightClose, TriangleAlert } from '@lucide/svelte';
   import {
     estimateResumePages,
     type DensityPreset,
@@ -27,7 +27,7 @@
     pdfFallbackReason?: string | null;
     /** Removes the desktop hide toggle and adds clearance for the Sheet close button. */
     inSheet?: boolean;
-    /** Renders flush edge-to-edge as the full-height left column on large screens. */
+    /** Renders flush edge-to-edge as the full-height right column on large screens. */
     docked?: boolean;
     onHide?: () => void;
     onSelectHighlight?: (change: PreviewChange) => void;
@@ -91,7 +91,7 @@
     aria-label={title}
     class={cn(
       'flex min-h-0 flex-col overflow-hidden',
-      docked ? 'border-border bg-card text-card-foreground h-dvh border-r' : !inSheet && 'panel',
+      docked ? 'border-border bg-card text-card-foreground h-dvh border-l' : !inSheet && 'panel',
       className
     )}
   >
@@ -138,7 +138,7 @@
                   aria-label="Ocultar prévia do currículo"
                   class="text-muted-foreground hover:text-foreground rounded-md"
                 >
-                  <PanelLeftClose class="size-4" aria-hidden="true" />
+                  <PanelRightClose class="size-4" aria-hidden="true" />
                 </Button>
               {/snippet}
             </Tooltip.Trigger>

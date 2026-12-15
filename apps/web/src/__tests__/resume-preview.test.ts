@@ -408,7 +408,7 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
       'clique para revisar'
     );
 
-    // Clicking the highlighted bullet scrolls the right panel to the review item and flashes it.
+    // Clicking the highlighted bullet scrolls the content column to the review item and flashes it.
     const bulletRow = document.getElementById('review-item-b-1')!;
     const scrollSpy = vi.spyOn(bulletRow, 'scrollIntoView');
     bulletHighlight!.click();
@@ -452,11 +452,14 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
   it('persists hiding and showing the desktop preview in localStorage without losing unsaved edits', async () => {
     const { target } = await mountWorkspace();
 
-    // On desktop, the document column sits on the left and the header + stepper live in the right column.
+    // On desktop, the header + stepper live in the left content column and the document
+    // column sits on the right.
     const layout = target.querySelector('[data-workspace-layout="split"]');
     const previewCol = target.querySelector('[data-workspace-preview-column]');
     const contentCol = target.querySelector('[data-workspace-content-column]');
     expect(layout?.classList.contains('w-full')).toBe(true);
+    expect(layout?.firstElementChild).toBe(contentCol);
+    expect(layout?.lastElementChild).toBe(previewCol);
     expect(previewCol?.querySelector('article[aria-label="Documento do currículo"]')).toBeTruthy();
     expect(contentCol?.querySelector('header h1')?.textContent).toContain(
       'Engenheiro Backend Sênior'
@@ -530,7 +533,7 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     expect(target.textContent).toContain('Exibindo prévia aproximada em HTML');
   });
 
-  it('collapses the preview into a "Ver currículo" toggle that opens a left Sheet below 1280px', async () => {
+  it('collapses the preview into a "Ver currículo" toggle that opens a right Sheet below 1280px', async () => {
     const { target } = await mountWorkspace({}, false);
 
     expect(document.querySelector('article[aria-label="Documento do currículo"]')).toBeNull();
@@ -542,7 +545,7 @@ describe('ApplicationWorkspacePage live résumé preview', () => {
     toggleBtn!.click();
     await flushUi();
 
-    const sheet = document.querySelector('[data-slot="sheet-content"][data-side="left"]');
+    const sheet = document.querySelector('[data-slot="sheet-content"][data-side="right"]');
     expect(sheet).toBeTruthy();
     expect(sheet!.querySelector('article[aria-label="Documento do currículo"]')).toBeTruthy();
   });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { FileText, PanelLeftOpen } from '@lucide/svelte';
+  import { FileText, PanelRightOpen } from '@lucide/svelte';
   import {
     buildResumeDataFromPlan,
     buildResumeDataFromProfile,
@@ -321,38 +321,10 @@
   data-workspace-layout={showDesktopSplit ? 'split' : 'single'}
   class={[
     showDesktopSplit
-      ? 'grid w-full items-start xl:grid-cols-[minmax(0,45%)_minmax(0,1fr)]'
+      ? 'grid w-full items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,45%)]'
       : 'mx-auto max-w-6xl px-4 py-4 sm:px-6 lg:px-8 lg:py-5'
   ]}
 >
-  {#if showDesktopSplit}
-    <aside class="sticky top-0 min-w-0" data-workspace-preview-column>
-      {#if loading}
-        <div
-          class="border-border bg-card flex h-dvh flex-col gap-4 border-r p-5"
-          aria-hidden="true"
-        >
-          <Skeleton class="h-6 w-40 rounded-md" />
-          <Skeleton class="min-h-0 flex-1 rounded-lg" />
-        </div>
-      {:else if previewData}
-        <ResumePreviewPanel
-          mode={previewMode}
-          data={previewData}
-          sectionOrder={previewSectionOrder}
-          density={previewDensity}
-          highlights={previewHighlights}
-          pdfUrl={pdfPreviewUrl}
-          pdfPageCount={application?.pageCount ?? null}
-          {pdfFallbackReason}
-          docked
-          onHide={() => setPreviewHidden(true)}
-          onSelectHighlight={handlePreviewHighlightClick}
-        />
-      {/if}
-    </aside>
-  {/if}
-
   <div
     data-workspace-content-column
     class={[
@@ -401,7 +373,7 @@
 
     {#if !loading && !loadError && profile && previewData}
       {#if !isDesktop}
-        <div class="flex items-center justify-start">
+        <div class="flex items-center justify-end">
           <Button
             variant="outline"
             size="sm"
@@ -418,14 +390,14 @@
           </Button>
         </div>
       {:else if previewHidden}
-        <div class="flex items-center justify-start">
+        <div class="flex items-center justify-end">
           <Button
             variant="outline"
             size="sm"
             class="bg-card rounded-lg"
             onclick={() => setPreviewHidden(false)}
           >
-            <PanelLeftOpen class="size-3.5" aria-hidden="true" />
+            <PanelRightOpen class="size-3.5" aria-hidden="true" />
             Mostrar prévia
             {#if previewPageBadge}
               <span class="text-muted-foreground font-normal tabular-nums"
@@ -508,13 +480,41 @@
       {/if}
     {/if}
   </div>
+
+  {#if showDesktopSplit}
+    <aside class="sticky top-0 min-w-0" data-workspace-preview-column>
+      {#if loading}
+        <div
+          class="border-border bg-card flex h-dvh flex-col gap-4 border-l p-5"
+          aria-hidden="true"
+        >
+          <Skeleton class="h-6 w-40 rounded-md" />
+          <Skeleton class="min-h-0 flex-1 rounded-lg" />
+        </div>
+      {:else if previewData}
+        <ResumePreviewPanel
+          mode={previewMode}
+          data={previewData}
+          sectionOrder={previewSectionOrder}
+          density={previewDensity}
+          highlights={previewHighlights}
+          pdfUrl={pdfPreviewUrl}
+          pdfPageCount={application?.pageCount ?? null}
+          {pdfFallbackReason}
+          docked
+          onHide={() => setPreviewHidden(true)}
+          onSelectHighlight={handlePreviewHighlightClick}
+        />
+      {/if}
+    </aside>
+  {/if}
 </div>
 
 {#if !isDesktop && previewData}
   <Sheet.Root bind:open={previewSheetOpen}>
     <Sheet.Content
-      side="left"
-      class="gap-0 overflow-hidden p-0 data-[side=left]:w-[min(92vw,36rem)] data-[side=left]:sm:max-w-xl"
+      side="right"
+      class="gap-0 overflow-hidden p-0 data-[side=right]:w-[min(92vw,36rem)] data-[side=right]:sm:max-w-xl"
       aria-label="Prévia do currículo"
     >
       <Sheet.Title class="sr-only">Prévia do currículo</Sheet.Title>
