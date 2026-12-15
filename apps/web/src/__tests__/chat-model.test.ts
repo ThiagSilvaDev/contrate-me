@@ -12,6 +12,8 @@ import {
   documentsStale,
   isJobUrl,
   latestChangesCard,
+  latestDocumentsMessageId,
+  questionAnswerPrefix,
   suggestionChips,
   upsertMessage
 } from '../features/chat/chat-model.js';
@@ -146,6 +148,36 @@ describe('chat model', () => {
   it('treats only a bare link as a job URL', () => {
     expect(isJobUrl(' https://vagas.example/123 ')).toBe(true);
     expect(isJobUrl('Veja https://vagas.example/123')).toBe(false);
+  });
+});
+
+describe('chat actions', () => {
+  it('offers to generate again only from the newest documents card', () => {
+    const documents = {
+      kind: 'documents' as const,
+      hasDocx: true,
+      hasPdf: true,
+      pageCount: 1,
+      pdfExportError: null
+    };
+    expect(latestDocumentsMessageId([message('a')])).toBeNull();
+    expect(
+      latestDocumentsMessageId([
+        message('a', { cards: [documents] }),
+        message('b', { cards: [documents] }),
+        message('c')
+      ])
+    ).toBe('b');
+  });
+
+  it('starts an answer that names the question, shortening long ones', () => {
+    expect(questionAnswerPrefix(0, ' Você já usou Kafka? ')).toBe(
+      'Sobre a pergunta 1 (“Você já usou Kafka?”): '
+    );
+    const prefix = questionAnswerPrefix(2, 'x'.repeat(100));
+    expect(prefix.startsWith('Sobre a pergunta 3 (“')).toBe(true);
+    expect(prefix).toContain('…”): ');
+    expect(prefix.length).toBeLessThan(90);
   });
 });
 

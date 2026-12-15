@@ -28,6 +28,26 @@ export function changedItemIdsOf(card: ChangesCard | null): Set<string> {
   return new Set(card?.changes.map(({ itemId }) => itemId) ?? []);
 }
 
+/** The newest message with a documents card: only it offers to generate again. */
+export function latestDocumentsMessageId(messages: ChatMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]!.cards.some(({ kind }) => kind === 'documents')) return messages[i]!.id;
+  }
+  return null;
+}
+
+const QUESTION_QUOTE_LIMIT = 60;
+
+/** What "Responder" puts in the message box, so the AI knows which question is answered. */
+export function questionAnswerPrefix(index: number, question: string): string {
+  const text = question.trim();
+  const quoted =
+    text.length > QUESTION_QUOTE_LIMIT
+      ? `${text.slice(0, QUESTION_QUOTE_LIMIT - 1).trimEnd()}…`
+      : text;
+  return `Sobre a pergunta ${index + 1} (“${quoted}”): `;
+}
+
 /** Word & PDF exist but no longer match the plan. */
 export function documentsStale(application: ApplicationDetail | null): boolean {
   if (!application || !(application.hasDocx || application.hasPdf)) return false;

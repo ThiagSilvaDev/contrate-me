@@ -5,6 +5,7 @@
   import * as Select from '$lib/components/ui/select/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import { api } from '../../../lib/api/index.js';
+  import { confirmDialog } from '../../../lib/confirm.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
 
   interface Props {
@@ -48,6 +49,15 @@
 
   async function add() {
     if (!text.trim() || !target || saving) return;
+    const confirmed = await confirmDialog.ask({
+      title: 'Adicionar ao Perfil mestre?',
+      message: isBullet
+        ? `O bullet entra em “${targetLabel}” e passa a valer para as próximas candidaturas.`
+        : `A habilidade entra em “${targetLabel}” e passa a valer para as próximas candidaturas.`,
+      confirmLabel: 'Adicionar',
+      variant: 'primary'
+    });
+    if (!confirmed) return;
     saving = true;
     try {
       const result = await api.addEvidenceAnswer(

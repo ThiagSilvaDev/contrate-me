@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Undo2 } from '@lucide/svelte';
+  import { ChevronDown, Eye, Undo2 } from '@lucide/svelte';
   import type { ChatCard } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
@@ -9,9 +9,11 @@
     card: Extract<ChatCard, { kind: 'changes' }>;
     busy: boolean;
     onUndo: (checkpointId: string) => void;
+    /** Opens the résumé preview, where the latest changes are tinted. */
+    onShow: () => void;
   }
 
-  let { card, busy, onUndo }: Props = $props();
+  let { card, busy, onUndo, onShow }: Props = $props();
 
   let open = $state(false);
   const title = $derived(
@@ -39,12 +41,26 @@
           </span>
         {/if}
       </Collapsible.Trigger>
+      {#if card.changes.length}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
+          aria-label="Ver no currículo"
+          title="Ver no currículo"
+          onclick={onShow}
+        >
+          <Eye class="size-3.5" aria-hidden="true" />
+          <span class="hidden sm:inline">Ver no currículo</span>
+        </Button>
+      {/if}
       {#if card.beforeCheckpointId}
         <Button
           variant="ghost"
           size="sm"
           class="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
           disabled={busy}
+          title="Volta o currículo para antes destas alterações"
           onclick={() => card.beforeCheckpointId && onUndo(card.beforeCheckpointId)}
         >
           <Undo2 class="size-3.5" aria-hidden="true" />

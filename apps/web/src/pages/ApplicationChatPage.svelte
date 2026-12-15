@@ -12,7 +12,7 @@
     type FullProfile,
     type ModelChoice
   } from '@contrate-me/shared';
-  import { ArrowLeft, ExternalLink, FileText, Sparkles } from '@lucide/svelte';
+  import { ArrowDown, ArrowLeft, ExternalLink, FileText, Sparkles } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
@@ -26,7 +26,10 @@
     chatPhase,
     changedItemIdsOf,
     composerPlaceholder,
+    documentsStale,
     isJobUrl,
+    latestDocumentsMessageId,
+    questionAnswerPrefix,
     latestChangesCard,
     STAGE_FALLBACK,
     suggestionChips,
@@ -39,6 +42,7 @@
   import { api } from '../lib/api/index.js';
   import type { ChatTurnPayload } from '../lib/api/chat.js';
   import { appState } from '../lib/app-state.svelte.js';
+  import { confirmDialog } from '../lib/confirm.svelte.js';
   import { evaluateProfileReadiness } from '../lib/readiness.js';
   import { router } from '../lib/router.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -83,6 +87,8 @@
   let editing = $state<{ item: PreviewItem; text: string; saving: boolean } | null>(null);
 
   let scrollViewport = $state<HTMLElement | null>(null);
+  /** The reader scrolled up from the latest message. */
+  let awayFromBottom = $state(false);
   let composer = $state<ReturnType<typeof ChatComposer>>();
 
   const profile = $derived<FullProfile | null>(appState.profile);
@@ -102,6 +108,8 @@
     appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
   );
   const lastMessageId = $derived(messages.at(-1)?.id ?? null);
+  const latestDocumentsId = $derived(latestDocumentsMessageId(messages));
+  const editDirty = $derived(Boolean(editing && editing.text.trim() !== editing.item.text.trim()));
 
   function resetState() {
     controller?.abort();
@@ -175,6 +183,17 @@
     await tick();
     scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight, behavior: 'smooth' });
   }
+
+  $effect(() => {
+    const viewport = scrollViewport;
+    if (!viewport) return;
+    const update = () => {
+      awayFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 160;
+    };
+    update();
+    viewport.addEventListener('scroll', update, { passive: true });
+    return () => viewport.removeEventListener('scroll', update);
+  });
 
   function handleEvent(event: ChatTurnEvent) {
     switch (event.type) {
@@ -279,7 +298,62 @@
   }
 
   function stop() {
-    controller?.abort();
+    if (!controller) return;
+    controller.abort();
+    toast.push('Resposta interrompida.', 'info');
+  }
+
+  /** Opens a side panel tab; phones get it as the bottom sheet. */
+  function openPanel(tab: SideTab) {
+    sideTab = tab;
+    if (!isDesktop) sheetOpen = true;
+  }
+
+  /** Starts an answer to one evidence question in the message box. */
+  function answerQuestion(index: number, question: string) {
+    const prefix = questionAnswerPrefix(index, question);
+    draft = draft.trim() ? `${draft.trimEnd()}\n${prefix}` : prefix;
+    composer?.focus();
+  }
+
+  async function generate() {
+    if (!loadedId || running) return;
+    if ((application?.hasDocx || application?.hasPdf) && !documentsStale(application)) {
+      const confirmed = await confirmDialog.ask({
+        title: 'Gerar Word e PDF de novo?',
+        message:
+          'Os arquivos atuais já correspondem ao currículo. Gerar de novo substitui os dois.',
+        confirmLabel: 'Gerar de novo',
+        variant: 'primary'
+      });
+      if (!confirmed) return;
+    }
+    void runTurn({ command: 'generate', reasoning: model.reasoning });
+  }
+
+  async function restoreFromHistory(checkpoint: ChatCheckpoint) {
+    if (!loadedId || running) return;
+    const confirmed = await confirmDialog.ask({
+      title: 'Restaurar esta versão?',
+      message: `O currículo volta para “${checkpoint.label}”. A versão atual continua no histórico, então dá para voltar a ela depois.`,
+      confirmLabel: 'Restaurar',
+      variant: 'primary'
+    });
+    if (confirmed) await restore(checkpoint.id);
+  }
+
+  async function closeEditor() {
+    if (editDirty) {
+      const confirmed = await confirmDialog.ask({
+        title: 'Descartar a edição?',
+        message: 'O texto que você alterou não foi salvo.',
+        confirmLabel: 'Descartar',
+        cancelLabel: 'Continuar editando',
+        variant: 'warning'
+      });
+      if (!confirmed) return;
+    }
+    editing = null;
   }
 
   function retry() {
@@ -354,13 +428,23 @@
   onMount(() => {
     // Leaving mid-turn stops it; the server keeps nothing the turn had not stored yet.
     const unregisterGuard = registerUnsavedGuard({
-      isDirty: () => running,
-      confirm: () => ({
-        title: 'A IA ainda está trabalhando',
-        message: 'Se você sair agora, esta resposta será interrompida.',
-        confirmLabel: 'Sair e interromper',
-        variant: 'warning'
-      })
+      isDirty: () => running || Boolean(draft.trim()) || editDirty,
+      confirm: () =>
+        running
+          ? {
+              title: 'A IA ainda está trabalhando',
+              message: 'Se você sair agora, esta resposta será interrompida.',
+              confirmLabel: 'Sair e interromper',
+              variant: 'warning'
+            }
+          : {
+              title: 'Sair sem enviar?',
+              message: editDirty
+                ? 'A edição do texto ainda não foi salva e será perdida.'
+                : 'A mensagem que você escreveu ainda não foi enviada e será perdida.',
+              confirmLabel: 'Sair mesmo assim',
+              variant: 'warning'
+            }
     });
 
     let cleanupMedia = () => {};
@@ -403,8 +487,8 @@
         sheetOpen = false;
         editing = { item, text: item.text, saving: false };
       }}
-      onGenerate={() => void runTurn({ command: 'generate', reasoning: model.reasoning })}
-      onRestore={(checkpoint) => void restore(checkpoint.id)}
+      onGenerate={() => void generate()}
+      onRestore={(checkpoint) => void restoreFromHistory(checkpoint)}
     />
   {/if}
 {/snippet}
@@ -488,78 +572,95 @@
         />
       </div>
     {:else}
-      <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
-        <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6" aria-live="polite">
-          {#if loading}
-            <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
-              <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
-              <Skeleton class="h-24 w-full rounded-xl" />
-            </div>
-          {:else if !messages.length && !pendingText}
-            <div class="flex flex-col items-center gap-3 py-16 text-center">
-              <span
-                class="bg-primary/10 text-primary flex size-10 items-center justify-center rounded-full"
-              >
-                <Sparkles class="size-5" aria-hidden="true" />
-              </span>
-              <div class="space-y-1">
-                <p class="text-foreground font-semibold">Comece pela vaga</p>
-                <p class="text-muted-foreground max-w-md text-sm">
-                  Cole o link ou o texto da vaga. A IA analisa os requisitos, compara com o seu
-                  Perfil mestre, faz algumas perguntas e escreve o rascunho. Depois é só pedir as
-                  mudanças aqui.
-                </p>
+      <div class="relative flex min-h-0 flex-1 flex-col">
+        <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
+          <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6" aria-live="polite">
+            {#if loading}
+              <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
+                <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
+                <Skeleton class="h-24 w-full rounded-xl" />
               </div>
-            </div>
-          {/if}
+            {:else if !messages.length && !pendingText}
+              <div class="flex flex-col items-center gap-3 py-16 text-center">
+                <span
+                  class="bg-primary/10 text-primary flex size-10 items-center justify-center rounded-full"
+                >
+                  <Sparkles class="size-5" aria-hidden="true" />
+                </span>
+                <div class="space-y-1">
+                  <p class="text-foreground font-semibold">Comece pela vaga</p>
+                  <p class="text-muted-foreground max-w-md text-sm">
+                    Cole o link ou o texto da vaga. A IA analisa os requisitos, compara com o seu
+                    Perfil mestre, faz algumas perguntas e escreve o rascunho. Depois é só pedir as
+                    mudanças aqui.
+                  </p>
+                </div>
+              </div>
+            {/if}
 
-          {#each messages as message (message.id)}
-            <ChatMessageItem
-              {message}
-              {application}
-              {profile}
-              busy={running}
-              isLast={message.id === lastMessageId}
-              canProceed={phase === 'questions' && message.id === lastMessageId}
-              onUndo={(checkpointId) => void restore(checkpointId)}
-              onRetry={retry}
-              onProceed={() => void runTurn({ command: 'proceed', reasoning: model.reasoning })}
-              onProfileAdded={(updated, updatedProfile) => {
-                application = updated;
-                appState.setProfile(updatedProfile);
-              }}
-            />
-          {/each}
+            {#each messages as message (message.id)}
+              <ChatMessageItem
+                {message}
+                {application}
+                {profile}
+                busy={running}
+                isLast={message.id === lastMessageId}
+                canProceed={phase === 'questions' && message.id === lastMessageId}
+                isLatestDocuments={message.id === latestDocumentsId}
+                onUndo={(checkpointId) => void restore(checkpointId)}
+                onRetry={retry}
+                onProceed={() => void runTurn({ command: 'proceed', reasoning: model.reasoning })}
+                onAnswer={answerQuestion}
+                onOpenPanel={openPanel}
+                onGenerate={() => void generate()}
+                onProfileAdded={(updated, updatedProfile) => {
+                  application = updated;
+                  appState.setProfile(updatedProfile);
+                }}
+              />
+            {/each}
 
-          {#if pendingText}
-            <div class="flex justify-end">
+            {#if pendingText}
+              <div class="flex justify-end">
+                <div
+                  class="bg-primary/80 text-primary-foreground max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap"
+                >
+                  {pendingText}
+                </div>
+              </div>
+            {/if}
+
+            {#if localError}
               <div
-                class="bg-primary/80 text-primary-foreground max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap"
+                role="alert"
+                class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-xl border p-3 text-sm"
               >
-                {pendingText}
+                <p class="text-foreground min-w-0 flex-1">{localError.message}</p>
+                <Button size="sm" variant="outline" onclick={retry}>Tentar de novo</Button>
               </div>
-            </div>
-          {/if}
+            {/if}
 
-          {#if localError}
-            <div
-              role="alert"
-              class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-xl border p-3 text-sm"
-            >
-              <p class="text-foreground min-w-0 flex-1">{localError.message}</p>
-              <Button size="sm" variant="outline" onclick={retry}>Tentar de novo</Button>
-            </div>
-          {/if}
-
-          {#if running}
-            <div class="text-muted-foreground flex items-center gap-2 text-sm" role="status">
-              <span class="bg-primary/60 size-2 animate-pulse rounded-full" aria-hidden="true"
-              ></span>
-              {statusText}
-            </div>
-          {/if}
-        </div>
-      </ScrollArea>
+            {#if running}
+              <div class="text-muted-foreground flex items-center gap-2 text-sm" role="status">
+                <span class="bg-primary/60 size-2 animate-pulse rounded-full" aria-hidden="true"
+                ></span>
+                {statusText}
+              </div>
+            {/if}
+          </div>
+        </ScrollArea>
+        {#if awayFromBottom && !loading}
+          <Button
+            variant="outline"
+            size="sm"
+            class="bg-card absolute bottom-3 left-1/2 h-8 -translate-x-1/2 gap-1 rounded-full text-xs shadow-md"
+            onclick={() => void scrollToBottom()}
+          >
+            <ArrowDown class="size-3.5" aria-hidden="true" />
+            Ir para o fim
+          </Button>
+        {/if}
+      </div>
 
       <div class="border-border shrink-0 border-t px-4 py-3 sm:px-6">
         <div class="mx-auto max-w-3xl">
@@ -615,10 +716,12 @@
 {/if}
 
 <Dialog.Root
-  open={Boolean(editing)}
-  onOpenChange={(open) => {
-    if (!open) editing = null;
-  }}
+  bind:open={
+    () => Boolean(editing),
+    (open) => {
+      if (!open) void closeEditor();
+    }
+  }
 >
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
@@ -631,7 +734,7 @@
       <Textarea bind:value={editing.text} rows={5} autosize aria-label="Texto do currículo" />
     {/if}
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (editing = null)}>Cancelar</Button>
+      <Button variant="outline" onclick={() => void closeEditor()}>Cancelar</Button>
       <Button disabled={!editing?.text.trim() || editing?.saving} onclick={saveEdit}>Salvar</Button>
     </Dialog.Footer>
   </Dialog.Content>
