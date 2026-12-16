@@ -90,6 +90,17 @@
   );
 
   const showLegend = $derived(mode === 'review' && Boolean(marks && onSelectItem));
+  const hasChanges = $derived(
+    Boolean(
+      marks &&
+        [
+          marks.headline,
+          marks.summary,
+          ...[...marks.experienceBullets.values(), ...marks.projectBullets.values()].flat(),
+          ...marks.skillCategories.values()
+        ].some((item) => item?.changed)
+    )
+  );
 </script>
 
 <Tooltip.Provider delayDuration={200}>
@@ -174,10 +185,12 @@
       <div
         class="border-border bg-muted/30 text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3.5 py-1.5 text-[11px]"
       >
-        <span class="inline-flex items-center gap-1.5">
-          <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
-          Alterado na última mudança
-        </span>
+        {#if hasChanges}
+          <span class="inline-flex items-center gap-1.5">
+            <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
+            Alterado na última mudança
+          </span>
+        {/if}
         <span class="sm:ml-auto">Clique em um trecho para ajustar ou perguntar</span>
       </div>
     {/if}

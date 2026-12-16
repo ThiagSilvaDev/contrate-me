@@ -25,8 +25,12 @@ export function latestChangesCard(messages: ChatMessage[]): ChangesCard | null {
   return null;
 }
 
+/**
+ * Items the preview tints. The first draft is compared with the whole profile, so
+ * almost everything in it changed: tinting it would only leave marks that never go.
+ */
 export function changedItemIdsOf(card: ChangesCard | null): Set<string> {
-  return new Set(card?.changes.map(({ itemId }) => itemId) ?? []);
+  return new Set(card && !card.draft ? card.changes.map(({ itemId }) => itemId) : []);
 }
 
 /** The newest message with a documents card: only it offers to generate again. */

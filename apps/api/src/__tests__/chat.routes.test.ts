@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
+import { withPlanHeadline } from '@contrate-me/shared';
 import type {
   ChatCard,
   ChatMessage,
@@ -371,6 +372,26 @@ describe('Chat routes', () => {
       payload: {}
     });
     expect(proposed.json().tailoringPlan.headline).toBeUndefined();
+
+    // The AI returns the plan with its headline filled in: that is not a change.
+    vi.mocked(ctx.deepseek.chatEdit).mockImplementationOnce(async ({ plan, profile }) => ({
+      action: 'edit',
+      reply: 'Encurtei o resumo.',
+      plan: withPlanHeadline(
+        { ...plan, summary: { ...plan.summary, proposed: 'Curto.', finalText: 'Curto.' } },
+        profile.basics
+      ),
+      rejections: [],
+      answers: [],
+      focus: {}
+    }));
+    const shortened = await send(`/api/applications/${id}/chat`, {
+      text: 'encurte o resumo',
+      intent: 'edit'
+    });
+    expect(
+      cardsOf(messagesOf(shortened), 'changes')[0]!.changes.map(({ itemId }) => itemId)
+    ).toEqual(['summary']);
 
     const edited = await ctx.app.inject({
       method: 'POST',

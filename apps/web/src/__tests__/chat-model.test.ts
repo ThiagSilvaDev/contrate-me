@@ -120,6 +120,8 @@ describe('chat model', () => {
     expect(card?.checkpointId).toBe('c2');
     expect([...changedItemIdsOf(card)]).toEqual(['summary', 'b-3']);
     expect(changedItemIdsOf(latestChangesCard([message('m')])).size).toBe(0);
+    // Everything differs from the profile in the first draft, so nothing is tinted.
+    expect(changedItemIdsOf({ ...changes('c0', ['headline']), draft: true }).size).toBe(0);
   });
 
   it('follows the conversation phase to pick the actions', () => {

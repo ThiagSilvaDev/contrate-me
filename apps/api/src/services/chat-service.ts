@@ -846,7 +846,9 @@ export class ChatService {
     const id = turn.applicationId;
     const beforeCheckpoint = chatRepo.latestCheckpoint(db, id);
     applications.saveTailoringPlan(id, next);
-    const changes = diffPlans(current, next);
+    // Plans saved before the headline item would show it as new in any change.
+    const { basics } = getFullProfile(db);
+    const changes = diffPlans(withPlanHeadline(current, basics), withPlanHeadline(next, basics));
     const checkpoint = chatRepo.insertCheckpoint(db, id, {
       origin: options.origin,
       label: options.label,
