@@ -77,7 +77,10 @@
   }
 </script>
 
-<div class="border-border bg-card space-y-2 rounded-xl border p-3 text-sm" data-chat-card="profile">
+<div
+  class="border-border bg-card space-y-2 rounded-2xl border p-4 text-sm"
+  data-chat-card="profile"
+>
   <div class="flex items-center gap-1.5">
     <UserPlus class="text-primary size-4" aria-hidden="true" />
     <p class="text-foreground font-medium">

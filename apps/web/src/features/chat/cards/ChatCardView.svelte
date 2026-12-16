@@ -67,7 +67,7 @@
 </script>
 
 {#if card.kind === 'job'}
-  <div class="border-border bg-card space-y-2 rounded-xl border p-3 text-sm" data-chat-card="job">
+  <div class="border-border bg-card space-y-2 rounded-2xl border p-4 text-sm" data-chat-card="job">
     <div class="flex items-start gap-2">
       <Briefcase class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <div class="min-w-0">
@@ -105,7 +105,7 @@
   {@const requirements = card.fit.requirements}
   {@const count = (status: string) => requirements.filter((item) => item.status === status).length}
   <div
-    class="border-border bg-card flex items-center gap-3 rounded-xl border p-3 text-sm"
+    class="border-border bg-card flex items-center gap-3 rounded-2xl border p-4 text-sm"
     data-chat-card="fit"
   >
     <Gauge class="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
@@ -130,7 +130,7 @@
   </div>
 {:else if card.kind === 'questions'}
   <div
-    class="border-border bg-card space-y-2 rounded-xl border p-3 text-sm"
+    class="border-border bg-card space-y-2 rounded-2xl border p-4 text-sm"
     data-chat-card="questions"
   >
     <ol class="space-y-2">
@@ -184,7 +184,7 @@
   {/if}
 {:else if card.kind === 'documents'}
   <div
-    class="border-border bg-card space-y-2 rounded-xl border p-3 text-sm"
+    class="border-border bg-card space-y-2 rounded-2xl border p-4 text-sm"
     data-chat-card="documents"
   >
     <div class="flex items-center gap-2">
@@ -247,7 +247,7 @@
 {:else if card.kind === 'error'}
   <div
     role="alert"
-    class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-xl border p-3 text-sm"
+    class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-2xl border p-4 text-sm"
     data-chat-card="error"
   >
     <AlertCircle class="text-destructive mt-0.5 size-4 shrink-0" aria-hidden="true" />

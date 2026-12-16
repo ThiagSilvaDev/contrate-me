@@ -23,9 +23,9 @@
   );
 </script>
 
-<div class="border-border bg-card rounded-xl border text-sm" data-chat-card="changes">
+<div class="border-border bg-card rounded-2xl border text-sm" data-chat-card="changes">
   <Collapsible.Root bind:open>
-    <div class="flex items-center gap-2 px-3 py-2">
+    <div class="flex items-center gap-2 px-4 py-2.5">
       <Collapsible.Trigger
         class="text-foreground hover:text-foreground/80 flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium"
         disabled={!card.changes.length && !card.rejected.length}
@@ -71,7 +71,7 @@
     <Collapsible.Content>
       <ul class="border-border divide-border divide-y border-t">
         {#each card.changes as change, index (`${change.itemId}-${index}`)}
-          <li class="space-y-1 px-3 py-2">
+          <li class="space-y-1 px-4 py-2.5">
             <p class="text-muted-foreground text-xs">
               {changeScopeLabel(change)} · <span class="text-foreground/80">{change.label}</span>
             </p>
@@ -87,7 +87,7 @@
           </li>
         {/each}
         {#each card.rejected as item (item.itemId)}
-          <li class="space-y-0.5 px-3 py-2">
+          <li class="space-y-0.5 px-4 py-2.5">
             <p class="text-warning text-xs font-medium">Mantido como estava · {item.label}</p>
             <p class="text-muted-foreground text-xs">{item.reason}</p>
           </li>

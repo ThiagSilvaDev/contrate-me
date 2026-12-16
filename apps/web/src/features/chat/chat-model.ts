@@ -36,6 +36,31 @@ export function latestDocumentsMessageId(messages: ChatMessage[]): string | null
   return null;
 }
 
+/**
+ * Consecutive AI messages read as one reply. Maps the last message of each reply
+ * to the reply's whole text, which is what its copy button copies.
+ */
+export function replyTexts(messages: ChatMessage[]): Map<string, string> {
+  const replies = new Map<string, string>();
+  let texts: string[] = [];
+  messages.forEach((message, index) => {
+    if (message.role !== 'assistant') return;
+    if (message.text) texts.push(message.text);
+    if (messages[index + 1]?.role === 'assistant') return;
+    if (texts.length) replies.set(message.id, texts.join('\n\n'));
+    texts = [];
+  });
+  return replies;
+}
+
+const LONG_TEXT_CHARS = 600;
+const LONG_TEXT_LINES = 8;
+
+/** Sent messages longer than this (a pasted job, usually) start collapsed. */
+export function isLongText(text: string): boolean {
+  return text.length > LONG_TEXT_CHARS || text.split('\n').length > LONG_TEXT_LINES;
+}
+
 const QUESTION_QUOTE_LIMIT = 60;
 
 /** What "Responder" puts in the message box, so the AI knows which question is answered. */

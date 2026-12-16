@@ -13,7 +13,7 @@
     type FullProfile,
     type ModelChoice
   } from '@contrate-me/shared';
-  import { ArrowDown, ArrowLeft, ExternalLink, FileText, Sparkles } from '@lucide/svelte';
+  import { ArrowDown, ArrowLeft, ExternalLink, FileText } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
@@ -29,8 +29,10 @@
     composerPlaceholder,
     documentsStale,
     isJobUrl,
+    isLongText,
     latestDocumentsMessageId,
     questionAnswerPrefix,
+    replyTexts,
     latestChangesCard,
     STAGE_FALLBACK,
     suggestionChips,
@@ -112,6 +114,12 @@
     appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
   );
   const lastMessageId = $derived(messages.at(-1)?.id ?? null);
+  const replies = $derived(replyTexts(messages));
+  /** Nothing sent yet: the greeting and the message box sit in the middle of the page. */
+  const isEmpty = $derived(!loading && !messages.length && !pendingText && !localError && !running);
+  const firstName = $derived(
+    readiness.isReadyForApplications ? (profile?.basics.fullName.trim().split(/\s+/)[0] ?? '') : ''
+  );
   const latestDocumentsId = $derived(latestDocumentsMessageId(messages));
   const editDirty = $derived(Boolean(editing && editing.text.trim() !== editing.item.text.trim()));
 
@@ -258,6 +266,8 @@
         running = false;
         statusText = '';
         if (!loadedId) pendingText = null;
+        // The suggestions come back and take room from the conversation.
+        if (!awayFromBottom) void scrollToBottom();
         void adoptCreatedApplication();
       }
     }
@@ -504,67 +514,69 @@
     isDesktop ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,42%)]' : 'flex flex-col'
   ]}
 >
-  <section class="flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
-    <header class="border-border flex shrink-0 items-start gap-2 border-b px-4 py-3 sm:px-6">
+  <section class="bg-card flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
+    <header class="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
       <Button
         variant="ghost"
         size="icon-sm"
-        class="text-muted-foreground -ml-1.5 shrink-0 rounded-lg"
+        class="text-muted-foreground shrink-0 rounded-lg"
         onclick={() => router.navigate('/applications')}
         aria-label="Voltar para Candidaturas"
         title="Voltar para Candidaturas"
       >
         <ArrowLeft class="size-4" aria-hidden="true" />
       </Button>
-      <div class="min-w-0 flex-1">
-        {#if loading && applicationId}
-          <Skeleton class="h-6 w-2/3 rounded-md" />
-        {:else}
-          <div class="flex items-start justify-between gap-3">
-            <h1
-              class="font-display text-foreground line-clamp-1 min-w-0 text-lg leading-7 font-bold tracking-tight"
-              title={application?.jobTitle}
+      {#if loading && applicationId}
+        <Skeleton class="h-5 w-1/2 rounded-md" />
+      {:else}
+        <div class="flex min-w-0 flex-1 items-baseline gap-2">
+          <h1
+            class="text-foreground min-w-0 truncate text-[15px] font-semibold"
+            title={application?.jobTitle}
+          >
+            {application ? application.jobTitle : 'Nova candidatura'}
+          </h1>
+          {#if application}
+            <p
+              class="text-muted-foreground hidden min-w-0 shrink-[2] truncate text-[13px] sm:block"
             >
-              {application ? application.jobTitle : 'Nova candidatura'}
-            </h1>
-            {#if application}
-              <div class="hover:bg-muted flex h-7 shrink-0 items-center rounded-md px-1.5 text-xs">
-                <ApplicationStatusMenu item={application} onTrack={trackApplication} />
-              </div>
-            {/if}
-          </div>
-          <p class="text-muted-foreground flex flex-wrap items-center gap-x-3 text-xs">
-            {#if application}
-              <span>
-                {[application.companyName, application.jobAnalysis?.seniority]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-              {#if application.jobUrl}
-                <a
-                  href={application.jobUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium hover:underline"
-                >
-                  Vaga original <ExternalLink class="size-3" aria-hidden="true" />
-                </a>
-              {/if}
-            {:else}
-              <span>Converse com a IA para adaptar seu currículo a uma vaga.</span>
-            {/if}
-            {#if !isDesktop && profile}
-              <button
-                type="button"
-                class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium hover:underline"
-                onclick={() => (sheetOpen = true)}
-              >
-                <FileText class="size-3.5" aria-hidden="true" /> Ver currículo
-              </button>
-            {/if}
-          </p>
+              {[application.companyName, application.jobAnalysis?.seniority]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          {/if}
+        </div>
+        {#if application?.jobUrl}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="text-muted-foreground shrink-0 rounded-lg"
+            href={application.jobUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Abrir a vaga original"
+            title="Abrir a vaga original"
+          >
+            <ExternalLink class="size-4" aria-hidden="true" />
+          </Button>
         {/if}
-      </div>
+        {#if application}
+          <div class="hover:bg-muted flex h-8 shrink-0 items-center rounded-lg px-2 text-xs">
+            <ApplicationStatusMenu item={application} onTrack={trackApplication} />
+          </div>
+        {/if}
+        {#if !isDesktop && profile}
+          <Button
+            variant="outline"
+            size="sm"
+            class="shrink-0 rounded-full"
+            aria-label="Ver currículo"
+            onclick={() => (sheetOpen = true)}
+          >
+            <FileText class="size-4" aria-hidden="true" /> Currículo
+          </Button>
+        {/if}
+      {/if}
     </header>
 
     {#if loadError}
@@ -576,60 +588,79 @@
         />
       </div>
     {:else}
-      <div class="relative flex min-h-0 flex-1 flex-col">
+      {#if isEmpty}
+        <!-- Pushes the greeting towards the middle; gives way first on short screens. -->
+        <div class="min-h-0 shrink-[99] basis-[22dvh]" aria-hidden="true"></div>
+      {/if}
+      <div class={['relative flex min-h-0 flex-col', isEmpty ? 'shrink' : 'flex-1']}>
         <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
-          <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6" aria-live="polite">
+          <div class="mx-auto max-w-3xl px-4 pt-4 pb-10 sm:px-6" aria-live="polite">
             {#if loading}
               <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
                 <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
                 <Skeleton class="h-24 w-full rounded-xl" />
               </div>
-            {:else if !messages.length && !pendingText}
-              <div class="flex flex-col items-center gap-3 py-16 text-center">
-                <span
-                  class="bg-primary/10 text-primary flex size-10 items-center justify-center rounded-full"
+            {:else if isEmpty}
+              <div class="space-y-2 text-center">
+                <h2
+                  class="font-display text-foreground text-2xl font-semibold tracking-tight sm:text-3xl"
                 >
-                  <Sparkles class="size-5" aria-hidden="true" />
-                </span>
-                <div class="space-y-1">
-                  <p class="text-foreground font-semibold">Comece pela vaga</p>
-                  <p class="text-muted-foreground max-w-md text-sm">
-                    Cole o link ou o texto da vaga. A IA analisa os requisitos, compara com o seu
-                    Perfil mestre, faz algumas perguntas e escreve o rascunho. Depois é só pedir as
-                    mudanças aqui.
-                  </p>
-                </div>
+                  {firstName ? `Olá, ${firstName}. Qual é a vaga?` : 'Qual é a vaga?'}
+                </h2>
+                <p class="text-muted-foreground mx-auto max-w-md text-[15px]">
+                  Cole o link ou o texto. A IA compara com o seu Perfil mestre e escreve o rascunho
+                  do currículo.
+                </p>
               </div>
             {/if}
 
-            {#each messages as message (message.id)}
-              <ChatMessageItem
-                {message}
-                {application}
-                {profile}
-                busy={running}
-                isLast={message.id === lastMessageId}
-                canProceed={phase === 'questions' && message.id === lastMessageId}
-                isLatestDocuments={message.id === latestDocumentsId}
-                onUndo={(checkpointId) => void restore(checkpointId)}
-                onRetry={retry}
-                onProceed={() => void runTurn({ command: 'proceed', ...model })}
-                onAnswer={answerQuestion}
-                onOpenPanel={openPanel}
-                onGenerate={() => void generate()}
-                onProfileAdded={(updated, updatedProfile) => {
-                  application = updated;
-                  appState.setProfile(updatedProfile);
-                }}
-              />
+            {#each messages as message, index (message.id)}
+              <!-- Messages of the same reply sit closer together than a change of turn. -->
+              <div
+                class={index === 0
+                  ? ''
+                  : message.role === 'assistant' && messages[index - 1]?.role === 'assistant'
+                    ? 'mt-5'
+                    : 'mt-8'}
+              >
+                <ChatMessageItem
+                  {message}
+                  {application}
+                  {profile}
+                  busy={running}
+                  replyText={running && message.id === lastMessageId
+                    ? null
+                    : (replies.get(message.id) ?? null)}
+                  isLast={message.id === lastMessageId}
+                  canProceed={phase === 'questions' && message.id === lastMessageId}
+                  isLatestDocuments={message.id === latestDocumentsId}
+                  onUndo={(checkpointId) => void restore(checkpointId)}
+                  onRetry={retry}
+                  onProceed={() => void runTurn({ command: 'proceed', ...model })}
+                  onAnswer={answerQuestion}
+                  onOpenPanel={openPanel}
+                  onGenerate={() => void generate()}
+                  onProfileAdded={(updated, updatedProfile) => {
+                    application = updated;
+                    appState.setProfile(updatedProfile);
+                  }}
+                />
+              </div>
             {/each}
 
             {#if pendingText}
               <div class="flex justify-end">
                 <div
-                  class="bg-primary/80 text-primary-foreground max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap"
+                  class="bg-primary text-primary-foreground max-w-[85%] rounded-3xl px-5 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
                 >
-                  {pendingText}
+                  <p
+                    class={[
+                      'wrap-break-word whitespace-pre-wrap',
+                      isLongText(pendingText) && 'line-clamp-6'
+                    ]}
+                  >
+                    {pendingText}
+                  </p>
                 </div>
               </div>
             {/if}
@@ -637,7 +668,7 @@
             {#if localError}
               <div
                 role="alert"
-                class="border-destructive/30 bg-destructive/5 flex items-start gap-2 rounded-xl border p-3 text-sm"
+                class="border-destructive/30 bg-destructive/5 mt-8 flex items-start gap-2 rounded-2xl border p-4 text-sm"
               >
                 <p class="text-foreground min-w-0 flex-1">{localError.message}</p>
                 <Button size="sm" variant="outline" onclick={retry}>Tentar de novo</Button>
@@ -645,28 +676,34 @@
             {/if}
 
             {#if running}
-              <div class="text-muted-foreground flex items-center gap-2 text-sm" role="status">
-                <span class="bg-primary/60 size-2 animate-pulse rounded-full" aria-hidden="true"
-                ></span>
-                {statusText}
-              </div>
+              <p class="mt-8 text-[15px] leading-7" role="status">
+                <span class="text-shimmer">{statusText}</span>
+              </p>
             {/if}
           </div>
         </ScrollArea>
+        {#if !isEmpty}
+          <!-- Messages fade out under the message box instead of meeting a hard line. -->
+          <div
+            class="from-card pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-t to-transparent"
+            aria-hidden="true"
+          ></div>
+        {/if}
         {#if awayFromBottom && !loading}
           <Button
             variant="outline"
-            size="sm"
-            class="bg-card absolute bottom-3 left-1/2 h-8 -translate-x-1/2 gap-1 rounded-full text-xs shadow-md"
+            size="icon"
+            class="bg-card dark:bg-muted absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+            aria-label="Ir para o fim"
+            title="Ir para o fim"
             onclick={() => void scrollToBottom()}
           >
-            <ArrowDown class="size-3.5" aria-hidden="true" />
-            Ir para o fim
+            <ArrowDown class="size-4" aria-hidden="true" />
           </Button>
         {/if}
       </div>
 
-      <div class="border-border shrink-0 border-t px-4 py-3 sm:px-6">
+      <div class="shrink-0 px-3 pb-3 sm:px-6">
         <div class="mx-auto max-w-3xl">
           <ChatComposer
             bind:this={composer}

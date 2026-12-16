@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Check, Copy, RotateCcw, Sparkles } from '@lucide/svelte';
+  import { Check, ChevronDown, Copy, RotateCcw } from '@lucide/svelte';
   import type { ApplicationDetail, ChatMessage, FullProfile } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { toast } from '../../lib/toast.svelte.js';
+  import { isLongText } from './chat-model.js';
   import type { SideTab } from './ChatSidePanel.svelte';
   import ChatCardView from './cards/ChatCardView.svelte';
 
@@ -12,6 +13,8 @@
     profile: FullProfile | null;
     busy: boolean;
     isLast: boolean;
+    /** The whole reply, on its last message only: that is where its actions go. */
+    replyText: string | null;
     canProceed: boolean;
     isLatestDocuments: boolean;
     onUndo: (checkpointId: string) => void;
@@ -29,6 +32,7 @@
     profile,
     busy,
     isLast,
+    replyText,
     canProceed,
     isLatestDocuments,
     onUndo,
@@ -43,9 +47,12 @@
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  async function copyText() {
+  let expanded = $state(false);
+  const collapsible = $derived(message.role === 'user' && isLongText(message.text));
+
+  async function copyText(text: string) {
     try {
-      await navigator.clipboard.writeText(message.text);
+      await navigator.clipboard.writeText(text);
       copied = true;
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => (copied = false), 2000);
@@ -76,13 +83,33 @@
   {/each}
 {/snippet}
 
+{#snippet copyButton(text: string, label: string, className: string)}
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    class={[
+      'text-muted-foreground size-8 rounded-lg transition-opacity focus-visible:opacity-100',
+      className
+    ]}
+    aria-label={copied ? 'Copiado' : label}
+    title={copied ? 'Copiado' : label}
+    onclick={() => void copyText(text)}
+  >
+    {#if copied}
+      <Check class="size-4" aria-hidden="true" />
+    {:else}
+      <Copy class="size-4" aria-hidden="true" />
+    {/if}
+  </Button>
+{/snippet}
+
 {#if message.role === 'user'}
-  <div class="flex flex-col items-end gap-1" data-chat-message="user">
+  <div class="group flex flex-col items-end gap-1" data-chat-message="user">
     {#if message.references.length}
-      <div class="flex max-w-[85%] flex-wrap justify-end gap-1">
+      <div class="flex max-w-[85%] flex-wrap justify-end gap-1 sm:max-w-[75%]">
         {#each message.references as reference (reference.itemId)}
           <span
-            class="border-border bg-muted text-muted-foreground max-w-full truncate rounded-md border px-2 py-0.5 text-[11px]"
+            class="border-border text-muted-foreground max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs"
             title={reference.text}
           >
             {reference.label}
@@ -91,12 +118,30 @@
       </div>
     {/if}
     <div
-      class="bg-primary text-primary-foreground max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap"
+      class="bg-primary text-primary-foreground max-w-[85%] rounded-3xl px-5 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
     >
-      {message.text}
+      <p
+        class={['wrap-break-word whitespace-pre-wrap', collapsible && !expanded && 'line-clamp-6']}
+      >
+        {message.text}
+      </p>
+      {#if collapsible}
+        <button
+          type="button"
+          class="text-primary-foreground/85 hover:text-primary-foreground focus-visible:outline-primary-foreground mt-1.5 inline-flex items-center gap-1 text-sm font-medium"
+          aria-expanded={expanded}
+          onclick={() => (expanded = !expanded)}
+        >
+          {expanded ? 'Mostrar menos' : 'Mostrar mais'}
+          <ChevronDown
+            class={['size-4 transition-transform', expanded && 'rotate-180']}
+            aria-hidden="true"
+          />
+        </button>
+      {/if}
     </div>
     {#if message.status === 'interrupted'}
-      <div class="text-muted-foreground flex items-center gap-1 text-[11px]">
+      <div class="text-muted-foreground flex items-center gap-1 text-xs">
         <span>Interrompido</span>
         {#if isLast}
           <span aria-hidden="true">·</span>
@@ -112,43 +157,35 @@
         {/if}
       </div>
     {/if}
+    {@render copyButton(
+      message.text,
+      'Copiar mensagem',
+      'sm:opacity-0 sm:group-hover:opacity-100 -mb-6'
+    )}
   </div>
 {:else if message.role === 'note'}
-  <div class="space-y-2 py-1" data-chat-message="note">
+  <div class="space-y-2" data-chat-message="note">
     {#if message.text}
       <p class="text-muted-foreground text-center text-xs">{message.text}</p>
     {/if}
     {@render cards()}
   </div>
 {:else}
-  <div class="group flex gap-2.5" data-chat-message="assistant">
-    <span
-      class="bg-primary/10 text-primary mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full"
-      aria-hidden="true"
-    >
-      <Sparkles class="size-3.5" />
-    </span>
-    <div class="min-w-0 flex-1 space-y-2">
-      {#if message.text}
-        <p class="text-foreground text-sm leading-relaxed whitespace-pre-wrap">{message.text}</p>
-      {/if}
-      {@render cards()}
-      {#if message.text}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="text-muted-foreground -my-1 -ml-1.5 size-7 transition-opacity focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-          aria-label={copied ? 'Copiado' : 'Copiar resposta'}
-          title={copied ? 'Copiado' : 'Copiar resposta'}
-          onclick={copyText}
-        >
-          {#if copied}
-            <Check class="size-3.5" aria-hidden="true" />
-          {:else}
-            <Copy class="size-3.5" aria-hidden="true" />
-          {/if}
-        </Button>
-      {/if}
-    </div>
+  <div class="group space-y-3" data-chat-message="assistant">
+    {#if message.text}
+      <p class="text-foreground text-[15px] leading-7 wrap-break-word whitespace-pre-wrap">
+        {message.text}
+      </p>
+    {/if}
+    {@render cards()}
+    {#if replyText}
+      {@render copyButton(
+        replyText,
+        'Copiar resposta',
+        ['-mt-1 -mb-3 -ml-2', !isLast && 'sm:opacity-0 sm:group-hover:opacity-100']
+          .filter(Boolean)
+          .join(' ')
+      )}
+    {/if}
   </div>
 {/if}

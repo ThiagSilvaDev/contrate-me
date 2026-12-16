@@ -11,9 +11,11 @@ import {
   composerPlaceholder,
   documentsStale,
   isJobUrl,
+  isLongText,
   latestChangesCard,
   latestDocumentsMessageId,
   questionAnswerPrefix,
+  replyTexts,
   suggestionChips,
   upsertMessage
 } from '../features/chat/chat-model.js';
@@ -196,5 +198,34 @@ describe('preview marks', () => {
     });
     expect(marks.summary).toMatchObject({ itemId: 'summary', text: 'Resumo.' });
     expect(marks.skillCategories.get('sk-1')).toMatchObject({ editable: false });
+  });
+});
+
+describe('replyTexts', () => {
+  it('joins consecutive AI messages under the last one', () => {
+    const replies = replyTexts([
+      message('u1', { role: 'user', text: 'Vaga' }),
+      message('a1', { text: 'Li a vaga.' }),
+      message('a2', { text: 'Algumas perguntas.' }),
+      message('u2', { role: 'user', text: 'Pode seguir.' }),
+      message('a3', { text: 'Pronto.' }),
+      message('a4')
+    ]);
+    expect([...replies]).toEqual([
+      ['a2', 'Li a vaga.\n\nAlgumas perguntas.'],
+      ['a4', 'Pronto.']
+    ]);
+  });
+
+  it('skips replies that only have cards', () => {
+    expect(replyTexts([message('a1')]).size).toBe(0);
+  });
+});
+
+describe('isLongText', () => {
+  it('collapses by length or by number of lines', () => {
+    expect(isLongText('Deixe o resumo mais direto.')).toBe(false);
+    expect(isLongText('a'.repeat(601))).toBe(true);
+    expect(isLongText(Array(9).fill('linha').join('\n'))).toBe(true);
   });
 });

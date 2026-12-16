@@ -216,3 +216,33 @@
   border-radius: 0.5rem;
   animation: review-flash 1.6s ease-out;
 }
+
+/* A light band sweeps across the status text while the AI works. */
+@keyframes text-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.text-shimmer {
+  color: transparent;
+  background: linear-gradient(
+      90deg,
+      var(--color-muted-foreground) 40%,
+      color-mix(in oklab, var(--color-muted-foreground) 35%, var(--color-card)) 50%,
+      var(--color-muted-foreground) 60%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  animation: text-shimmer 2s linear infinite;
+}
+
+@media (forced-colors: active) {
+  .text-shimmer {
+    color: CanvasText;
+    background: none;
+  }
+}

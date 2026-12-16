@@ -53,17 +53,17 @@
   }
 </script>
 
-<div class="space-y-2">
+<div class="space-y-2.5">
   {#if suggestions.length && !running && !blockedReason}
     <!-- One scrolling row on phones, wrapped lines on wider screens. -->
     <div
-      class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible"
+      class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 sm:flex-wrap sm:overflow-visible"
       aria-label="Sugestões"
     >
       {#each suggestions as suggestion (suggestion)}
         <button
           type="button"
-          class="border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap transition-colors sm:whitespace-normal"
+          class="border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 rounded-full border px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors sm:whitespace-normal"
           onclick={() => onSend(suggestion)}
         >
           {suggestion}
@@ -73,19 +73,19 @@
   {/if}
 
   <div
-    class="border-input bg-card focus-within:ring-ring/40 rounded-2xl border shadow-xs focus-within:ring-2"
+    class="border-input focus-within:border-ring bg-card dark:bg-muted rounded-[1.75rem] border shadow-[0_4px_20px_rgb(0_0_0/0.06)] transition-colors"
   >
     {#if references.length}
-      <div class="flex flex-wrap gap-1 px-3 pt-2.5">
+      <div class="flex flex-wrap gap-1.5 px-4 pt-3.5">
         {#each references as reference (reference.itemId)}
           <span
-            class="bg-muted text-foreground/80 inline-flex max-w-full items-center gap-1 rounded-md px-2 py-0.5 text-[11px]"
+            class="bg-muted dark:bg-card text-foreground/80 inline-flex max-w-full items-center gap-1 rounded-full py-1 pr-1.5 pl-3 text-xs"
             title={reference.text}
           >
             <span class="truncate">{reference.label}</span>
             <button
               type="button"
-              class="text-muted-foreground hover:text-foreground"
+              class="text-muted-foreground hover:text-foreground rounded-full p-0.5"
               aria-label={`Remover ${reference.label}`}
               onclick={() =>
                 (references = references.filter(({ itemId }) => itemId !== reference.itemId))}
@@ -96,6 +96,7 @@
         {/each}
       </div>
     {/if}
+    <!-- The box around it shows the focus, so the field itself has no outline. -->
     <Textarea
       bind:ref={textarea}
       bind:value
@@ -105,42 +106,38 @@
       disabled={Boolean(blockedReason)}
       onkeydown={handleKeydown}
       autosize
-      class="max-h-48 min-h-11 resize-none overflow-y-auto border-0 bg-transparent px-3.5 py-3 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+      class="max-h-52 min-h-13 resize-none overflow-y-auto rounded-t-[1.75rem] rounded-b-none border-0 bg-transparent px-5 pt-4 pb-2 text-base leading-6 shadow-none focus-visible:ring-0 focus-visible:outline-none sm:text-[15px] dark:bg-transparent"
     />
-    <div class="flex items-center gap-2 px-2.5 pb-2.5">
+    <div class="flex items-center justify-end gap-1.5 px-3 pb-3">
       <ModelSelector
         value={model}
         onchange={onModelChange}
         disabled={running}
         ariaLabel="Modelo e raciocínio da IA"
-        class="h-8 min-w-0 border-0 shadow-none"
+        class="text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-card h-9 min-w-0 rounded-full border-0 bg-transparent px-3 text-[13px] shadow-none dark:bg-transparent"
       />
-      <span class="text-muted-foreground hidden flex-1 truncate text-[11px] sm:block">
-        {blockedReason ?? 'Enter envia · Shift+Enter quebra a linha'}
-      </span>
       {#if running}
-        <Button
-          size="icon-sm"
-          variant="secondary"
-          class="ml-auto rounded-full"
-          aria-label="Parar"
-          title="Parar"
-          onclick={onStop}
-        >
+        <Button size="icon" class="rounded-full" aria-label="Parar" title="Parar" onclick={onStop}>
           <Square class="size-3.5 fill-current" aria-hidden="true" />
         </Button>
       {:else}
         <Button
-          size="icon-sm"
-          class="ml-auto rounded-full"
+          size="icon"
+          class="disabled:bg-muted-foreground/25 disabled:text-card rounded-full disabled:opacity-100"
           aria-label="Enviar"
-          title="Enviar"
+          title="Enviar (Enter) · Shift+Enter quebra a linha"
           disabled={!canSend}
           onclick={send}
         >
-          <ArrowUp class="size-4" aria-hidden="true" />
+          <ArrowUp class="size-5" aria-hidden="true" />
         </Button>
       {/if}
     </div>
   </div>
+  <p
+    role="status"
+    class={['text-center text-xs', blockedReason ? 'text-foreground' : 'text-muted-foreground']}
+  >
+    {blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
+  </p>
 </div>
