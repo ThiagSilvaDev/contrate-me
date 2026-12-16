@@ -47,7 +47,14 @@ interface Payload {
   masterProfile: ProjectedProfile;
   requirements?: Requirement[];
   evidenceQuestions?: { id: string; question: string; answer: string }[];
-  currentPlan?: { summary: { text: string }; experiences: PlanRecord[]; projects: PlanRecord[] };
+  currentPlan?: {
+    summary: { text: string };
+    experiences: PlanRecord[];
+    projects: PlanRecord[];
+    selectedEducationIds: string[];
+    selectedCertificationIds: string[];
+    selectedLanguageIds: string[];
+  };
   references?: { itemId: string }[];
   question: { recordId?: string };
   answer: string;
@@ -80,7 +87,7 @@ const KNOWN_TECHNOLOGIES = [
 ];
 
 const EDIT_HELP =
-  'Modo de teste: nenhuma IA foi chamada. Em "Pedir um ajuste", experimente "encurte o resumo", "oculte um item" ou "deixe mais impressionante" (parte é recusada). Para simular problemas, use /erro, /invalido ou /lento.';
+  'Modo de teste: nenhuma IA foi chamada. Em "Pedir um ajuste", experimente "encurte o resumo", "oculte um item", "oculte uma certificação" (ou um idioma, ou uma formação) ou "deixe mais impressionante" (parte é recusada). Para simular problemas, use /erro, /invalido ou /lento.';
 
 const QUESTION_HELP =
   'Modo de teste: nenhuma IA foi chamada. Em "Fazer uma pergunta", experimente pedir um ajuste ("oculte um item") para ver o botão de aplicar, ou perguntar sobre futebol para ver uma recusa. Para simular problemas, use /erro, /invalido ou /lento.';
@@ -96,15 +103,28 @@ function analyzeJob({ jobDescription }: Payload) {
   return {
     title: (lines[0] ?? 'Vaga de teste').slice(0, 80),
     company: /^Empresa:\s*(.+)$/m.exec(jobDescription)?.[1]?.trim() ?? 'Empresa de Teste',
-    location: 'Remoto',
-    seniority: 'Pleno',
-    summary: 'Análise simulada pelo modo de teste.',
+    location: /^Local:\s*(.+)$/m.exec(jobDescription)?.[1]?.trim() ?? 'Remoto',
+    seniority: /s[êe]nior/i.test(jobDescription)
+      ? 'Sênior'
+      : /j[úu]nior/i.test(jobDescription)
+        ? 'Júnior'
+        : 'Pleno',
+    summary: `Análise simulada pelo modo de teste. A vaga é para um time de produto que cria e mantém serviços digitais com ${technologies.slice(0, 3).join(', ')}.`,
     mustHaveRequirements: technologies.slice(0, required).map((text) => ({ text })),
     niceToHaveRequirements: technologies.slice(required).map((text) => ({ text })),
-    eligibility: [],
+    eligibility: [
+      'Inglês avançado para reuniões com o time internacional',
+      'Ensino superior completo',
+      'Disponibilidade para uma visita mensal ao escritório'
+    ],
     keywords: technologies,
     technologies,
-    responsibilities: ['Responsabilidade simulada']
+    responsibilities: [
+      'Projetar, desenvolver e manter serviços e interfaces do produto',
+      'Participar das decisões de arquitetura e das revisões de código',
+      'Garantir a qualidade com testes automatizados e monitoramento',
+      'Colaborar com produto e design no planejamento das entregas'
+    ]
   };
 }
 
@@ -152,26 +172,69 @@ function askQuestions({ masterProfile, requirements = [] }: Payload) {
   };
 }
 
-/** A draft with visible changes that the evidence guard accepts. */
-function draft({ masterProfile }: Payload) {
-  const skills = masterProfile.skillCategories[0];
-  const { basics } = masterProfile;
+/**
+ * A draft that the evidence guard accepts, with every kind of change the chat and
+ * the preview show, except selections: the app drops those from a first draft.
+ */
+function draft({ masterProfile, jobAnalysis }: Payload) {
+  const { basics, experiences, projects, skillCategories } = masterProfile;
+  const skills = skillCategories[0];
+  const topSkills = skills?.skills.slice(0, 2).join(' e ');
+  const wanted = (skill: string) =>
+    jobAnalysis.technologies.some((technology) => containsTerm(skill, technology));
+  const hiddenProject = projects.length > 2 ? projects.at(-1) : undefined;
   return {
-    strategySummary: 'Proposta simulada pelo modo de teste.',
+    strategySummary:
+      'Proposta simulada pelo modo de teste: aproxima o título e o resumo da vaga, põe as tecnologias pedidas primeiro e oculta o que pesa menos.',
+    ...(skills && basics.headline
+      ? {
+          headline: {
+            proposed: `${basics.headline} | ${topSkills}`,
+            evidenceIds: [basics.id, skills.id],
+            reason: 'Mostra as principais tecnologias logo no título.'
+          }
+        }
+      : {}),
     ...(skills && basics.summary
       ? {
           summary: {
-            proposed: `${basics.summary} Atuação com ${skills.skills.slice(0, 2).join(' e ')}.`,
+            proposed: `${basics.summary} Atuação com ${topSkills}.`,
             evidenceIds: [basics.id, skills.id],
             reason: 'Aproxima o resumo da vaga.'
           }
         }
       : {}),
-    experiences: masterProfile.experiences.map(({ id, bullets }) => ({
-      id,
-      included: true,
-      reason: 'Experiência mantida pelo modo de teste.',
-      bulletOrder: bullets.map((bullet) => bullet.id).reverse()
+    experiences: experiences.map(({ id, bullets }, index) => {
+      const last = bullets.at(-1);
+      return {
+        id,
+        included: true,
+        reason: 'Experiência mantida pelo modo de teste.',
+        // The current job gets a new order; the others, a rewritten last bullet.
+        ...(index === 0 ? { bulletOrder: bullets.map((bullet) => bullet.id).reverse() } : {}),
+        bullets:
+          index > 0 && last
+            ? [
+                {
+                  id: last.id,
+                  proposed: `${last.content.replace(/\.$/, '')}, em parceria com outras áreas.`,
+                  evidenceIds: [last.id],
+                  reason: 'Destaca a colaboração.'
+                }
+              ]
+            : []
+      };
+    }),
+    projects: hiddenProject
+      ? [{ id: hiddenProject.id, included: false, reason: 'Menos relevante para esta vaga.' }]
+      : [],
+    skillCategories: skillCategories.map((category) => ({
+      id: category.id,
+      proposedSkills: [
+        ...category.skills.filter(wanted),
+        ...category.skills.filter((skill) => !wanted(skill))
+      ],
+      reason: 'Tecnologias da vaga primeiro.'
     }))
   };
 }
@@ -184,6 +247,13 @@ function shorten(text: string): string | undefined {
   // Do not end on a dangling connector ("interfaces web e").
   return `${half.replace(/(?:[\s.,;:]+(?:e|ou|de|da|do|em|com|para))*[\s.,;:]*$/i, '')}.`;
 }
+
+/** Lists of the résumé that an edit can shorten by name. */
+const SELECTIONS = [
+  { pattern: /certifica/i, key: 'selectedCertificationIds' },
+  { pattern: /idioma/i, key: 'selectedLanguageIds' },
+  { pattern: /forma[çc]/i, key: 'selectedEducationIds' }
+] as const;
 
 function edit({ currentPlan, masterProfile, references = [] }: Payload, message: string) {
   if (!currentPlan) return undefined;
@@ -218,6 +288,11 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
     };
   }
   if (/ocult|remov|tir[ea]/i.test(message)) {
+    const selection = SELECTIONS.find(({ pattern }) => pattern.test(message));
+    if (selection && !target) {
+      const ids = currentPlan[selection.key];
+      return ids.length ? { [selection.key]: ids.slice(0, -1) } : undefined;
+    }
     const hidden = target ?? bullets.at(-1);
     return hidden && patchBullet(hidden, { included: false, reason: 'Ocultado a pedido.' });
   }

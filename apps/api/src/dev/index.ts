@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../app.js';
 import { DEFAULT_MODEL_CHOICE } from '@contrate-me/shared';
-import { loadConfig } from '../config.js';
+import { loadConfig, type AppConfig } from '../config.js';
 import { createFakeAi } from './fake-ai.js';
+import { seedApplications } from './seed-applications.js';
 import { seedProfile } from './seed-profile.js';
 
 /**
@@ -13,26 +15,58 @@ import { seedProfile } from './seed-profile.js';
 const HOST = '127.0.0.1';
 const PORT = 3101;
 const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../data/fake');
+const databasePath = path.join(dataDir, 'contrate-me.db');
+const artifactsDir = path.join(dataDir, 'artifacts');
+
+function fakeConfig(aiUrl: string): AppConfig {
+  return {
+    ...loadConfig(),
+    host: HOST,
+    port: PORT,
+    databasePath,
+    artifactsDir,
+    deepseekApiKey: 'fake-deepseek-key',
+    deepseekBaseUrl: `${aiUrl}/deepseek`,
+    openaiApiKey: 'fake-openai-key',
+    openaiBaseUrl: `${aiUrl}/openai`,
+    deepseekDefaultModel: DEFAULT_MODEL_CHOICE.model,
+    deepseekDefaultReasoning: DEFAULT_MODEL_CHOICE.reasoning
+  };
+}
+
+/**
+ * Creates the database with sample data, using an AI that answers at once. It only gets
+ * its final name when complete: a start cut short (`tsx watch` restarts on every save)
+ * begins again instead of leaving half of the samples.
+ */
+async function seed(): Promise<void> {
+  if (fs.existsSync(databasePath)) return;
+  const seedingPath = path.join(dataDir, 'seeding.db');
+  for (const leftover of [seedingPath, `${seedingPath}-wal`, `${seedingPath}-shm`, artifactsDir]) {
+    fs.rmSync(leftover, { recursive: true, force: true });
+  }
+  console.log('[seed] Creating the sample data. This takes about half a minute.');
+  const fakeAi = createFakeAi();
+  const aiUrl = await fakeAi.listen({ port: 0, host: HOST });
+  const { app, dbHandle } = buildApp({
+    config: { ...fakeConfig(aiUrl), databasePath: seedingPath }
+  });
+  try {
+    await app.ready();
+    await seedProfile(app);
+    await seedApplications(app, dbHandle, console.log);
+  } finally {
+    await app.close();
+    await fakeAi.close();
+  }
+  fs.renameSync(seedingPath, databasePath);
+}
 
 async function main(): Promise<void> {
+  await seed();
   const fakeAi = createFakeAi({ delayMs: 700, log: console.log });
   const aiUrl = await fakeAi.listen({ port: 0, host: HOST });
-
-  const { app } = buildApp({
-    config: {
-      ...loadConfig(),
-      host: HOST,
-      port: PORT,
-      databasePath: path.join(dataDir, 'contrate-me.db'),
-      artifactsDir: path.join(dataDir, 'artifacts'),
-      deepseekApiKey: 'fake-deepseek-key',
-      deepseekBaseUrl: `${aiUrl}/deepseek`,
-      openaiApiKey: 'fake-openai-key',
-      openaiBaseUrl: `${aiUrl}/openai`,
-      deepseekDefaultModel: DEFAULT_MODEL_CHOICE.model,
-      deepseekDefaultReasoning: DEFAULT_MODEL_CHOICE.reasoning
-    }
-  });
+  const { app } = buildApp({ config: fakeConfig(aiUrl) });
 
   const shutdown = async () => {
     await app.close();
@@ -43,7 +77,6 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 
   await app.ready();
-  await seedProfile(app);
   await app.listen({ port: PORT, host: HOST });
   console.log('[fake-ai] No tokens are spent here. Open http://localhost:5273');
 }

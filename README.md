@@ -73,7 +73,7 @@ npx --workspace=@contrate-me/api playwright install chromium
 
 ### Testing the chat without spending tokens
 
-`npm run dev:fake` (or `mise run dev:fake`) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a fictional profile and its own database in `data/fake/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. Delete `data/fake/` to start over.
+`npm run dev:fake` (or `mise run dev:fake`) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage and its own database in `data/fake/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. The first start takes about half a minute to create the sample data. Stop the app and delete `data/fake/` to start over, or to get a newer version of that data.
 
 In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais impressionante" change the résumé. In **Fazer uma pergunta**, the same texts show the button that applies them, and "futebol" shows a declined topic. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button). A job link is still fetched from the real site; paste the text to stay offline.
 
