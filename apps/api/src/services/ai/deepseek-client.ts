@@ -53,6 +53,8 @@ import {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
+import { HttpError } from '../../lib/http-error.js';
+import { InvalidAiResponseError } from '../../lib/user-error.js';
 import { requestSignal } from './request-signal.js';
 import {
   evidenceQuestionsSchema,
@@ -133,6 +135,13 @@ function resumeSize(plan: TailoringPlan, target?: ResumeSizeTarget) {
         }
       : {})
   };
+}
+
+/** The plan's content, to tell whether a patch changed it: explanations and sources do not count. */
+function comparable(plan: TailoringPlan): string {
+  return JSON.stringify(plan, (key, value: unknown) =>
+    key === 'reason' || key === 'evidenceIds' ? undefined : value
+  );
 }
 
 /** Ids of the items a patch proposes new text for. */
@@ -434,11 +443,10 @@ export class DeepSeekService implements DeepSeekClientInterface {
   private getClient(provider: AiProvider): Pick<OpenAI, 'chat'> {
     const apiKey = this.getApiKey(provider).trim();
     if (!apiKey) {
-      throw Object.assign(
-        new Error(
-          `Chave da ${PROVIDER_LABELS[provider]} API não configurada. Defina ${API_KEY_ENV[provider]} no arquivo .env ou na tela de Configurações.`
-        ),
-        { statusCode: 400, code: 'MISSING_API_KEY' }
+      throw new HttpError(
+        400,
+        `Chave da ${PROVIDER_LABELS[provider]} API não configurada. Defina ${API_KEY_ENV[provider]} no arquivo .env ou na tela de Configurações.`,
+        { code: 'MISSING_API_KEY' }
       );
     }
     return this.clientFactory(apiKey, this.baseUrls[provider]);
@@ -503,7 +511,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         first = { data: validated, reasoningContent: choice?.reasoning_content };
         messages.push(answer, { role: 'user', content: feedback });
       } catch (err) {
-        // lastError reaches the user (pt-BR); modelError is the English feedback for the model.
+        // lastError goes to the error (pt-BR); modelError is the English feedback for the model.
         let modelError: string;
         if (result?.finish_reason === 'length') {
           lastError = 'Resposta truncada';
@@ -532,7 +540,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
 
     // The improvement retry failed: the first valid answer still stands.
     if (first) return first;
-    throw new Error(
+    throw new InvalidAiResponseError(
       `${PROVIDER_LABELS[provider]} não retornou JSON válido após retry: ${lastError}`
     );
   }
@@ -855,8 +863,6 @@ export class DeepSeekService implements DeepSeekClientInterface {
           ...general
         ]);
     };
-    const comparable = (plan: TailoringPlan) =>
-      JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
     const original = comparable(currentPlan);
 
     const { data, previous } = await this.completeJson(
@@ -956,8 +962,6 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
     const applyPatch = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
       applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections, timeline);
-    const comparable = (plan: TailoringPlan) =>
-      JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
     const original = comparable(currentPlan);
 
     const { data, reasoningContent, previous } = await this.completeJson(

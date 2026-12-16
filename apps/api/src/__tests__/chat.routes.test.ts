@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
+import { sql } from 'drizzle-orm';
 import { withPlanHeadline } from '@contrate-me/shared';
 import type {
   ChatCard,
@@ -10,7 +11,10 @@ import type {
 } from '@contrate-me/shared';
 import { ApplicationService } from '../services/application-service.js';
 import { DeepSeekService } from '../services/ai/deepseek-client.js';
+import type { DeepSeekClientInterface } from '../services/ai/index.js';
+import { HttpError } from '../lib/http-error.js';
 import { ChatService } from '../services/chat-service.js';
+import { updateById } from '../repositories/application-repository.js';
 import { insertMessage } from '../repositories/chat-repository.js';
 import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
 
@@ -138,14 +142,10 @@ describe('Chat routes', () => {
     const drafted = messagesOf(
       await send(`/api/applications/${id}/chat`, {
         command: 'proceed',
-        answers: [
-          { questionId: 'question-1', answer: 'Usei Docker no deploy da API.' },
-          { questionId: 'unknown', answer: 'Ignorada.' }
-        ]
+        answers: [{ questionId: 'question-1', answer: 'Usei Docker no deploy da API.' }]
       })
     );
     expect(drafted[0]!.text).toMatch(/\?\nUsei Docker no deploy da API\.$/);
-    expect(drafted[0]!.text).not.toContain('Ignorada');
     expect(cardsOf(drafted, 'profile_suggestion')[0]!.questionId).toBe('question-1');
     expect(ctx.deepseek.polishEvidenceAnswer).toHaveBeenCalledTimes(1);
     const draft = cardsOf(drafted, 'changes')[0]!;
@@ -207,12 +207,12 @@ describe('Chat routes', () => {
     });
     expect(manual.json().checkpoints.at(-1)).toMatchObject({ origin: 'manual', changeCount: 1 });
 
-    // Word & PDF only when asked.
+    // Word and PDF only when asked.
     expect(ctx.pdfExporter).not.toHaveBeenCalled();
     const exported = messagesOf(
       await send(`/api/applications/${id}/chat`, { command: 'generate' })
     );
-    expect(exported[0]).toMatchObject({ role: 'user', text: 'Gerar Word & PDF.' });
+    expect(exported[0]).toMatchObject({ role: 'user', text: 'Gerar Word e PDF.' });
     expect(cardsOf(exported, 'documents')[0]).toMatchObject({ hasDocx: true, hasPdf: true });
   });
 
@@ -301,7 +301,11 @@ describe('Chat routes', () => {
       })
     );
     expect(failed.at(-1)).toMatchObject({ role: 'assistant', status: 'error' });
-    expect(cardsOf(failed, 'error')[0]!.message).toBe('DeepSeek fora do ar');
+    // The provider's own message stays in the log.
+    expect(cardsOf(failed, 'error')[0]).toMatchObject({
+      message: 'Algo deu errado por aqui. Tente de novo.',
+      retryable: true
+    });
 
     const retried = messagesOf(await send(url, { retry: true }));
     expect(retried.map(({ role }) => role)).toEqual(['assistant']);
@@ -403,6 +407,300 @@ describe('Chat routes', () => {
       decision: 'edited',
       finalText: 'Engenheira Full-Stack'
     });
+  });
+
+  const NEW_JOB_TEXT = `${JOB_TEXT} Agora também pedimos Kubernetes.`;
+
+  async function undo(id: string, payload: object) {
+    return ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/chat/undo`, payload });
+  }
+
+  async function plan(id: string): Promise<TailoringPlan> {
+    const res = await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}` });
+    return res.json().tailoringPlan;
+  }
+
+  async function manualEdit(id: string, itemId: string, text: string) {
+    return ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat/manual-edit`,
+      payload: { itemId, text }
+    });
+  }
+
+  it('marks an error as not retryable when only the user can fix it', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    vi.mocked(ctx.deepseek.assessFit).mockRejectedValueOnce(
+      new HttpError(400, 'Chave não configurada.', { code: 'MISSING_API_KEY' })
+    );
+    const failed = messagesOf(await send(url, { command: 'reassess' }));
+    expect(cardsOf(failed, 'error')).toEqual([
+      { kind: 'error', message: 'Chave não configurada.', retryable: false }
+    ]);
+  });
+
+  it('refuses answers to questions that were replaced', async () => {
+    const { id } = await startApplication();
+    const before = (await thread(id)).messages.length;
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat`,
+      payload: { command: 'proceed', answers: [{ questionId: 'question-9', answer: 'Sim.' }] }
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toContain('perguntas foram substituídas');
+    expect((await thread(id)).messages).toHaveLength(before);
+  });
+
+  it('keeps an answer and says so when its suggestion fails', async () => {
+    const { id } = await startApplication();
+    vi.mocked(ctx.deepseek.polishEvidenceAnswer).mockRejectedValueOnce(new Error('falhou'));
+    const messages = messagesOf(
+      await send(`/api/applications/${id}/chat`, {
+        command: 'proceed',
+        answers: [{ questionId: 'question-1', answer: 'Usei Docker.' }]
+      })
+    );
+    expect(messages.filter(({ role }) => role === 'note').map(({ text }) => text)).toEqual([
+      expect.stringContaining('A sua resposta foi guardada')
+    ]);
+    expect(cardsOf(messages, 'changes')).toHaveLength(1);
+    expect(vi.mocked(ctx.deepseek.proposeTailoring).mock.calls[0]![6]).toEqual([
+      expect.objectContaining({ answer: 'Usei Docker.' })
+    ]);
+  });
+
+  it('never replays the job posting as the user’s words and shortens long messages', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    await send(url, { text: 'x'.repeat(5000), intent: 'question' });
+    await send(url, { command: 'reanalyze', jobText: NEW_JOB_TEXT });
+    await send(url, { text: 'E agora?', intent: 'question' });
+    const { conversation } = vi.mocked(ctx.deepseek.chatQuestion).mock.calls.at(-1)![0];
+    expect(conversation[0]).toEqual({
+      role: 'user',
+      text: '[job posting sent by the user, see jobAnalysis]'
+    });
+    expect(JSON.stringify(conversation)).not.toContain('foco em APIs confiáveis');
+    expect(Math.max(...conversation.map(({ text }) => text.length))).toBe(1500);
+  });
+
+  it('stores a change completely or not at all', async () => {
+    const { id } = await startApplication();
+    await send(`/api/applications/${id}/chat`, { command: 'proceed' });
+    const before = { plan: await plan(id), thread: await thread(id) };
+    ctx.db.run(
+      sql`CREATE TRIGGER fail_notes BEFORE INSERT ON application_messages
+          WHEN NEW.role = 'note' BEGIN SELECT RAISE(ABORT, 'no notes'); END`
+    );
+    expect((await manualEdit(id, 'summary', 'Outro resumo.')).statusCode).toBe(500);
+    expect({ plan: await plan(id), thread: await thread(id) }).toEqual(before);
+  });
+
+  it('undoes one change and leaves alone what changed later', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    await send(url, { command: 'proceed' });
+    const original = await plan(id);
+    const bulletId = original.experiences[0]!.bullets[0]!.id;
+
+    // One message that changes the summary and a bullet.
+    vi.mocked(ctx.deepseek.chatEdit).mockImplementationOnce(async ({ plan: current }) => {
+      const next = structuredClone(current);
+      next.summary.finalText = 'Resumo da IA.';
+      next.experiences[0]!.bullets[0]!.finalText = 'Tópico da IA.';
+      return {
+        action: 'edit',
+        reply: 'Pronto.',
+        plan: next,
+        rejections: [],
+        answers: [],
+        focus: {}
+      };
+    });
+    const message = messagesOf(await send(url, { text: 'melhore', intent: 'edit' })).at(-1)!;
+    expect(cardsOf([message], 'changes')[0]!.changes.map(({ itemId }) => itemId)).toEqual([
+      'summary',
+      bulletId
+    ]);
+    await manualEdit(id, bulletId, 'Tópico meu.');
+
+    const undone = await undo(id, { messageId: message.id });
+    expect(undone.statusCode).toBe(200);
+    const body = undone.json();
+    expect(body.application.tailoringPlan.summary.finalText).toBe(original.summary.finalText);
+    expect(body.application.tailoringPlan.experiences[0].bullets[0].finalText).toBe('Tópico meu.');
+    expect(body.checkpoints.at(-1)).toMatchObject({ origin: 'undo', label: 'Desfeito: Resumo' });
+    expect(body.messages).toEqual([
+      expect.objectContaining({
+        role: 'note',
+        text: 'Você desfez: Resumo. Ficou como está, porque mudou depois: Engenheira Full-Stack · Acme Tech.',
+        cards: [
+          {
+            kind: 'undo',
+            messageId: message.id,
+            changeIndexes: [0],
+            kept: ['Engenheira Full-Stack · Acme Tech']
+          }
+        ]
+      })
+    ]);
+
+    const again = await undo(id, { messageId: message.id });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error).toContain('mudou depois');
+    expect((await undo(id, { messageId: 'missing' })).statusCode).toBe(404);
+  });
+
+  it('undoes several changes at once', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    const draft = messagesOf(await send(url, { command: 'proceed' })).at(-1)!;
+    const body = (await undo(id, { messageId: draft.id, changeIndexes: [0, 1] })).json();
+    expect(body.messages[0].text).toBe('Você desfez: 2 alterações.');
+    expect(body.checkpoints.at(-1)).toMatchObject({
+      label: 'Desfeito: 2 alterações',
+      changeCount: 2
+    });
+  });
+
+  it('undoes single changes of the first draft against the Master Profile', async () => {
+    const { id } = await startApplication();
+    const draft = messagesOf(await send(`/api/applications/${id}/chat`, { command: 'proceed' })).at(
+      -1
+    )!;
+    const [card] = cardsOf([draft], 'changes');
+    expect(card).toMatchObject({ draft: true, beforeCheckpointId: null });
+    const index = card!.changes.findIndex(({ scope }) => scope === 'bullet');
+    const { itemId, before } = card!.changes[index]!;
+
+    expect((await undo(id, { messageId: draft.id })).statusCode).toBe(400);
+
+    // A headline changed in the profile since then would shift a recomputed diff.
+    const profile = (await ctx.app.inject({ method: 'GET', url: '/api/profile' })).json();
+    const { id: _id, updatedAt: _updatedAt, ...basics } = profile.basics;
+    await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      payload: { ...basics, headline: 'Arquiteta de Software' }
+    });
+    const res = await undo(id, { messageId: draft.id, changeIndexes: [index] });
+    expect(res.statusCode).toBe(200);
+    const next = res.json().application.tailoringPlan as TailoringPlan;
+    expect(
+      next.experiences.flatMap(({ bullets }) => bullets).find((bullet) => bullet.id === itemId)
+        ?.finalText
+    ).toBe(before);
+    expect(next.summary.finalText).toBe((await plan(id)).summary.finalText);
+    expect(cardsOf(res.json().messages, 'undo')[0]!.changeIndexes).toEqual([index]);
+  });
+
+  it('keeps a first-draft change whose item left the profile', async () => {
+    const { id } = await startApplication();
+    const draft = messagesOf(await send(`/api/applications/${id}/chat`, { command: 'proceed' })).at(
+      -1
+    )!;
+    const index = cardsOf([draft], 'changes')[0]!.changes.findIndex(
+      ({ scope }) => scope === 'bullet'
+    );
+    const experienceId = (await plan(id)).experiences[0]!.id;
+    const removed = await ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/profile/experiences/${experienceId}`
+    });
+    expect(removed.statusCode).toBe(200);
+    expect((await undo(id, { messageId: draft.id, changeIndexes: [index] })).statusCode).toBe(409);
+  });
+
+  it('compares two versions', async () => {
+    const { id } = await startApplication();
+    await send(`/api/applications/${id}/chat`, { command: 'proceed' });
+    await manualEdit(id, 'summary', 'Resumo meu.');
+    const [from, to] = (await thread(id)).checkpoints.map((checkpoint) => checkpoint.id);
+    const compare = (query: string) =>
+      ctx.app.inject({ method: 'GET', url: `/api/applications/${id}/chat/compare?${query}` });
+    expect((await compare(`from=${from}&to=${to}`)).json()).toEqual({
+      changes: [expect.objectContaining({ itemId: 'summary', after: 'Resumo meu.' })]
+    });
+    expect((await compare(`from=${to}&to=${from}`)).json().changes[0].before).toBe('Resumo meu.');
+    expect((await compare(`from=${from}&to=missing`)).statusCode).toBe(404);
+    expect((await compare(`from=${from}`)).statusCode).toBe(400);
+  });
+
+  it('reanalyzes a corrected job text and asks again before the draft', async () => {
+    const { id } = await startApplication();
+    const events = await send(`/api/applications/${id}/chat`, {
+      command: 'reanalyze',
+      jobText: NEW_JOB_TEXT
+    });
+    const messages = messagesOf(events);
+    expect(messages[0]).toMatchObject({ role: 'user', text: 'Atualizei o texto da vaga.' });
+    expect(messages.flatMap(({ cards }) => cards.map(({ kind }) => kind))).toEqual([
+      'job',
+      'fit',
+      'questions'
+    ]);
+    expect(events.flatMap((event) => (event.type === 'status' ? [event.stage] : []))).toEqual([
+      'analyzing',
+      'assessing',
+      'questions'
+    ]);
+    const done = events.at(-1)!;
+    expect(done.type === 'done' && done.application.rawJobText).toBe(NEW_JOB_TEXT);
+  });
+
+  it('reanalyzes without touching the résumé, and changes nothing when it fails', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}`;
+    await send(`${url}/chat`, { command: 'proceed' });
+    const detail = async () => (await ctx.app.inject({ method: 'GET', url })).json();
+    const before = await detail();
+
+    const short = await ctx.app.inject({
+      method: 'POST',
+      url: `${url}/chat`,
+      payload: { command: 'reanalyze', jobText: 'curto' }
+    });
+    expect(short.statusCode).toBe(400);
+    expect(short.json().error).toContain('muito curto');
+
+    const analysis = await vi.mocked(ctx.deepseek.analyzeJob).getMockImplementation()!('', {
+      model: 'deepseek-flash',
+      reasoning: 'off'
+    });
+    vi.mocked(ctx.deepseek.analyzeJob).mockResolvedValue({
+      ...analysis,
+      title: 'Engenheira de Plataforma',
+      company: 'Outra Empresa'
+    });
+    vi.mocked(ctx.deepseek.assessFit).mockRejectedValueOnce(new Error('falhou'));
+    const failed = await send(`${url}/chat`, { command: 'reanalyze', jobText: NEW_JOB_TEXT });
+    expect(cardsOf(messagesOf(failed), 'error')).toHaveLength(1);
+    expect(await detail()).toEqual(before);
+
+    const retried = messagesOf(await send(`${url}/chat`, { retry: true }));
+    expect(retried.at(-1)!.text).toContain('O currículo não mudou.');
+    expect(cardsOf(retried, 'questions')).toEqual([]);
+    const after = await detail();
+    expect(after).toMatchObject({
+      jobTitle: 'Engenheira de Plataforma',
+      companyName: 'Outra Empresa',
+      rawJobText: NEW_JOB_TEXT
+    });
+    expect(after.tailoringPlan).toEqual(before.tailoringPlan);
+  });
+
+  it('retries a failed reanalysis even before there were questions', async () => {
+    vi.mocked(ctx.deepseek.assessFit).mockRejectedValueOnce(new Error('falhou'));
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    vi.mocked(ctx.deepseek.analyzeJob).mockRejectedValueOnce(new Error('falhou'));
+    await send(url, { command: 'reanalyze', jobText: NEW_JOB_TEXT });
+    const retried = await send(url, { retry: true });
+    const done = retried.at(-1)!;
+    expect(done.type === 'done' && done.application.rawJobText).toBe(NEW_JOB_TEXT);
+    expect(cardsOf(messagesOf(retried), 'questions')).toHaveLength(1);
   });
 
   it('answers 404 for unknown applications', async () => {
@@ -625,6 +923,146 @@ describe('Chat service', () => {
       expect(deepseek.polishEvidenceAnswer).toHaveBeenCalled();
       const stored = applications.getById(id).evidenceQuestions!.questions;
       expect(stored.every(({ answer }) => answer === '')).toBe(true);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  /** A service over the test database, with some AI steps replaced. */
+  function chatWith(ctx: TestAppContext, steps: Partial<DeepSeekClientInterface>) {
+    const deepseek = { ...ctx.deepseek, ...steps };
+    const applications = new ApplicationService({
+      db: ctx.db,
+      config: ctx.config,
+      scraper: ctx.scraper,
+      deepseek
+    });
+    return { applications, chat: new ChatService({ db: ctx.db, deepseek, applications }) };
+  }
+
+  async function drafted(ctx: TestAppContext): Promise<string> {
+    await populateTestProfile(ctx.app);
+    const payload = { rawJobText: JOB_TEXT };
+    const created = await ctx.app.inject({ method: 'POST', url: '/api/applications', payload });
+    const id = created.json().id as string;
+    await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+    return id;
+  }
+
+  it('leaves no application behind when stopped during the first analysis', async () => {
+    const ctx = await createTestApp();
+    try {
+      const controller = new AbortController();
+      const analyze = vi.mocked(ctx.deepseek.analyzeJob).getMockImplementation()!;
+      const { chat, applications } = chatWith(ctx, {
+        analyzeJob: async (...args) => {
+          controller.abort();
+          return analyze(...args);
+        }
+      });
+      const events: ChatTurnEvent[] = [];
+      await chat.startApplication(
+        { text: JOB_TEXT, references: [] },
+        (event) => events.push(event),
+        controller.signal
+      );
+      expect(events.map(({ type }) => type)).toEqual(['status']);
+      expect(applications.list()).toEqual([]);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('skips the analysis when stopped while the link is read', async () => {
+    const ctx = await createTestApp();
+    try {
+      const controller = new AbortController();
+      vi.spyOn(ctx.scraper, 'scrapeUrl').mockImplementation(async () => {
+        controller.abort();
+        return { ok: true, text: JOB_TEXT } as Awaited<ReturnType<typeof ctx.scraper.scrapeUrl>>;
+      });
+      const { chat, applications } = chatWith(ctx, {});
+      await chat.startApplication(
+        { text: 'https://example.com/vaga', references: [] },
+        () => {},
+        controller.signal
+      );
+      expect(ctx.deepseek.analyzeJob).not.toHaveBeenCalled();
+      expect(applications.list()).toEqual([]);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('offers to send again a message the server never answered, but not a running one', async () => {
+    const ctx = await createTestApp();
+    try {
+      await populateTestProfile(ctx.app);
+      const statuses: string[][] = [];
+      const answer = vi.mocked(ctx.deepseek.chatQuestion).getMockImplementation()!;
+      const { chat } = chatWith(ctx, {
+        chatQuestion: async (...args) => {
+          statuses.push(chat.getThread(id).messages.map(({ status }) => status));
+          return answer(...args);
+        }
+      });
+      const id = await drafted(ctx);
+      insertMessage(ctx.db, id, { role: 'user', text: 'Oi?', request: { intent: 'question' } });
+      for (let i = 0; i < 2; i++) {
+        expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['interrupted']);
+      }
+      await chat.runTurn(
+        id,
+        { text: '', retry: true, references: [] },
+        () => {},
+        new AbortController().signal
+      );
+      expect(statuses).toEqual([['ok']]);
+      expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['ok', 'ok']);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('does not overwrite a plan that changed during an edit or the first draft', async () => {
+    const ctx = await createTestApp();
+    try {
+      const id = await drafted(ctx);
+      const change = (summary: string) => {
+        const plan = applications.getById(id).tailoringPlan ?? draftedPlan;
+        applications.saveTailoringPlan(id, {
+          ...plan,
+          summary: { ...plan.summary, finalText: summary }
+        });
+      };
+      const edit = vi.mocked(ctx.deepseek.chatEdit).getMockImplementation()!;
+      const propose = vi.mocked(ctx.deepseek.proposeTailoring).getMockImplementation()!;
+      const { chat, applications } = chatWith(ctx, {
+        chatEdit: async (...args) => {
+          change('Mudou no meio.');
+          return edit(...args);
+        },
+        proposeTailoring: async (...args) => {
+          change('Mudou no rascunho.');
+          return propose(...args);
+        }
+      });
+      const draftedPlan = applications.getById(id).tailoringPlan!;
+      const run = async (input: Parameters<ChatService['runTurn']>[1]) => {
+        const events: ChatTurnEvent[] = [];
+        await chat.runTurn(id, input, (event) => events.push(event), new AbortController().signal);
+        return cardsOf(messagesOf(events), 'error');
+      };
+      const refused = [
+        { kind: 'error', message: expect.stringContaining('mudou enquanto a IA'), retryable: true }
+      ];
+
+      expect(await run({ text: 'encurte', intent: 'edit', references: [] })).toEqual(refused);
+      expect(applications.getById(id).tailoringPlan?.summary.finalText).toBe('Mudou no meio.');
+
+      updateById(ctx.db, id, { tailoringPlanJson: null });
+      expect(await run({ text: '', command: 'proceed', references: [] })).toEqual(refused);
+      expect(applications.getById(id).tailoringPlan?.summary.finalText).toBe('Mudou no rascunho.');
     } finally {
       await ctx.cleanup();
     }

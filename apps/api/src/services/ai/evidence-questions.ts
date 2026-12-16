@@ -125,7 +125,7 @@ export function unsupportedSuggestionNumbers(text: string, sources: string[]): s
 }
 
 const NO_EVIDENCE_NOTE =
-  'A resposta não traz um fato que possa virar bullet ou habilidade. Você pode complementá-la e enviar de novo.';
+  'A resposta não traz um fato que possa virar tópico ou habilidade. Você pode complementá-la e enviar de novo.';
 
 /**
  * Turns the model output into a suggestion the UI can offer: unknown ids fall

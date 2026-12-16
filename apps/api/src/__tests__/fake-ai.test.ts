@@ -129,6 +129,12 @@ describe('Fake AI server', () => {
       new Set(['headline', 'summary', 'record', 'bullet', 'order', 'skills'])
     );
     expect(drafted.rejected).toEqual([]);
+    const sources = drafted.changes.find(({ scope }) => scope === 'summary')?.sources ?? [];
+    expect(sources.map(({ label }) => label)).toEqual([
+      'Perfil mestre',
+      expect.stringContaining('Habilidades: '),
+      expect.stringContaining('Sua resposta: ')
+    ]);
 
     for (const text of ['Deixe o currículo em 1 página.', 'oculte um item']) {
       const edited = cards(await send(chat, { text, intent: 'edit' }), 'changes')[0]!;
@@ -145,6 +151,18 @@ describe('Fake AI server', () => {
       '[fake-ai] chatEdit → deepseek-flash (high)',
       '[fake-ai] chatEdit → deepseek-flash (high)'
     ]);
+  });
+
+  it('analyzes a corrected job text', async () => {
+    const chat = await start();
+    const messages = await send(chat, {
+      command: 'reanalyze',
+      jobText: `${JOB_TEXT} Também pedimos Kafka e Angular.`
+    });
+    expect(cards(messages, 'error')).toEqual([]);
+    expect(cards(messages, 'job')[0]!.analysis.technologies).toContain('Kafka');
+    expect(cards(messages, 'fit')).toHaveLength(1);
+    expect(cards(messages, 'questions')).toHaveLength(1);
   });
 
   it('offers a change asked as a question, and declines other topics', async () => {

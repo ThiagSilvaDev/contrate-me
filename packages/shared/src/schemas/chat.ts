@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_JOB_TEXT_LENGTH } from '../domain/constants.js';
 import { AiModelSchema, ReasoningEffortSchema } from './ai-model.js';
 import {
   ApplicationDetailSchema,
@@ -31,6 +32,9 @@ export const ChatReferenceSchema = z.object({
   text: z.string().max(2000).default('')
 });
 
+/** Where the facts of a rewrite come from: a Master Profile item or an evidence answer. */
+export const ChangeSourceSchema = z.object({ label: z.string(), text: z.string() });
+
 /** One change a turn made to the plan, shown as before → after. */
 export const PlanChangeSchema = z.object({
   itemId: z.string(),
@@ -41,7 +45,11 @@ export const PlanChangeSchema = z.object({
   /** Names that entered or left a list (skills, certifications…). Older messages lack them. */
   added: z.array(z.string()).optional(),
   removed: z.array(z.string()).optional(),
-  reason: z.string().default('')
+  /** Ids behind `removed` in a selection, so undoing brings back exactly those. */
+  removedIds: z.array(z.string()).optional(),
+  reason: z.string().default(''),
+  /** Only AI rewrites have sources; older messages lack them. */
+  sources: z.array(ChangeSourceSchema).optional()
 });
 
 /** A rewrite the evidence guard kept as it was, and why. */
@@ -69,7 +77,7 @@ const QuestionsCardSchema = z.object({
 /** The plan changed: the first draft, an edit or a manual fix. */
 const ChangesCardSchema = z.object({
   kind: z.literal('changes'),
-  /** Checkpoint the plan had before this turn; "Desfazer" restores it. */
+  /** Checkpoint the plan had before this turn; undoing reads the old items from it. */
   beforeCheckpointId: z.string().nullable(),
   checkpointId: z.string(),
   draft: z.boolean().default(false),
@@ -99,6 +107,20 @@ const RestoreCardSchema = z.object({
   label: z.string()
 });
 
+/**
+ * Changes of an earlier message that were undone. Only the latest undo matters to
+ * the card it points at, which shows those changes as undone.
+ */
+const UndoCardSchema = z.object({
+  kind: z.literal('undo'),
+  /** The message whose changes card was undone. */
+  messageId: z.string(),
+  /** Positions in that card's `changes`. */
+  changeIndexes: z.array(z.number().int().min(0)),
+  /** Labels left alone because the item changed again afterwards. */
+  kept: z.array(z.string()).default([])
+});
+
 /** A résumé change asked in the question field: one click runs it as an edit. */
 const EditSuggestionCardSchema = z.object({
   kind: z.literal('edit_suggestion'),
@@ -120,6 +142,7 @@ export const ChatCardSchema = z.discriminatedUnion('kind', [
   ProfileSuggestionCardSchema,
   DocumentsCardSchema,
   RestoreCardSchema,
+  UndoCardSchema,
   EditSuggestionCardSchema,
   ErrorCardSchema
 ]);
@@ -135,7 +158,7 @@ export const ChatMessageSchema = z.object({
   createdAt: z.string()
 });
 
-export const CheckpointOriginSchema = z.enum(['initial', 'ai', 'manual', 'restore']);
+export const CheckpointOriginSchema = z.enum(['initial', 'ai', 'manual', 'restore', 'undo']);
 
 /** A stored copy of the plan; the plan itself is only read on restore. */
 export const ChatCheckpointSchema = z.object({
@@ -157,15 +180,17 @@ export const ChatThreadSchema = z.object({
  * Button actions: `continue` runs the next pipeline stages (after the extension
  * created an application, or to retry a failed stage), `proceed` stores the
  * evidence answers sent with it and writes the draft, `generate` exports Word &
- * PDF, `reassess` redoes the fit diagnosis and `ask_questions` looks for new
- * evidence questions.
+ * PDF, `reassess` redoes the fit diagnosis, `ask_questions` looks for new
+ * evidence questions and `reanalyze` replaces the job text, then redoes the job
+ * analysis and the fit diagnosis. The résumé itself stays as it is.
  */
 export const ChatCommandSchema = z.enum([
   'continue',
   'proceed',
   'generate',
   'reassess',
-  'ask_questions'
+  'ask_questions',
+  'reanalyze'
 ]);
 
 /** What typed text is for: changing the résumé, or asking without changing it. */
@@ -180,12 +205,23 @@ export const ChatAnswerSchema = z.object({
     .max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
 });
 
+/** The corrected job text of `reanalyze`. */
+const JobTextSchema = z
+  .string()
+  .trim()
+  .min(1, 'Cole a descrição da vaga.')
+  .max(
+    MAX_JOB_TEXT_LENGTH,
+    `A descrição da vaga deve ter no máximo ${MAX_JOB_TEXT_LENGTH} caracteres.`
+  );
+
 /** What a user message asked the app to do, stored so a retry repeats it. */
 export const ChatRequestSchema = z.union([
   z.object({ intent: ChatIntentSchema }),
   z.object({
     command: ChatCommandSchema,
-    answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).default([])
+    answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).default([]),
+    jobText: JobTextSchema.optional()
   })
 ]);
 
@@ -201,6 +237,8 @@ export const ChatTurnInputSchema = z
     intent: ChatIntentSchema.optional(),
     /** Evidence answers of the questions card, sent with `proceed`. */
     answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).optional(),
+    /** The new job text, sent with `reanalyze`. */
+    jobText: JobTextSchema.optional(),
     references: z.array(ChatReferenceSchema).max(MAX_CHAT_REFERENCES).optional().default([]),
     model: AiModelSchema.optional(),
     reasoning: ReasoningEffortSchema.optional(),
@@ -221,9 +259,26 @@ export const ChatApplicationTurnInputSchema = ChatTurnInputSchema.refine(
   })
   .refine(({ answers, command }) => !answers?.length || command === 'proceed', {
     message: 'As respostas só podem ser enviadas com as perguntas.'
+  })
+  .refine(({ jobText, command }) => Boolean(jobText) === (command === 'reanalyze'), {
+    message: 'Envie o novo texto da vaga para analisar de novo.'
   });
 
 export const ChatRestoreInputSchema = z.object({ checkpointId: z.string().min(1) });
+
+/** Undoes changes of one message without touching what changed after it. */
+export const ChatUndoInputSchema = z.object({
+  messageId: z.string().min(1),
+  /** Positions in the card's `changes`; all of them when omitted. */
+  changeIndexes: z.array(z.number().int().min(0)).min(1).max(500).optional()
+});
+
+/** Two versions to compare; the result reads as "what changed from one to the other". */
+export const ChatCompareQuerySchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1)
+});
+export const ChatCompareResultSchema = z.object({ changes: z.array(PlanChangeSchema) });
 
 /** A quick text fix typed in the preview; it never goes through the AI. */
 export const ChatManualEditInputSchema = z.object({
@@ -278,6 +333,9 @@ export type ChatAnswer = z.infer<typeof ChatAnswerSchema>;
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatTurnInput = z.infer<typeof ChatTurnInputSchema>;
 export type ChatRestoreInput = z.infer<typeof ChatRestoreInputSchema>;
+export type ChatUndoInput = z.infer<typeof ChatUndoInputSchema>;
+export type ChatCompareResult = z.infer<typeof ChatCompareResultSchema>;
+export type ChangeSource = z.infer<typeof ChangeSourceSchema>;
 export type ChatManualEditInput = z.infer<typeof ChatManualEditInputSchema>;
 export type ChatStage = z.infer<typeof ChatStageSchema>;
 export type ChatTurnEvent = z.infer<typeof ChatTurnEventSchema>;

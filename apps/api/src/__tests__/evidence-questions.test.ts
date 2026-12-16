@@ -348,6 +348,27 @@ describe('evidence questions routes', () => {
     expect(regenerated.json().evidenceQuestions.questions[1].answer).toBe('');
   });
 
+  it('keeps the id of a repeated question and never reuses an id for a new one', async () => {
+    await populateTestProfile(ctx.app);
+    const path = await createApplication();
+    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
+    const generate = async () => {
+      const url = `${path}/evidence-questions`;
+      const res = await ctx.app.inject({ method: 'POST', url, payload: {} });
+      return res.json().evidenceQuestions.questions as { id: string; question: string }[];
+    };
+    const first = await generate();
+    expect(first.map(({ id }) => id)).toEqual(['question-1', 'question-2']);
+
+    vi.mocked(ctx.deepseek.askEvidenceQuestions).mockResolvedValueOnce([
+      { id: 'question-1', question: 'Você liderou pessoas?', why: '', answer: '' },
+      { id: 'question-2', question: first[0]!.question, why: '', answer: '' }
+    ]);
+    const second = await generate();
+    expect(second[0]!.id).toMatch(/^question-[0-9a-f]{8}$/);
+    expect(second[1]!.id).toBe('question-1');
+  });
+
   it('polishes an answer into a suggestion without touching the profile', async () => {
     const profile = await populateTestProfile(ctx.app);
     const path = await createApplication();

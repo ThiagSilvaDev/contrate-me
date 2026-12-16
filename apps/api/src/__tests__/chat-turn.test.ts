@@ -149,12 +149,32 @@ describe('chat edit', () => {
     expect(result.plan?.experiences[0]?.bullets[0]?.finalText).toBe(
       'Construiu APIs em Node.js empacotadas com Docker.'
     );
+    // The cited sources stay with the rewrite, but are never sent back to the model.
+    expect(result.plan?.experiences[0]?.bullets[0]?.evidenceIds).toEqual(['b-1', 'question-1']);
+    expect(result.plan?.summary.evidenceIds).toBeUndefined();
     const request = create.mock.calls[0]![0];
     expect(request.messages[0].content).toBe(chatEditPrompt);
     const payload = JSON.parse(request.messages[1].content);
     expect(payload.userMessage).toContain('Usei Docker');
     expect(payload.conversation).toHaveLength(1);
     expect(payload.currentPlan.experiences[0].bullets[0]).toMatchObject({ id: 'b-1' });
+  });
+
+  it('replaces the sources on a new rewrite and keeps them out of currentPlan', async () => {
+    const plan = basePlan(profile);
+    plan.summary.evidenceIds = ['exp-2'];
+    const { deepseek, create } = service({
+      action: 'edit',
+      reply: 'Encurtei.',
+      summary: { proposed: 'Dev Node.js.', evidenceIds: ['default-profile'] }
+    });
+    const result = await deepseek.chatEdit(context({ plan }), {
+      model: 'deepseek-flash',
+      reasoning: 'off'
+    });
+    expect(result.plan?.summary.evidenceIds).toEqual(['default-profile']);
+    const { currentPlan } = JSON.parse(create.mock.calls[0]![0].messages[1].content);
+    expect(JSON.stringify(currentPlan)).not.toContain('evidenceIds');
   });
 
   it('rejects a bullet citing an answer about another record and asks again', async () => {

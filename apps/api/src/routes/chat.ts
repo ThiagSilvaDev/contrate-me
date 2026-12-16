@@ -1,13 +1,16 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   ChatApplicationTurnInputSchema,
+  ChatCompareQuerySchema,
   ChatManualEditInputSchema,
   ChatRestoreInputSchema,
   ChatTurnInputSchema,
+  ChatUndoInputSchema,
   type ChatTurnEvent
 } from '@contrate-me/shared';
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import { openSseStream } from '../lib/sse.js';
+import { toUserError } from '../lib/user-error.js';
 import type { ChatEmit, ChatService } from '../services/chat-service.js';
 
 /**
@@ -26,10 +29,9 @@ async function streamTurn(
   try {
     await run((event) => stream.send(event), controller.signal);
   } catch (err) {
-    stream.send({
-      type: 'error',
-      message: err instanceof Error ? err.message : 'Erro inesperado no chat.'
-    });
+    reply.log.error({ err }, 'Chat turn failed');
+    const { message, code } = toUserError(err);
+    stream.send({ type: 'error', message, ...(code ? { code } : {}) });
   } finally {
     stream.close();
   }
@@ -66,6 +68,20 @@ export function registerChatRoutes(app: FastifyInstance, chat: ChatService): voi
       'Versão inválida'
     );
     return chat.restore(request.params.id, checkpointId);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/applications/:id/chat/undo', async (request) => {
+    const input = parseBodyOrThrow(ChatUndoInputSchema, request.body, 'Alteração inválida');
+    return chat.undo(request.params.id, input);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/applications/:id/chat/compare', async (request) => {
+    const { from, to } = parseBodyOrThrow(
+      ChatCompareQuerySchema,
+      request.query,
+      'Escolha duas versões para comparar'
+    );
+    return chat.compare(request.params.id, from, to);
   });
 
   app.post<{ Params: { id: string } }>(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyManualPlanEdit,
   diffPlans,
+  revertPlanChanges,
   type FullProfile,
   type TailoringPlan
 } from '@contrate-me/shared';
@@ -131,5 +132,97 @@ describe('plan diff', () => {
       'Engenheiro'
     );
     expect(applyManualPlanEdit(plan, 'missing', 'x')).toBeNull();
+  });
+});
+
+describe('undoing single changes', () => {
+  const after: TailoringPlan = {
+    ...plan,
+    summary: text('Resumo novo.'),
+    experiences: [
+      {
+        ...plan.experiences[0]!,
+        bullets: [
+          { id: 'b-2', ...text('Segundo.') },
+          { id: 'b-1', ...text('Primeiro, melhor.') }
+        ]
+      }
+    ],
+    skillCategories: [{ ...plan.skillCategories[0]!, finalSkills: ['Go'] }],
+    selectedCertificationIds: ['cert-1']
+  };
+  const changes = diffPlans(plan, after, profile);
+  const pick = (scope: string) => changes.filter((change) => change.scope === scope);
+
+  it('puts everything back when nothing changed since', () => {
+    const result = revertPlanChanges(after, plan, after, changes);
+    expect(result.kept).toEqual([]);
+    expect(diffPlans(plan, result.plan, profile)).toEqual([]);
+  });
+
+  it('undoes one change and leaves the others', () => {
+    const { plan: next } = revertPlanChanges(after, plan, after, pick('bullet'));
+    expect(diffPlans(after, next, profile).map(({ itemId }) => itemId)).toEqual(['b-1']);
+    expect(next.summary.finalText).toBe('Resumo novo.');
+  });
+
+  it('keeps an item edited afterwards and the later edits around it', () => {
+    const later: TailoringPlan = {
+      ...after,
+      summary: text('Editado depois.'),
+      headline: { ...text('Título novo'), included: true },
+      selectedCertificationIds: ['cert-1', 'cert-2']
+    };
+    const result = revertPlanChanges(later, plan, after, changes);
+    expect(result.kept.map(({ itemId }) => itemId)).toEqual(['summary']);
+    expect(result.plan.summary.finalText).toBe('Editado depois.');
+    expect(result.plan.headline?.finalText).toBe('Título novo');
+    expect(result.plan.selectedCertificationIds).toEqual(['cert-2']);
+  });
+
+  it('brings back only what the change removed, not items added to the profile since', () => {
+    const before = { ...plan, selectedCertificationIds: ['cert-1'] };
+    const drafted = { ...plan, selectedCertificationIds: [] };
+    const removal = diffPlans(before, drafted, profile);
+    const base = { ...before, selectedCertificationIds: ['cert-1', 'cert-2'] };
+    expect(
+      revertPlanChanges(drafted, base, drafted, removal).plan.selectedCertificationIds
+    ).toEqual(['cert-1']);
+  });
+
+  it('undoing twice changes nothing', () => {
+    const once = revertPlanChanges(after, plan, after, pick('summary'));
+    expect(revertPlanChanges(once.plan, plan, after, pick('summary')).reverted).toEqual([]);
+  });
+});
+
+describe('sources of a rewrite', () => {
+  const full = {
+    ...profile,
+    experiences: [
+      { id: 'exp-1', role: 'Dev', company: 'Acme', bullets: [{ id: 'b-1', content: 'Fato.' }] }
+    ]
+  } as unknown as FullProfile;
+  const rewritten: TailoringPlan = {
+    ...plan,
+    summary: {
+      ...text('Resumo original.'),
+      proposed: 'Novo.',
+      finalText: 'Novo.',
+      evidenceIds: ['b-1', 'question-1', 'sumiu']
+    }
+  };
+
+  it('names the profile items and answers a rewrite cites', () => {
+    const questions = [{ id: 'question-1', question: 'Usou Go?', why: '', answer: 'Sim, 2 anos.' }];
+    expect(diffPlans(plan, rewritten, full, questions)[0]?.sources).toEqual([
+      { label: 'Dev · Acme', text: 'Fato.' },
+      { label: 'Sua resposta: Usou Go?', text: 'Sim, 2 anos.' }
+    ]);
+  });
+
+  it('has none for manual text', () => {
+    const manual = applyManualPlanEdit(rewritten, 'summary', 'Eu escrevi.')!;
+    expect(diffPlans(plan, manual, full)[0]).not.toHaveProperty('sources');
   });
 });

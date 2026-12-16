@@ -143,6 +143,7 @@ export function extractNumericTokens(text: string): string[] {
  * Applies a text patch only when the rewrite is grounded in its cited evidence:
  * every number appears in the cited sources, and so does every known term or an
  * equivalent spelling of it. Callers pass `knownTerms` through `expandKnownTerms`.
+ * An accepted rewrite keeps the ids it cited, replacing those of the text before it.
  * Each rejected rewrite is reported to `reject`, identified by `id`.
  */
 export function patchGroundedText<T extends TailoringPlan['summary']>(
@@ -193,6 +194,7 @@ export function patchGroundedText<T extends TailoringPlan['summary']>(
     proposed,
     finalText: proposed,
     decision: 'approved',
-    reason: patch.reason ?? current.reason
+    reason: patch.reason ?? current.reason,
+    evidenceIds: [...citedIds]
   };
 }

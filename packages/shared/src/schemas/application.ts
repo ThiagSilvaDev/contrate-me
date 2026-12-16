@@ -76,7 +76,9 @@ export const BulletProposalSchema = z.object({
   reason: z.string().default(''),
   included: z.boolean().default(true),
   decision: ProposalDecisionSchema.default('approved'),
-  finalText: z.string()
+  finalText: z.string(),
+  /** Profile items and answers an AI rewrite cited, already checked by the evidence guard. */
+  evidenceIds: z.array(z.string()).optional()
 });
 
 export const ExperienceProposalSchema = z.object({
@@ -115,7 +117,9 @@ export const SummaryProposalSchema = z.object({
   proposed: z.string().default(''),
   reason: z.string().default(''),
   decision: ProposalDecisionSchema.default('approved'),
-  finalText: z.string().default('')
+  finalText: z.string().default(''),
+  /** Profile items and answers an AI rewrite cited, already checked by the evidence guard. */
+  evidenceIds: z.array(z.string()).optional()
 });
 
 /**

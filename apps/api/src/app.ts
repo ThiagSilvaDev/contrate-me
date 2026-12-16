@@ -58,15 +58,16 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
     pdfExporter: options.pdfExporter
   });
 
-  const chatService = new ChatService({
-    db: dbHandle.db,
-    deepseek,
-    applications: applicationService
-  });
-
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: 4 * 1024 * 1024
+  });
+
+  const chatService = new ChatService({
+    db: dbHandle.db,
+    deepseek,
+    applications: applicationService,
+    logError: (err) => app.log.error({ err }, 'Chat step failed')
   });
 
   app.register(cors, {

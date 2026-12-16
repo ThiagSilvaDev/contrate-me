@@ -78,8 +78,20 @@ export function fitColumns(
   return { fitAssessmentJson: JSON.stringify(fit), matchScore: fitMatchScore(fit) };
 }
 
-export function contentHash(value: string | null): string | null {
-  return value === null ? null : createHash('sha256').update(value).digest('hex');
+/**
+ * Identifies the plan a document was made from. The sources of a rewrite are not
+ * printed, so they never make a document stale.
+ */
+export function planHash(planJson: string | null): string | null {
+  if (planJson === null) return null;
+  const plan = parseJsonOrNull<unknown>(planJson);
+  const printed = plan
+    ? JSON.stringify(plan, (_key, value: unknown) => {
+        if (!value || typeof value !== 'object' || !('finalText' in value)) return value;
+        return { ...value, evidenceIds: undefined };
+      })
+    : planJson;
+  return createHash('sha256').update(printed).digest('hex');
 }
 
 /** Skills frozen on the application at creation; older rows have none. */
@@ -139,11 +151,9 @@ export function toSummary(row: ApplicationRow): ApplicationSummary {
 export function toDetail(row: ApplicationRow): ApplicationDetail {
   return {
     ...toSummary(row),
-    docxMatchesPlan: row.docxPlanHash
-      ? row.docxPlanHash === contentHash(row.tailoringPlanJson)
-      : null,
+    docxMatchesPlan: row.docxPlanHash ? row.docxPlanHash === planHash(row.tailoringPlanJson) : null,
     pdfExportError: row.pdfExportError,
-    pdfMatchesPlan: row.pdfPlanHash ? row.pdfPlanHash === contentHash(row.tailoringPlanJson) : null,
+    pdfMatchesPlan: row.pdfPlanHash ? row.pdfPlanHash === planHash(row.tailoringPlanJson) : null,
     rawJobText: row.rawJobText,
     jobAnalysis: parseJobAnalysis(row.jobAnalysisJson),
     fitAssessment: parseJsonOrNull<FitAssessment>(row.fitAssessmentJson),

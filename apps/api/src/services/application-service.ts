@@ -65,6 +65,7 @@ import {
   type ResumeSizeTarget,
   type PromptInstructionSkill
 } from './ai/index.js';
+import { requestSignal } from './ai/request-signal.js';
 import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
 import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
@@ -183,8 +184,12 @@ function carryFocus(next: FitAssessment, previous: FitAssessment | null): FitAss
   };
 }
 
-/** Regenerated questions keep the answers given to the same question before. */
-function carryAnswers(
+/**
+ * Regenerated questions keep the id and the answer of the same question before.
+ * The others get an id this application never used, so an older questions card in
+ * the chat cannot answer a different question.
+ */
+function carryQuestions(
   next: EvidenceQuestion[],
   previous: EvidenceQuestionSet | null
 ): EvidenceQuestion[] {
@@ -194,16 +199,37 @@ function carryAnswers(
   );
   return next.map((item) => {
     const prior = byText.get(normalizeLookupKey(item.question));
-    if (!prior) return item;
-    const { answer, suggestion, addedAt, addedAs } = prior;
+    if (!prior) return { ...item, id: `question-${crypto.randomUUID().slice(0, 8)}` };
+    const { id, answer, suggestion, addedAt, addedAs } = prior;
     return {
       ...item,
+      id,
       answer,
       ...(suggestion ? { suggestion } : {}),
       ...(addedAt ? { addedAt } : {}),
       ...(addedAs ? { addedAs } : {})
     };
   });
+}
+
+export function assertJobText(text: string): void {
+  if (text.trim().length < MIN_JOB_TEXT_LENGTH) {
+    throw new HttpError(
+      400,
+      'O texto da vaga está muito curto. Cole a descrição completa da vaga.'
+    );
+  }
+}
+
+/** Ends the work of a chat turn the user stopped; requests outside the chat have no signal. */
+function stopIfAborted(): void {
+  requestSignal.getStore()?.throwIfAborted();
+}
+
+/** A first draft that is not stored yet. */
+export interface TailoringProposal {
+  plan: TailoringPlan;
+  model: ModelChoice;
 }
 
 const TRACKING_MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;
@@ -355,14 +381,11 @@ export class ApplicationService {
       rawJobText = scraped.text;
     }
 
-    if (rawJobText.trim().length < MIN_JOB_TEXT_LENGTH) {
-      throw new HttpError(
-        400,
-        'O texto da vaga está muito curto. Cole a descrição completa da vaga.'
-      );
-    }
-
+    assertJobText(rawJobText);
+    stopIfAborted();
     const analysis = await deepseek.analyzeJob(rawJobText, model);
+    // Stopped during the analysis: no application is left behind.
+    stopIfAborted();
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
@@ -383,6 +406,38 @@ export class ApplicationService {
     });
 
     return applicationRepo.toDetail(created);
+  }
+
+  /**
+   * Replaces the job text and redoes its analysis and diagnosis. Everything is stored
+   * together at the end, so a failure or a stop leaves the application as it was. The
+   * tailoring plan is never touched.
+   */
+  async reanalyzeJob(
+    id: string,
+    jobText: string,
+    input: Partial<ModelChoice>,
+    onAnalyzed: () => void = () => {}
+  ): Promise<ApplicationDetail> {
+    const { db, deepseek } = this.deps;
+    const row = this.requireRow(id);
+    assertJobText(jobText);
+    const model = resolveModel(input, row);
+    const analysis = await deepseek.analyzeJob(jobText, model);
+    stopIfAborted();
+    onAnalyzed();
+    const assessed = await deepseek.assessFit(getFullProfile(db), analysis, model);
+    stopIfAborted();
+    const updated = applicationRepo.updateById(db, id, {
+      jobTitle: analysis.title || row.jobTitle,
+      companyName: analysis.company || row.companyName,
+      rawJobText: jobText,
+      jobAnalysisJson: JSON.stringify(analysis),
+      ...applicationRepo.fitColumns(carryFocus(assessed, rowFit(this.requireRow(id)))),
+      ...modelColumns(model),
+      updatedAt: new Date().toISOString()
+    })!;
+    return applicationRepo.toDetail(updated);
   }
 
   async assessFit(id: string, input: AssessFitInput): Promise<ApplicationDetail> {
@@ -442,7 +497,7 @@ export class ApplicationService {
     // Answers saved while the model was running belong to the current row, not the stale one.
     const current = this.requireRow(id);
     const set: EvidenceQuestionSet = {
-      questions: carryAnswers(
+      questions: carryQuestions(
         questions,
         applicationRepo.parseEvidenceQuestions(current.evidenceQuestionsJson)
       ),
@@ -544,8 +599,8 @@ export class ApplicationService {
       throw new HttpError(
         404,
         input.target === 'bullet'
-          ? 'Experiência ou projeto não encontrado no Perfil Mestre.'
-          : 'Categoria de habilidades não encontrada no Perfil Mestre.'
+          ? 'Experiência ou projeto não encontrado no Perfil mestre.'
+          : 'Categoria de habilidades não encontrada no Perfil mestre.'
       );
     }
     const application = this.updateEvidenceQuestion(row, questionId, (item) => ({
@@ -561,30 +616,40 @@ export class ApplicationService {
   }
 
   async proposeTailoring(id: string, input: ProposeTailoringInput): Promise<ApplicationDetail> {
+    return this.saveProposal(id, await this.draftProposal(id, input));
+  }
+
+  /** Writes a proposal without storing it: the chat first checks that nothing changed meanwhile. */
+  async draftProposal(id: string, input: ProposeTailoringInput): Promise<TailoringProposal> {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
 
     const model = resolveModel(input, row);
     const fullProfile = getFullProfile(db);
-    const storedFit = rowFit(row);
     const plan = await deepseek.proposeTailoring(
       fullProfile,
       jobAnalysis,
       model,
-      storedFit ?? undefined,
+      rowFit(row) ?? undefined,
       sizeTarget(db, row),
       rowInstructionSkills(row),
       candidateAnswers(
         applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
       )
     );
+    return { plan, model };
+  }
+
+  saveProposal(id: string, { plan, model }: TailoringProposal): ApplicationDetail {
+    const row = this.requireRow(id);
+    const storedFit = rowFit(row);
     // Without a prior diagnosis the proposal assessed the requirements itself.
     const legacyFit = fitFromPlan(plan);
     const fit =
       storedFit ?? (legacyFit ? { ...legacyFit, assessedAt: new Date().toISOString() } : null);
 
-    const updated = applicationRepo.updateById(db, row.id, {
+    const updated = applicationRepo.updateById(this.deps.db, row.id, {
       ...applicationRepo.planColumns(plan, fit),
       ...(fit && !storedFit ? { fitAssessmentJson: JSON.stringify(fit) } : {}),
       ...modelColumns(model),
@@ -660,7 +725,7 @@ export class ApplicationService {
 
     const sectionOrder = plan.sectionOrder?.length ? plan.sectionOrder : getDefaultSectionOrder(db);
     const tailoredData = buildResumeDataFromPlan(getFullProfile(db), plan);
-    const planHash = applicationRepo.contentHash(row.tailoringPlanJson);
+    const planHash = applicationRepo.planHash(row.tailoringPlanJson);
     // An explicit layout wins; otherwise Normal, switching to Compacto past one page.
     const fixed = input.densityPreset;
     let densityPreset: DensityPreset = fixed ?? 'normal';

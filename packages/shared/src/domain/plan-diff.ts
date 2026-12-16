@@ -1,5 +1,10 @@
-import type { PlanChange } from '../schemas/chat.js';
-import type { BulletProposal, SummaryProposal, TailoringPlan } from '../schemas/application.js';
+import type { ChangeSource, ChatMessage, PlanChange } from '../schemas/chat.js';
+import type {
+  BulletProposal,
+  EvidenceQuestion,
+  SummaryProposal,
+  TailoringPlan
+} from '../schemas/application.js';
 import type { FullProfile } from '../schemas/profile.js';
 import { applyResumeEdits } from './resume-edits.js';
 import { normalizeProposalText, resolveProposalText, resolveSkillSelection } from './proposal.js';
@@ -11,9 +16,12 @@ import { RESUME_SECTION_LABELS } from './resume-sections.js';
  * inclusions, bullet order, skills, selections and section order.
  */
 
-const HIDDEN = '(oculto)';
+export const HIDDEN = '(oculto)';
 
-type TextItem = Pick<SummaryProposal, 'original' | 'proposed' | 'finalText' | 'decision'> & {
+type TextItem = Pick<
+  SummaryProposal,
+  'original' | 'proposed' | 'finalText' | 'decision' | 'evidenceIds'
+> & {
   included?: boolean;
 };
 
@@ -33,11 +41,58 @@ function pushText(
   label: string,
   before: TextItem | undefined,
   after: TextItem | undefined,
+  sourcesOf: (ids: string[] | undefined) => ChangeSource[],
   reason = ''
 ) {
   const from = shownText(before);
   const to = shownText(after);
-  if (!sameText(from, to)) changes.push({ itemId, scope, label, before: from, after: to, reason });
+  if (sameText(from, to)) return;
+  // Hiding a passage or going back to the profile's own text states nothing new.
+  const rewritten =
+    to !== HIDDEN && Boolean(after) && !sameText(to, after?.original ?? '') && from !== HIDDEN;
+  const sources = rewritten ? sourcesOf(after?.evidenceIds) : [];
+  changes.push({
+    itemId,
+    scope,
+    label,
+    before: from,
+    after: to,
+    reason,
+    ...(sources.length ? { sources } : {})
+  });
+}
+
+/** Names the cited items the user can recognize; unknown ids are left out. */
+function sourceResolver(profile: FullProfile, questions: EvidenceQuestion[]) {
+  const sources = new Map<string, ChangeSource>();
+  const add = (id: string, label: string, text: string) => {
+    if (text.trim()) sources.set(id, { label, text: text.trim() });
+  };
+  if (profile.basics) {
+    add(
+      profile.basics.id,
+      'Perfil mestre',
+      [profile.basics.headline, profile.basics.summary].filter(Boolean).join(' · ')
+    );
+  }
+  for (const record of [...(profile.experiences ?? []), ...(profile.projects ?? [])]) {
+    const label =
+      'company' in record ? [record.role, record.company].filter(Boolean).join(' · ') : record.name;
+    add(record.id, label, label);
+    for (const bullet of record.bullets) add(bullet.id, label, bullet.content);
+  }
+  for (const { id, name, skills } of profile.skillCategories ?? []) {
+    add(id, `Habilidades: ${name}`, skills.join(', '));
+  }
+  for (const { id, name, issuer } of profile.certifications ?? []) {
+    add(id, 'Certificações', [name, issuer].filter(Boolean).join(' · '));
+  }
+  for (const { id, degree, institution } of profile.educations ?? []) {
+    add(id, 'Formação', [degree, institution].filter(Boolean).join(' · '));
+  }
+  for (const { id, question, answer } of questions) add(id, `Sua resposta: ${question}`, answer);
+  return (ids: string[] | undefined): ChangeSource[] =>
+    [...new Set(ids)].flatMap((id) => sources.get(id) ?? []);
 }
 
 type RecordPlan = TailoringPlan['experiences'][number] | TailoringPlan['projects'][number];
@@ -48,7 +103,12 @@ export function recordLabel(record: RecordPlan): string {
     : record.name;
 }
 
-function diffRecords(changes: PlanChange[], before: RecordPlan[], after: RecordPlan[]) {
+function diffRecords(
+  changes: PlanChange[],
+  before: RecordPlan[],
+  after: RecordPlan[],
+  sourcesOf: (ids: string[] | undefined) => ChangeSource[]
+) {
   const previous = new Map(before.map((record) => [record.id, record]));
   for (const record of after) {
     const old = previous.get(record.id);
@@ -73,6 +133,7 @@ function diffRecords(changes: PlanChange[], before: RecordPlan[], after: RecordP
         label,
         oldBullets.get(bullet.id),
         bullet,
+        sourcesOf,
         bullet.reason
       )
     );
@@ -87,8 +148,8 @@ function diffRecords(changes: PlanChange[], before: RecordPlan[], after: RecordP
         itemId: record.id,
         scope: 'order',
         label,
-        before: 'Ordem anterior dos bullets',
-        after: 'Bullets reordenados por relevância',
+        before: 'Ordem anterior dos tópicos',
+        after: 'Tópicos reordenados por relevância',
         reason: ''
       });
     }
@@ -122,6 +183,7 @@ function diffSelection(
     after: toNames(after).join(', ') || HIDDEN,
     added: toNames(added),
     removed: toNames(removed),
+    removedIds: removed,
     reason: ''
   });
 }
@@ -130,9 +192,12 @@ export function diffPlans(
   before: TailoringPlan | null,
   after: TailoringPlan,
   /** Names the selected education, certifications and languages, which the plan keeps as ids. */
-  profile: FullProfile
+  profile: FullProfile,
+  /** Evidence questions, so a rewrite can name the answer it used. */
+  questions: EvidenceQuestion[] = []
 ): PlanChange[] {
   if (!before) return [];
+  const sourcesOf = sourceResolver(profile, questions);
   const changes: PlanChange[] = [];
   pushText(
     changes,
@@ -141,6 +206,7 @@ export function diffPlans(
     'Título',
     before.headline,
     after.headline,
+    sourcesOf,
     after.headline?.reason
   );
   pushText(
@@ -150,10 +216,11 @@ export function diffPlans(
     'Resumo',
     before.summary,
     after.summary,
+    sourcesOf,
     after.summary.reason
   );
-  diffRecords(changes, before.experiences, after.experiences);
-  diffRecords(changes, before.projects, after.projects);
+  diffRecords(changes, before.experiences, after.experiences, sourcesOf);
+  diffRecords(changes, before.projects, after.projects, sourcesOf);
 
   const oldCategories = new Map(before.skillCategories.map((category) => [category.id, category]));
   for (const category of after.skillCategories) {
@@ -239,6 +306,8 @@ export function applyManualPlanEdit(
     ...item,
     decision: 'edited',
     finalText: text,
+    // The user's own words no longer rest on what the AI cited.
+    evidenceIds: undefined,
     included: item.included === false ? true : item.included
   });
   if (itemId === 'summary') return { ...plan, summary: edit(plan.summary) };
@@ -258,4 +327,167 @@ export function applyManualPlanEdit(
   const experiences = patchRecords(plan.experiences);
   const projects = patchRecords(plan.projects);
   return found ? { ...plan, experiences, projects } : null;
+}
+
+export interface RevertResult {
+  plan: TailoringPlan;
+  reverted: PlanChange[];
+  /** Changes left alone: the item changed again later, or is no longer in the plan. */
+  kept: PlanChange[];
+}
+
+const SELECTION_FIELDS = {
+  educations: 'selectedEducationIds',
+  certifications: 'selectedCertificationIds',
+  languages: 'selectedLanguageIds'
+} as const;
+
+/** Ids of `items` in the order `reference` has them; ids it lacks keep their place at the end. */
+function orderLike<T>(items: T[], idOf: (item: T) => string, reference: string[]): T[] {
+  const position = new Map(reference.map((id, index) => [id, index]));
+  const rank = (item: T) => position.get(idOf(item)) ?? reference.length;
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+/**
+ * Undoes some of the changes `diffPlans(before, after)` listed on top of the
+ * `current` plan, which may hold later edits: each item goes back only if it is
+ * still as `after` left it, so nothing done afterwards is lost.
+ */
+export function revertPlanChanges(
+  current: TailoringPlan,
+  before: TailoringPlan,
+  after: TailoringPlan,
+  changes: PlanChange[]
+): RevertResult {
+  let plan = current;
+  const reverted: PlanChange[] = [];
+  const kept: PlanChange[] = [];
+
+  const revertText = <T extends TextItem>(now: T | undefined, old?: T, left?: T): T | null =>
+    now && old && left && sameText(shownText(now), shownText(left)) ? old : null;
+
+  /** Rewrites one record, wherever it is; false when `patch` gives up or finds none. */
+  const patchRecord = (
+    matches: (record: RecordPlan) => boolean,
+    patch: <R extends RecordPlan>(now: R, old: R, left: R) => R | null
+  ): boolean => {
+    for (const key of ['experiences', 'projects'] as const) {
+      const records: RecordPlan[] = plan[key];
+      const index = records.findIndex(matches);
+      const now = records[index];
+      if (!now) continue;
+      const old = (before[key] as RecordPlan[]).find(({ id }) => id === now.id);
+      const left = (after[key] as RecordPlan[]).find(({ id }) => id === now.id);
+      const next = old && left ? patch(now, old, left) : null;
+      if (!next) return false;
+      plan = { ...plan, [key]: records.map((record, i) => (i === index ? next : record)) };
+      return true;
+    }
+    return false;
+  };
+
+  const revert = ({ scope, itemId, removedIds }: PlanChange): boolean => {
+    switch (scope) {
+      case 'headline': {
+        const old = revertText(plan.headline, before.headline, after.headline);
+        if (old) plan = { ...plan, headline: old };
+        return Boolean(old);
+      }
+      case 'summary': {
+        const old = revertText(plan.summary, before.summary, after.summary);
+        if (old) plan = { ...plan, summary: old };
+        return Boolean(old);
+      }
+      case 'record':
+        return patchRecord(
+          ({ id }) => id === itemId,
+          (now, old, left) =>
+            now.included === left.included
+              ? { ...now, included: old.included, reason: old.reason }
+              : null
+        );
+      case 'bullet':
+        return patchRecord(
+          ({ bullets }) => bullets.some(({ id }) => id === itemId),
+          (now, old, left) => {
+            const find = (record: RecordPlan) => record.bullets.find(({ id }) => id === itemId);
+            const item = revertText(find(now), find(old), find(left));
+            return (
+              item && {
+                ...now,
+                bullets: now.bullets.map((bullet) => (bullet.id === itemId ? item : bullet))
+              }
+            );
+          }
+        );
+      case 'order': {
+        if (itemId === 'sectionOrder') {
+          const same = (plan.sectionOrder ?? []).join() === (after.sectionOrder ?? []).join();
+          if (same) plan = { ...plan, sectionOrder: before.sectionOrder };
+          return same;
+        }
+        return patchRecord(
+          ({ id }) => id === itemId,
+          (now, old, left) => {
+            const ids = (record: RecordPlan) => record.bullets.map(({ id }) => id);
+            return ids(now).join() === ids(left).join()
+              ? { ...now, bullets: orderLike(now.bullets, ({ id }) => id, ids(old)) }
+              : null;
+          }
+        );
+      }
+      case 'skills': {
+        const find = (from: TailoringPlan) => from.skillCategories.find(({ id }) => id === itemId);
+        const [now, old, left] = [find(plan), find(before), find(after)];
+        const show = (item: typeof now) =>
+          item && JSON.stringify([item.included, resolveSkillSelection(item)]);
+        if (!now || !old || show(now) !== show(left)) return false;
+        plan = {
+          ...plan,
+          skillCategories: plan.skillCategories.map((item) => (item.id === itemId ? old : item))
+        };
+        return true;
+      }
+      case 'selection': {
+        const field = SELECTION_FIELDS[itemId as keyof typeof SELECTION_FIELDS];
+        if (!field) return false;
+        // Only what this change added or removed moves; other picks made since stay.
+        const { added = [], removed: missing = [] } = listChange(before[field], after[field]);
+        // The base of a first draft is today's profile, which may have gained items since.
+        const removed = removedIds ?? missing;
+        const next = [
+          ...plan[field].filter((id) => !added.includes(id)),
+          ...removed.filter((id) => !plan[field].includes(id))
+        ];
+        if (next.join() === plan[field].join()) return false;
+        plan = { ...plan, [field]: orderLike(next, (id) => id, before[field]) };
+        return true;
+      }
+    }
+  };
+
+  for (const change of changes) (revert(change) ? reverted : kept).push(change);
+  return { plan, reverted, kept };
+}
+
+/**
+ * Positions of the changes undone one by one, by the message that made them.
+ * Restoring a version may bring any of them back, so it starts the count again.
+ */
+export function undoneChanges(
+  messages: Pick<ChatMessage, 'cards'>[]
+): Map<string, ReadonlySet<number>> {
+  const undone = new Map<string, Set<number>>();
+  for (const card of messages.flatMap(({ cards }) => cards)) {
+    if (card.kind === 'restore') undone.clear();
+    if (card.kind !== 'undo') continue;
+    const indexes = undone.get(card.messageId) ?? new Set();
+    card.changeIndexes.forEach((index) => indexes.add(index));
+    undone.set(card.messageId, indexes);
+  }
+  return undone;
 }

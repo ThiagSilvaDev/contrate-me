@@ -46,6 +46,7 @@ interface Payload {
   jobAnalysis: JobAnalysis;
   masterProfile: ProjectedProfile;
   requirements?: Requirement[];
+  candidateAnswers?: { id: string }[];
   evidenceQuestions?: { id: string; question: string; answer: string }[];
   currentPlan?: {
     summary: { text: string };
@@ -176,7 +177,7 @@ function askQuestions({ masterProfile, requirements = [] }: Payload) {
  * A draft that the evidence guard accepts, with every kind of change the chat and
  * the preview show, except selections: the app drops those from a first draft.
  */
-function draft({ masterProfile, jobAnalysis }: Payload) {
+function draft({ masterProfile, jobAnalysis, candidateAnswers = [] }: Payload) {
   const { basics, experiences, projects, skillCategories } = masterProfile;
   const skills = skillCategories[0];
   const topSkills = skills?.skills.slice(0, 2).join(' e ');
@@ -199,7 +200,7 @@ function draft({ masterProfile, jobAnalysis }: Payload) {
       ? {
           summary: {
             proposed: `${basics.summary} Atuação com ${topSkills}.`,
-            evidenceIds: [basics.id, skills.id],
+            evidenceIds: [basics.id, skills.id, ...candidateAnswers.map(({ id }) => id)],
             reason: 'Aproxima o resumo da vaga.'
           }
         }
@@ -255,7 +256,10 @@ const SELECTIONS = [
   { pattern: /forma[çc]/i, key: 'selectedEducationIds' }
 ] as const;
 
-function edit({ currentPlan, masterProfile, references = [] }: Payload, message: string) {
+function edit(
+  { currentPlan, masterProfile, references = [], candidateAnswers = [] }: Payload,
+  message: string
+) {
   if (!currentPlan) return undefined;
   const groups = ['experiences', 'projects'] as const;
   const pointed = new Set(references.map(({ itemId }) => itemId));
@@ -271,8 +275,15 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
     [group]: [{ id: recordId, bullets: [{ id, ...change }] }]
   });
 
-  const { basics, skillCategories, experiences } = masterProfile;
-  const summaryEvidence = [basics, ...skillCategories, ...experiences].map(({ id }) => id);
+  const { basics, skillCategories } = masterProfile;
+  // Cites what the text uses, as the chat names these sources to the user.
+  const summaryEvidence = [
+    basics,
+    ...skillCategories.filter(({ skills }) =>
+      skills.some((skill) => containsTerm(currentPlan.summary.text, skill))
+    ),
+    ...candidateAnswers
+  ].map(({ id }) => id);
 
   if (/impressionante/i.test(message)) {
     // One change the evidence guard accepts and one it refuses.
