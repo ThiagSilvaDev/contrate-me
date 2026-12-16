@@ -764,7 +764,16 @@
     }
 
     return () => {
-      controller?.abort();
+      // Created by a first turn that never finished: the list does not have it yet.
+      if (!applicationId && loadedId && !application) {
+        void appState.loadApplications(true).catch(() => {});
+      }
+      // Nothing still pending may act for a closed page, least of all navigate.
+      const turn = controller;
+      controller = null;
+      loadSeq++;
+      loadedId = null;
+      turn?.abort();
       unregisterGuard();
       cleanupMedia();
     };

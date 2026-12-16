@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, tick, unmount } from 'svelte';
+import {
+  DEFAULT_MODEL_CHOICE,
+  type ApplicationDetail,
+  type ApplicationSummary,
+  type SettingsResponse,
+  type ChatMessage,
+  type ChatTurnEvent,
+  type FullProfile
+} from '@contrate-me/shared';
+import { setPendingChatStart } from '../features/chat/chat-launch.js';
+import { api } from '../lib/api/index.js';
+import { appState } from '../lib/app-state.svelte.js';
+import * as readiness from '../lib/readiness.js';
+import { router } from '../lib/router.svelte.js';
+import ApplicationChatPage from '../pages/ApplicationChatPage.svelte';
+import OverviewPage from '../pages/OverviewPage.svelte';
+
+let component: ReturnType<typeof mount> | null = null;
+
+beforeEach(() => {
+  Element.prototype.getAnimations ??= () => [];
+  Element.prototype.scrollTo ??= () => {};
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+afterEach(async () => {
+  if (component) await unmount(component);
+  component = null;
+  appState.applications = [];
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+});
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  flushSync();
+}
+
+describe('Overview next actions', () => {
+  it('opens the chat to write the résumé of an analysed application', async () => {
+    appState.applications = [
+      {
+        id: 'app',
+        jobTitle: 'Desenvolvedora',
+        companyName: null,
+        status: 'analyzed',
+        tracking: { status: 'not_submitted', submittedAt: null },
+        updatedAt: '2026-12-15T10:00:00.000Z'
+      } as unknown as ApplicationSummary
+    ];
+    vi.spyOn(appState, 'loadApplications').mockResolvedValue();
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    component = mount(OverviewPage, { target: document.body });
+    await settle();
+
+    [...document.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Gerar currículo')!
+      .click();
+    await settle();
+    expect(navigate).toHaveBeenCalledWith('/applications/app');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Leaving a new chat', () => {
+  /** Opens a new chat whose first turn created the application and is still running. */
+  async function startChat() {
+    vi.spyOn(appState, 'loadProfile').mockResolvedValue(null as unknown as FullProfile);
+    vi.spyOn(appState, 'loadSettings').mockResolvedValue({
+      defaultModel: DEFAULT_MODEL_CHOICE.model,
+      defaultReasoning: DEFAULT_MODEL_CHOICE.reasoning
+    } as SettingsResponse);
+    vi.spyOn(appState, 'missingKeys').mockReturnValue([]);
+    vi.spyOn(readiness, 'evaluateProfileReadiness').mockReturnValue({
+      isReadyForApplications: true,
+      percent: 100,
+      missingLabels: []
+    } as unknown as ReturnType<typeof readiness.evaluateProfileReadiness>);
+    const list = vi.spyOn(appState, 'loadApplications').mockResolvedValue();
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    let emit!: (event: ChatTurnEvent) => void;
+    let signal!: AbortSignal;
+    vi.spyOn(api, 'startChat').mockImplementation((_, onEvent, turnSignal) => {
+      emit = onEvent;
+      signal = turnSignal!;
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      );
+    });
+    setPendingChatStart('Vaga de desenvolvimento');
+    component = mount(ApplicationChatPage, {
+      target: document.body,
+      props: { applicationId: null }
+    });
+    await settle();
+    const message = {
+      id: 'm1',
+      applicationId: 'app',
+      role: 'user',
+      text: 'Vaga de desenvolvimento',
+      cards: [],
+      references: [],
+      status: 'complete',
+      createdAt: '2026-12-15T10:00:00.000Z'
+    } as unknown as ChatMessage;
+    emit({ type: 'message', message });
+    await settle();
+    return { list, navigate, signal };
+  }
+
+  async function leave() {
+    await unmount(component!);
+    component = null;
+    await settle();
+  }
+
+  it('stops the first turn without going back to the application it created', async () => {
+    const getApplication = vi
+      .spyOn(api, 'getApplication')
+      .mockResolvedValue({ id: 'app' } as ApplicationDetail);
+    vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
+    const { list, navigate, signal } = await startChat();
+    await leave();
+
+    expect(signal.aborted).toBe(true);
+    expect(getApplication).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    // The application exists, so the list still learns about it.
+    expect(list).toHaveBeenCalledWith(true);
+  });
+
+  it('does not navigate when the page closes while a stopped chat is being adopted', async () => {
+    let answer!: (detail: ApplicationDetail) => void;
+    const getApplication = vi
+      .spyOn(api, 'getApplication')
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
+    const { navigate } = await startChat();
+    [...document.querySelectorAll('button')]
+      .find((item) =>
+        /parar|interromper/i.test(item.getAttribute('aria-label') ?? item.textContent ?? '')
+      )!
+      .click();
+    await settle();
+    expect(getApplication).toHaveBeenCalledWith('app');
+    await leave();
+    answer({ id: 'app' } as ApplicationDetail);
+    await settle();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+});

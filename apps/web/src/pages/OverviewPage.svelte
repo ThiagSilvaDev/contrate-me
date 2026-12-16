@@ -7,7 +7,6 @@
   import { setPendingChatStart } from '../features/chat/chat-launch.js';
   import { formatRelativeTime } from '../features/applications/history/application-status.js';
   import { monthlyOutcomes, nextActions } from '../features/applications/history/next-actions.js';
-  import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
@@ -18,7 +17,6 @@
   let loading = $state(true);
   let loadFailed = $state(false);
   let busyIds = $state<string[]>([]);
-  let active = false;
   let followUpOpen = $state(false);
   let quickStart = $state('');
   let followUpMessage = $state('');
@@ -58,7 +56,8 @@
     action: ReturnType<typeof nextActions>[number]['action']
   ) {
     const path = `/applications/${encodeURIComponent(item.id)}`;
-    if (action === 'review') {
+    // The chat writes the draft, so the change card and its undo exist from the first version.
+    if (action === 'review' || action === 'generate') {
       await router.navigate(path);
       return;
     }
@@ -72,17 +71,8 @@
     if (busyIds.includes(item.id)) return;
     busyIds = [...busyIds, item.id];
     try {
-      if (action === 'submit') {
-        await appState.updateApplicationTracking(item.id, 'submitted');
-        toast.success('Candidatura marcada como enviada.');
-      } else {
-        await api.proposeTailoring(item.id, {
-          model: item.modelUsed,
-          reasoning: item.reasoningUsed
-        });
-        void appState.loadApplications(true).catch(() => {});
-        if (active) await router.navigate(path);
-      }
+      await appState.updateApplicationTracking(item.id, 'submitted');
+      toast.success('Candidatura marcada como enviada.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Não foi possível concluir a ação.');
     } finally {
@@ -122,11 +112,7 @@
   };
 
   onMount(() => {
-    active = true;
     void load();
-    return () => {
-      active = false;
-    };
   });
 </script>
 
