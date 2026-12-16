@@ -35,8 +35,6 @@
     onSelectItem?: (item: PreviewItem) => void;
     /** Actions shown under the header (export, stale badge…). */
     toolbar?: Snippet;
-    /** Pinned under the document (the selected item's actions). */
-    footer?: Snippet;
     class?: string;
   }
 
@@ -55,7 +53,6 @@
     onHide,
     onSelectItem,
     toolbar,
-    footer,
     class: className
   }: Props = $props();
 
@@ -181,7 +178,7 @@
           <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
           Alterado na última mudança
         </span>
-        <span class="sm:ml-auto">Clique em um trecho para perguntar à IA ou editar</span>
+        <span class="sm:ml-auto">Clique em um trecho para ajustar ou perguntar</span>
       </div>
     {/if}
 
@@ -201,12 +198,6 @@
           />
         </div>
       </ScrollArea>
-    {/if}
-
-    {#if footer}
-      <div class="border-border bg-card shrink-0 border-t px-3.5 py-2.5">
-        {@render footer()}
-      </div>
     {/if}
   </section>
 </Tooltip.Provider>

@@ -14,17 +14,7 @@
     type FullProfile,
     type ResumeSectionKey
   } from '@contrate-me/shared';
-  import {
-    Download,
-    FileDown,
-    History,
-    MessageCircleQuestion,
-    MessageSquarePlus,
-    PencilLine,
-    RotateCcw,
-    Sparkles,
-    X
-  } from '@lucide/svelte';
+  import { Download, FileDown, History, MessageCircleQuestion, RotateCcw } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
@@ -32,6 +22,7 @@
   import { cn } from '$lib/utils.js';
   import JobAnalysisDetails from './JobAnalysisDetails.svelte';
   import { FIT_STATUS, PRIORITY_LABEL } from './fit-presentation.js';
+  import PassagePopover from './PassagePopover.svelte';
   import ResumePreviewPanel from '../applications/preview/ResumePreviewPanel.svelte';
   import { api } from '../../lib/api/index.js';
   import { documentsStale } from './chat-model.js';
@@ -49,8 +40,13 @@
     inSheet?: boolean;
     onTabChange: (tab: SideTab) => void;
     onSelectItem: (item: PreviewItem | null) => void;
-    /** Opens the text field about an item, to change it or to ask about it. */
-    onAsk: (item: PreviewItem, intent: ChatIntent) => void;
+    /** Why the AI cannot run; null when it can. */
+    blockedReason: string | null;
+    /** Text typed about the selected passage. */
+    passageDrafts: Record<ChatIntent, string>;
+    onPassageDraft: (item: PreviewItem, intent: ChatIntent, text: string) => void;
+    /** Sends a change or a question about a passage. */
+    onAsk: (item: PreviewItem, intent: ChatIntent, text: string) => void;
     onCommand: (command: ChatCommand) => void;
     onEdit: (item: PreviewItem) => void;
     onGenerate: () => void;
@@ -70,6 +66,9 @@
     inSheet = false,
     onTabChange,
     onSelectItem,
+    blockedReason,
+    passageDrafts,
+    onPassageDraft,
     onAsk,
     onCommand,
     onEdit,
@@ -77,6 +76,14 @@
     onRestore,
     class: className
   }: Props = $props();
+
+  let resumeTab = $state<HTMLElement | null>(null);
+  const passage = $derived.by(() => {
+    if (!selectedItem || tab !== 'resume') return null;
+    const id = CSS.escape(selectedItem.itemId);
+    const anchor = resumeTab?.querySelector<HTMLElement>(`[data-preview-item="${id}"]`);
+    return anchor ? { item: selectedItem, anchor } : null;
+  });
 
   const plan = $derived(application?.tailoringPlan ?? null);
   const data = $derived(
@@ -145,57 +152,6 @@
   {/if}
 {/snippet}
 
-{#snippet selectionBar()}
-  {#if selectedItem}
-    <div class="flex flex-wrap items-center gap-2" data-preview-selection>
-      <p class="text-foreground min-w-0 flex-1 truncate text-xs font-medium">
-        {selectedItem.label}
-      </p>
-      <Button
-        size="sm"
-        variant="secondary"
-        class="h-7 gap-1 text-xs"
-        disabled={running}
-        onclick={() => onAsk(selectedItem!, 'edit')}
-      >
-        <Sparkles class="size-3.5" aria-hidden="true" />
-        Pedir ajuste
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        class="h-7 gap-1 text-xs"
-        disabled={running}
-        onclick={() => onAsk(selectedItem!, 'question')}
-      >
-        <MessageSquarePlus class="size-3.5" aria-hidden="true" />
-        Perguntar
-      </Button>
-      {#if selectedItem.editable}
-        <Button
-          size="sm"
-          variant="outline"
-          class="h-7 gap-1 text-xs"
-          disabled={running}
-          onclick={() => onEdit(selectedItem!)}
-        >
-          <PencilLine class="size-3.5" aria-hidden="true" />
-          Editar texto
-        </Button>
-      {/if}
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        class="size-7"
-        aria-label="Limpar seleção"
-        onclick={() => onSelectItem(null)}
-      >
-        <X class="size-3.5" aria-hidden="true" />
-      </Button>
-    </div>
-  {/if}
-{/snippet}
-
 <Tabs.Root
   value={tab}
   onValueChange={(value) => onTabChange(value as SideTab)}
@@ -220,7 +176,7 @@
     </Tabs.List>
   </div>
 
-  <Tabs.Content value="resume" class="flex min-h-0 flex-1 flex-col">
+  <Tabs.Content bind:ref={resumeTab} value="resume" class="flex min-h-0 flex-1 flex-col">
     <ResumePreviewPanel
       class="min-h-0 flex-1 border-0"
       mode={plan ? 'review' : 'profile'}
@@ -233,8 +189,22 @@
       pdfPageCount={application?.pageCount ?? null}
       inSheet
       toolbar={application ? resumeToolbar : undefined}
-      footer={selectedItem ? selectionBar : undefined}
     />
+    {#if passage}
+      {#key passage.item.itemId}
+        <PassagePopover
+          item={passage.item}
+          anchor={passage.anchor}
+          {running}
+          {blockedReason}
+          drafts={passageDrafts}
+          onDraft={(intent, text) => onPassageDraft(passage.item, intent, text)}
+          onSend={(intent, text) => onAsk(passage.item, intent, text)}
+          onEdit={() => onEdit(passage.item)}
+          onClose={() => onSelectItem(null)}
+        />
+      {/key}
+    {/if}
   </Tabs.Content>
 
   <Tabs.Content value="job" class="min-h-0 flex-1">

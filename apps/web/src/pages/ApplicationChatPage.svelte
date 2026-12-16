@@ -10,7 +10,6 @@
     type ChatCommand,
     type ChatIntent,
     type ChatMessage,
-    type ChatReference,
     type ChatTurnEvent,
     type FullProfile,
     type ModelChoice
@@ -59,6 +58,7 @@
   import { toast } from '../lib/toast.svelte.js';
   import { registerUnsavedGuard } from '../lib/unsaved-guard.svelte.js';
 
+  const EMPTY_PASSAGE: Record<ChatIntent, string> = { edit: '', question: '' };
   const DESKTOP_MEDIA_QUERY = '(min-width: 1280px)';
 
   function matchesDesktop(): boolean {
@@ -82,13 +82,11 @@
 
   let model = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
   /** What was typed for each purpose; closing a field keeps its text. */
-  type TextDrafts = Record<TextMode, { text: string; references: ChatReference[] }>;
-  const emptyDrafts = (): TextDrafts => ({
-    job: { text: '', references: [] },
-    edit: { text: '', references: [] },
-    question: { text: '', references: [] }
-  });
+  type TextDrafts = Record<TextMode, string>;
+  const emptyDrafts = (): TextDrafts => ({ job: '', edit: '', question: '' });
   let drafts = $state<TextDrafts>(emptyDrafts());
+  /** What was typed about a résumé passage, by item. */
+  let passageDrafts = $state<Record<string, Record<ChatIntent, string>>>({});
   /** The text field open over the actions, if any. */
   let openIntent = $state<ChatIntent | null>(null);
   /** Answers being typed, by message and question: ids repeat in a new round. */
@@ -145,7 +143,9 @@
     );
   });
   const textDirty = $derived(
-    answersDirty || Object.values(drafts).some(({ text }) => Boolean(text.trim()))
+    answersDirty ||
+      Object.values(drafts).some((text) => Boolean(text.trim())) ||
+      Object.values(passageDrafts).some(({ edit, question }) => Boolean((edit + question).trim()))
   );
   const defaultSectionOrder = $derived(
     appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
@@ -169,6 +169,7 @@
     drafts = emptyDrafts();
     openIntent = null;
     answerDrafts = {};
+    passageDrafts = {};
     running = false;
     statusText = '';
     pendingText = null;
@@ -354,8 +355,7 @@
 
   async function send(mode: TextMode, text: string) {
     if (running || blockedReason) return;
-    const sent = drafts[mode];
-    drafts[mode] = { text: '', references: [] };
+    drafts[mode] = '';
     openIntent = null;
     selectedItem = null;
     if (mode === 'job') {
@@ -365,10 +365,10 @@
       return;
     }
     await scrollToBottom();
-    const started = await runTurn({ text, intent: mode, references: sent.references, ...model });
+    const started = await runTurn({ text, intent: mode, ...model });
     // Nothing was stored: give the text back instead of losing it.
-    if (!started && !drafts[mode].text) {
-      drafts[mode] = sent;
+    if (!started && !drafts[mode]) {
+      drafts[mode] = text;
       openIntent = mode;
       return;
     }
@@ -504,17 +504,29 @@
     }
   }
 
-  function ask(item: PreviewItem, intent: ChatIntent) {
-    const { references } = drafts[intent];
-    if (!references.some(({ itemId }) => itemId === item.itemId)) {
-      drafts[intent].references = [
-        ...references,
-        { itemId: item.itemId, label: item.label, text: item.text }
-      ];
-    }
+  function draftPassage(item: PreviewItem, intent: ChatIntent, text: string) {
+    passageDrafts[item.itemId] = {
+      ...(passageDrafts[item.itemId] ?? EMPTY_PASSAGE),
+      [intent]: text
+    };
+  }
+
+  async function askAboutPassage(item: PreviewItem, intent: ChatIntent, text: string) {
+    if (running || blockedReason) return;
+    draftPassage(item, intent, '');
     selectedItem = null;
     sheetOpen = false;
-    void openText(intent);
+    await scrollToBottom();
+    const { itemId, label, text: current } = item;
+    const started = await runTurn({
+      text,
+      intent,
+      references: [{ itemId, label, text: current }],
+      ...model
+    });
+    // Nothing was stored: the text waits on the passage.
+    if (!started) draftPassage(item, intent, text);
+    await refocus(intent);
   }
 
   async function saveEdit() {
@@ -602,9 +614,13 @@
       class={inSheet ? 'h-full' : undefined}
       onTabChange={(next) => (sideTab = next)}
       onSelectItem={(item) => (selectedItem = item)}
-      onAsk={ask}
+      {blockedReason}
+      passageDrafts={(selectedItem && passageDrafts[selectedItem.itemId]) || EMPTY_PASSAGE}
+      onPassageDraft={draftPassage}
+      onAsk={(item, intent, text) => void askAboutPassage(item, intent, text)}
       onCommand={(command) => void runCommand(command)}
       onEdit={(item) => {
+        selectedItem = null;
         sheetOpen = false;
         editing = { item, text: item.text, saving: false };
       }}
@@ -825,8 +841,7 @@
             {#key textMode}
               <ChatComposer
                 bind:this={composer}
-                bind:value={drafts[textMode].text}
-                bind:references={drafts[textMode].references}
+                bind:value={drafts[textMode]}
                 title={TEXT_MODES[textMode].title}
                 placeholder={TEXT_MODES[textMode].placeholder}
                 {blockedReason}

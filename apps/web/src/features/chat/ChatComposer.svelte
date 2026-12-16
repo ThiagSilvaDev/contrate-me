@@ -1,13 +1,12 @@
 <script lang="ts">
   import { ArrowUp, X } from '@lucide/svelte';
-  import type { ChatReference, ModelChoice } from '@contrate-me/shared';
+  import type { ModelChoice } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import ModelSelector from '../../components/ui/ModelSelector.svelte';
 
   interface Props {
     value: string;
-    references: ChatReference[];
     /** What the text is for, shown above the field. */
     title: string;
     placeholder: string;
@@ -22,7 +21,6 @@
 
   let {
     value = $bindable(''),
-    references = $bindable([]),
     title,
     placeholder,
     blockedReason,
@@ -73,27 +71,6 @@
       >
         <X class="size-4" aria-hidden="true" />
       </Button>
-    </div>
-  {/if}
-  {#if references.length}
-    <div class="flex flex-wrap gap-1.5 px-4 pt-3.5">
-      {#each references as reference (reference.itemId)}
-        <span
-          class="bg-muted dark:bg-card text-foreground/80 inline-flex max-w-full items-center gap-1 rounded-full py-1 pr-1.5 pl-3 text-xs"
-          title={reference.text}
-        >
-          <span class="truncate">{reference.label}</span>
-          <button
-            type="button"
-            class="text-muted-foreground hover:text-foreground rounded-full p-0.5"
-            aria-label={`Remover ${reference.label}`}
-            onclick={() =>
-              (references = references.filter(({ itemId }) => itemId !== reference.itemId))}
-          >
-            <X class="size-3" aria-hidden="true" />
-          </button>
-        </span>
-      {/each}
     </div>
   {/if}
   <!-- The box around it shows the focus, so the field itself has no outline. -->

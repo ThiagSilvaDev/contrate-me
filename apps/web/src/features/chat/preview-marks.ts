@@ -8,8 +8,8 @@ import {
 } from '@contrate-me/shared';
 
 /**
- * A résumé item the preview lets the user point at: clicking it attaches it to
- * the chat message ("sobre este bullet: …") or opens the quick text edit.
+ * A résumé item the preview lets the user point at: clicking it opens the
+ * actions next to it (ask for a change, ask about it, quick text edit).
  */
 export interface PreviewItem extends ChatReference {
   /** Changed by the latest plan change, so the preview flashes it. */

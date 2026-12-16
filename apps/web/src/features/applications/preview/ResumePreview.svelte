@@ -115,7 +115,7 @@
     <div
       role="button"
       tabindex="0"
-      title="Selecionar para perguntar à IA ou editar"
+      title="Clique para ajustar, perguntar ou editar"
       aria-pressed={item.itemId === selectedItemId}
       data-preview-item={item.itemId}
       data-preview-changed={item.changed || undefined}
