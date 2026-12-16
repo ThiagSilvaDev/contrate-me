@@ -119,7 +119,7 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 
 ## Testing
 
-Tests use in-memory SQLite and test doubles for DeepSeek, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`.
+Tests use in-memory SQLite and test doubles for DeepSeek, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`. `src/dev/` is the fake provider behind `mise run dev:fake`; a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
 
 ```bash
 npm run typecheck -w @contrate-me/api

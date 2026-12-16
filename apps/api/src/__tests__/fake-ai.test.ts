@@ -1,0 +1,103 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { ChatCard, ChatMessage, ChatTurnEvent, ModelChoice } from '@contrate-me/shared';
+import { buildApp } from '../app.js';
+import { loadConfig } from '../config.js';
+import { createFakeAi } from '../dev/fake-ai.js';
+import { seedProfile } from '../dev/seed-profile.js';
+
+const JOB_TEXT = 'Pessoa Desenvolvedora Backend\nBuscamos experiência com TypeScript, Docker e Go.';
+const AUTO: ModelChoice = { model: 'auto', reasoning: 'off' };
+
+/** The whole chat against the fake provider, through the real AI client and guards. */
+describe('Fake AI server', () => {
+  let fakeAi: FastifyInstance;
+  let app: FastifyInstance;
+  let calls: string[];
+  let artifactsDir: string;
+
+  beforeEach(async () => {
+    calls = [];
+    artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+    fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
+    const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
+    ({ app } = buildApp({
+      config: {
+        ...loadConfig(),
+        databasePath: ':memory:',
+        artifactsDir,
+        deepseekApiKey: 'fake',
+        deepseekBaseUrl: `${url}/deepseek`,
+        openaiApiKey: 'fake',
+        openaiBaseUrl: `${url}/openai`
+      }
+    }));
+    await app.ready();
+    await seedProfile(app);
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await fakeAi.close();
+    await fs.rm(artifactsDir, { recursive: true, force: true });
+  });
+
+  async function send(url: string, payload: object): Promise<ChatMessage[]> {
+    const res = await app.inject({ method: 'POST', url, payload: { ...AUTO, ...payload } });
+    expect(res.statusCode).toBe(200);
+    const events = res.body
+      .split('\n\n')
+      .filter((chunk) => chunk.trim().startsWith('data: '))
+      .map((chunk) => JSON.parse(chunk.trim().slice('data: '.length)) as ChatTurnEvent);
+    return events.flatMap((event) => (event.type === 'message' ? [event.message] : []));
+  }
+
+  const cards = <K extends ChatCard['kind']>(messages: ChatMessage[], kind: K) =>
+    messages.flatMap((message) =>
+      message.cards.filter((card): card is Extract<ChatCard, { kind: K }> => card.kind === kind)
+    );
+
+  async function start(): Promise<string> {
+    const messages = await send('/api/applications/chat', { text: JOB_TEXT });
+    expect(cards(messages, 'error')).toEqual([]);
+    expect(cards(messages, 'questions')).toHaveLength(1);
+    return `/api/applications/${messages[0]!.applicationId}/chat`;
+  }
+
+  it('runs the job, an answer, the draft and edits with the automatic models', async () => {
+    const chat = await start();
+    const answered = await send(chat, { text: 'Usei Docker para publicar as APIs.' });
+    expect(cards(answered, 'profile_suggestion')).toHaveLength(1);
+
+    const drafted = cards(await send(chat, { command: 'proceed' }), 'changes')[0]!;
+    expect(drafted.changes.length).toBeGreaterThan(0);
+    expect(drafted.rejected).toEqual([]);
+
+    for (const text of ['encurte o resumo', 'oculte um item']) {
+      const edited = cards(await send(chat, { text }), 'changes')[0]!;
+      expect(edited.changes).toHaveLength(1);
+      expect(edited.rejected).toEqual([]);
+    }
+
+    expect(calls).toEqual([
+      '[fake-ai] analyzeJob → deepseek-flash (off)',
+      '[fake-ai] assessFit → gpt-6.2-sol (medium)',
+      '[fake-ai] askEvidenceQuestions → deepseek-flash (high)',
+      '[fake-ai] chatTurn → deepseek-flash (high)',
+      '[fake-ai] polishEvidenceAnswer → deepseek-flash (low)',
+      '[fake-ai] proposeTailoring → gpt-6.2-sol (high)',
+      '[fake-ai] chatTurn → deepseek-flash (high)',
+      '[fake-ai] chatTurn → deepseek-flash (high)'
+    ]);
+  });
+
+  it('fails once with /erro, so a retry works, and always with /invalido', async () => {
+    const chat = await start();
+    expect(cards(await send(chat, { text: '/erro' }), 'error')).toHaveLength(1);
+    expect(cards(await send(chat, { retry: true }), 'error')).toEqual([]);
+    expect(cards(await send(chat, { text: '/invalido' }), 'error')).toHaveLength(1);
+  });
+});

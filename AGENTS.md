@@ -25,6 +25,7 @@ Always run `node`, `npm`, and `npx` through `mise run <task>` or `mise exec -- <
 ```bash
 mise run install      # Install workspace dependencies
 mise run dev          # Build shared and start both development servers
+mise run dev:fake     # Same app with a fake AI and its own database (no tokens spent)
 mise run build        # Build all workspaces
 mise run check        # Run lint, formatting, type checks, and tests
 ```

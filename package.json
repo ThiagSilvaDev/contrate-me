@@ -11,6 +11,7 @@
     "build:shared": "npm run build --workspace=@contrate-me/shared",
     "build:extension": "npm run build:shared && npm run build --workspace=@contrate-me/extension",
     "dev": "npm run build:shared && concurrently -n api,web -c blue,magenta \"npm run dev --workspace=@contrate-me/api\" \"npm run dev --workspace=@contrate-me/web\"",
+    "dev:fake": "npm run build:shared && concurrently -n api,web -c blue,magenta \"npm run dev:fake --workspace=@contrate-me/api\" \"npm run dev:fake --workspace=@contrate-me/web\"",
     "dev:api": "npm run build:shared && npm run dev --workspace=@contrate-me/api",
     "dev:web": "npm run build:shared && npm run dev --workspace=@contrate-me/web",
     "build": "npm run build:shared && npm run build --workspace=@contrate-me/api && npm run build --workspace=@contrate-me/web && npm run build --workspace=@contrate-me/extension",

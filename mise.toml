@@ -16,6 +16,10 @@ run = "npm run build:extension"
 description = "Build shared contracts and run API + web dev servers"
 run = "npm run dev"
 
+[tasks."dev:fake"]
+description = "Run API + web with a fake AI and a separate database (no tokens spent)"
+run = "npm run dev:fake"
+
 [tasks."dev:api"]
 description = "Run API dev server"
 run = "npm run dev:api"

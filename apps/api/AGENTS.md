@@ -13,6 +13,7 @@ The API uses Fastify 5 and SQLite through Drizzle ORM and `better-sqlite3`. Its 
 - In `src/services/ai/`, preserve the Master Profile's original language and tie each proposed rewrite to existing profile record IDs. Never invent employers, titles, dates, metrics, or skills.
 - Preserve the checks in `src/services/scraper/url-guard.ts` that block non-HTTP(S) URLs and private, loopback, or link-local destinations. Return `MANUAL_PASTE_REQUIRED` when a login wall or anti-bot challenge blocks extraction.
 - Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/settings` exposes only each key's source and a masked value.
+- When you add an AI step, or change the prompt, input or response format of one, update its answer in `src/dev/fake-ai.ts` in the same change and cover a new step in `src/__tests__/fake-ai.test.ts`. `mise run dev:fake` must keep running the whole chat without a real provider.
 
 ## Verification
 

@@ -71,6 +71,12 @@ npx --workspace=@contrate-me/api playwright install chromium
 | Web app | [http://localhost:5173](http://localhost:5173) |
 | API     | http://127.0.0.1:3001                          |
 
+### Testing the chat without spending tokens
+
+`npm run dev:fake` (or `mise run dev:fake`) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a fictional profile and its own database in `data/fake/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. Delete `data/fake/` to start over.
+
+In its chat, "encurte o resumo", "oculte um item", "pode seguir" and "gere o pdf" trigger the matching action. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button). A job link is still fetched from the real site; paste the text to stay offline.
+
 ### Configuration
 
 All settings come from `.env` (see [`.env.example`](./.env.example)); the API README documents each variable. The UI is in Brazilian Portuguese (pt-BR).
