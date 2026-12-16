@@ -5,7 +5,8 @@ import {
   JobAnalysisSchema,
   type FullProfile,
   type JobAnalysis,
-  type ModelChoice
+  type ModelChoice,
+  type StepModel
 } from '@contrate-me/shared';
 import {
   basePlan,
@@ -170,7 +171,7 @@ function mockService(...responses: ReturnType<typeof completion>[]) {
   for (const response of responses) create.mockResolvedValueOnce(response);
   const service = new DeepSeekService({
     getApiKey: () => 'sk-test',
-    baseUrl: 'https://api.deepseek.com',
+    baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
     clientFactory: () => ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>
   });
   return { service, create };
@@ -217,7 +218,7 @@ describe('DeepSeekService', () => {
   ] as const)(
     'builds a JSON-mode request with reasoning %s',
     (reasoning, thinking, effort, temperature, maxTokens) => {
-      const choice: ModelChoice = { model: 'deepseek-flash', reasoning };
+      const choice: StepModel = { model: 'deepseek-flash', reasoning };
       const first = completionRequest(choice, [], false);
       expect(first).toMatchObject({ model: 'deepseek-flash', thinking, max_tokens: maxTokens });
       expect(first.response_format).toEqual({ type: 'json_object' });
@@ -226,6 +227,62 @@ describe('DeepSeekService', () => {
       expect(completionRequest(choice, [], true).max_tokens).toBe(maxTokens * 2);
     }
   );
+
+  it.each(['medium', 'high'] as const)(
+    'builds a GPT-6.2 Sol request with reasoning %s and no DeepSeek parameters',
+    (reasoning) => {
+      const choice: StepModel = { model: 'gpt-6.2-sol', reasoning };
+      expect(completionRequest(choice, [], false)).toEqual({
+        model: 'gpt-6.2-sol',
+        messages: [],
+        max_completion_tokens: 32768,
+        response_format: { type: 'json_object' },
+        reasoning_effort: reasoning
+      });
+      expect(completionRequest(choice, [], true).max_completion_tokens).toBe(65536);
+    }
+  );
+
+  it('runs each step of the automatic choice on its own model', async () => {
+    const auto: ModelChoice = { model: 'auto', reasoning: 'off' };
+    const { service, create } = mockService(
+      completion(mockJobAnalysis),
+      completion({ assessments: [] }),
+      completion({ assessments: [] })
+    );
+    await service.analyzeJob('Vaga em Node.js', auto);
+    await service.assessFit(mockProfile, mockJobAnalysis, auto);
+    await service.proposeTailoring(mockProfile, mockJobAnalysis, auto);
+    const [analysis, fit, draft] = create.mock.calls.map(([request]) => request);
+    expect(analysis).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' } });
+    expect(fit).toMatchObject({ model: 'gpt-6.2-sol', reasoning_effort: 'medium' });
+    expect(draft).toMatchObject({ model: 'gpt-6.2-sol', reasoning_effort: 'high' });
+  });
+
+  it('sends each model to its own provider with that provider key', async () => {
+    const create = vi.fn().mockResolvedValue(completion(mockJobAnalysis));
+    const clientFactory = vi.fn(
+      () => ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>
+    );
+    const keys = { deepseek: 'sk-deepseek', openai: 'sk-openai' };
+    const service = new DeepSeekService({
+      getApiKey: (provider) => keys[provider],
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
+      clientFactory
+    });
+    await service.analyzeJob('Vaga em Node.js', { model: 'gpt-6.2-sol', reasoning: 'medium' });
+    expect(clientFactory).toHaveBeenLastCalledWith('sk-openai', 'https://api.openai.com/v1');
+    await service.analyzeJob('Vaga em Node.js', FLASH);
+    expect(clientFactory).toHaveBeenLastCalledWith('sk-deepseek', 'https://api.deepseek.com');
+
+    keys.openai = '';
+    await expect(
+      service.analyzeJob('Vaga em Node.js', { model: 'gpt-6.2-sol', reasoning: 'high' })
+    ).rejects.toMatchObject({
+      code: 'MISSING_API_KEY',
+      message: expect.stringContaining('OPENAI_API_KEY')
+    });
+  });
 
   it.each([
     completion('invalid JSON', 'old reasoning'),
@@ -635,7 +692,7 @@ describe('DeepSeekService', () => {
     );
     const service = new DeepSeekService({
       getApiKey: () => 'sk-test',
-      baseUrl: 'https://api.deepseek.com',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
       clientFactory: () =>
         ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
       now: () => new Date(2026, 11, 4)
@@ -1085,7 +1142,7 @@ describe('timeline evidence', () => {
     for (const response of responses) create.mockResolvedValueOnce(response);
     const service = new DeepSeekService({
       getApiKey: () => 'sk-test',
-      baseUrl: 'https://api.deepseek.com',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
       clientFactory: () =>
         ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
       now: () => new Date(2026, 11, 4)

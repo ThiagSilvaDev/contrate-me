@@ -49,11 +49,11 @@
     {:else}
       <p class="text-muted-foreground mx-auto mt-2 max-w-md text-sm">
         {#if setupUnavailable}
-          Não foi possível verificar o perfil e a configuração do DeepSeek.
+          Não foi possível verificar o perfil e a chave da API.
         {:else if needsProfile}
           Adicione seu nome e cadastre uma experiência ou projeto para começar.
         {:else if needsKey}
-          Adicione sua chave do DeepSeek para analisar vagas e adaptar o currículo.
+          Adicione a chave da API do modelo escolhido para analisar vagas e adaptar o currículo.
         {:else}
           Cole o link ou a descrição de uma vaga para adaptar seu currículo.
         {/if}
@@ -64,7 +64,7 @@
         {:else if needsProfile}
           Completar perfil
         {:else if needsKey}
-          Configurar DeepSeek
+          Configurar chave da API
         {:else}
           <FilePlusCorner class="size-4" aria-hidden="true" />
           Analisar primeira vaga

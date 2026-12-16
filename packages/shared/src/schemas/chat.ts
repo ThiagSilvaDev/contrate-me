@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ReasoningEffortSchema } from './ai-model.js';
+import { AiModelSchema, ReasoningEffortSchema } from './ai-model.js';
 import {
   ApplicationDetailSchema,
   EvidenceSuggestionSchema,
@@ -157,6 +157,7 @@ export const ChatTurnInputSchema = z
       .default(''),
     command: ChatCommandSchema.optional(),
     references: z.array(ChatReferenceSchema).max(MAX_CHAT_REFERENCES).optional().default([]),
+    model: AiModelSchema.optional(),
     reasoning: ReasoningEffortSchema.optional(),
     /** Runs the last user message again instead of storing a new one. */
     retry: z.boolean().optional()

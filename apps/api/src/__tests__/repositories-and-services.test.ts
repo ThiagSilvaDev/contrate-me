@@ -216,6 +216,8 @@ describe('repositories and helpers', () => {
       artifactsDir: tempDir,
       deepseekApiKey: 'sk-test',
       deepseekBaseUrl: 'https://api.deepseek.com',
+      openaiApiKey: '',
+      openaiBaseUrl: 'https://api.openai.com/v1',
       deepseekDefaultModel: 'deepseek-flash',
       deepseekDefaultReasoning: 'off'
     };

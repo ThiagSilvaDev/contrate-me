@@ -9,7 +9,7 @@ This document captures the architecture, key technical trade-offs, persistence m
 Contrate-me is a **local-first, single-user workbench** split into two decoupled apps sharing a common package:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
-2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + SQLite (`better-sqlite3` + Drizzle ORM). Owns persistence, cascading job scraping, DeepSeek orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + SQLite (`better-sqlite3` + Drizzle ORM). Owns persistence, cascading job scraping, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
@@ -43,7 +43,7 @@ flowchart TB
     Renderer --> Writer["LibreOffice Writer"]
     Service --> Repos <--> SQLite
     Service --> Artifacts
-    AI <-->|HTTPS| DSAPI["api.deepseek.com"]
+    AI <-->|HTTPS| DSAPI["api.deepseek.com / api.openai.com"]
     Shared[["packages/shared<br/>Zod schemas + domain helpers"]]
     Web -.-> Shared
     Api -.-> Shared
@@ -86,11 +86,14 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 - **Pros**: Runes reduce boilerplate for deeply nested forms and inline review. Fastify avoids bundler friction with `better-sqlite3`, Playwright and long-lived SSE.
 - **Cons**: Two dev processes (handled by `concurrently` + Vite `/api` proxy).
 
-### ADR-04: DeepSeek Multi-Model Support
+### ADR-04: DeepSeek and OpenAI Models
 
-- **Decision**: Use DeepSeek's OpenAI-compatible API. Every AI step runs on `deepseek-flash`; the only choice is its thinking level (`reasoning`: `off | low | high | max`), selectable globally (settings) and per message. `deepseek-v4-pro` was dropped: stored rows, settings, and old clients that name it map to Flash with thinking `high`.
-- **Nuance**: every request uses `response_format: json_object`. Thinking is a request parameter (`thinking: {type: enabled | disabled}` plus `reasoning_effort`); with thinking off the request also sends `temperature: 0.2`, which thinking mode ignores. Thinking answers also return `reasoning_content`, which is stored with the plan. Both modes go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
-- **Migration**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. Migration 15 rewrites stored values (`deepseek-chat` → Flash with thinking off, `deepseek-reasoner` → Flash with thinking `high`), and `DeepSeekModelSchema` coerces the old IDs from older clients and `.env` files the same way.
+- **Decision**: Offer two models through the OpenAI SDK's Chat Completions: `deepseek-flash` (thinking `off | low | high | max`) and OpenAI's `gpt-6.2-sol` (`medium | high`). Model and level are selectable globally (settings) and per message, and every step of a turn uses them. `MODEL_INFO` in `packages/shared` maps each model to its provider and levels, and `normalizeModelChoice` adjusts a level the model does not offer. Each provider has its own key and base URL. `deepseek-v4-pro` was dropped: stored rows, settings, and old clients that name it map to Flash with thinking `high`.
+- **Automatic choice**: `auto`, the default, is stored like a model and resolved per step by `stepModel` inside the AI client. `AUTO_STEP_MODELS` uses Sol `medium` for the fit diagnosis and Sol `high` for the draft, because they decide the result and run about once per application. The job analysis (`off`), evidence questions (`high`), answer polishing (`low`), and chat edits (`high`) run on Flash; chat turns resend the whole context, so they would cost the most on Sol. `auto` needs both keys and does not fall back when one is missing. Migration 19 switches a saved default to `auto`; existing applications keep their model.
+- **Both providers**: every request uses `response_format: json_object`.
+- **OpenAI request**: `gpt-6.2-sol` always thinks, so the request sends `reasoning_effort` and `max_completion_tokens` (which includes thinking), without `thinking` or `temperature`. Chat Completions returns no reasoning text, so these plans have no `reasoningContent`. The app uses no function tools, so it does not need the Responses API.
+- **DeepSeek request**: thinking is a request parameter (`thinking: {type: enabled | disabled}` plus `reasoning_effort`); with thinking off the request also sends `temperature: 0.2`, which thinking mode ignores. Thinking answers also return `reasoning_content`, which is stored with the plan. Both modes go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
+- **Migration**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. Migration 15 rewrites stored values (`deepseek-chat` → Flash with thinking off, `deepseek-reasoner` → Flash with thinking `high`), and `AiModelSchema` coerces the old IDs from older clients and `.env` files the same way.
 
 ### ADR-05: No Automatic Translation & Strict Truthfulness
 
@@ -188,7 +191,7 @@ erDiagram
     }
 ```
 
-- `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and an optional DeepSeek API key stored in the database.
+- `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and optional DeepSeek and OpenAI API keys stored in the database.
 - `application_messages` and `application_checkpoints` (migration 18, `add_application_chat`) hold the chat: messages ordered by `seq` with JSON `cards_json` and `references_json`, and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
 - `instruction_skills` (migration 13, `add_instruction_skills`) holds imported `SKILL.md` preferences. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` (migration 16, `add_application_evidence_questions`) stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
@@ -327,14 +330,14 @@ flowchart LR
 - **Events** (`ChatTurnEvent`): `status` (stage + pt-BR text), `message` (each stored message, the user's first), `done` (application + checkpoints), and `error` only for a failed start that stored nothing. Later failures are stored as an assistant message with an `error` card and change nothing.
 - **Stop**: closing the connection aborts the turn. The service checks the signal before storing; a draft already written by `proposeTailoring` is reverted, and the user's message is marked `interrupted`.
 - **Cards**: `job`, `fit`, `questions`, `changes` (diff from `diffPlans`, rejected rewrites, `beforeCheckpointId` for "Desfazer"), `profile_suggestion`, `documents`, `restore`, `error`. The model sees the last `CHAT_HISTORY_WINDOW` (12) messages, with cards summarized in one line each.
-- **Model**: every step runs on `deepseek-flash`; the message box only picks the thinking level.
+- **Model**: the message box picks the model and thinking level (ADR-04); every step of the turn runs on that choice.
 
 ## 5. Frontend Architecture
 
 - **Routing**: custom History-API router (`lib/router.svelte.ts`) with an unsaved-changes guard (`lib/unsaved-guard.svelte.ts`) that blocks navigation away from dirty forms.
 - **State**: Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`); module-level rune stores in `lib/*.svelte.ts` (app state, theme, toasts, confirm dialogs). No legacy stores.
 - **Pages** (`src/pages/`): Home (overview with a quick start that opens the chat), Applications (history), Profile, ApplicationChat (one page for `/applications/new` and `/applications/:id`; a new chat keeps its state when it adopts the created id), Settings, Analytics.
-- **Features** (`src/features/`): `profile` (section editors, modals, preview), `chat` (messages and cards, the message box with suggestions and the thinking-level picker, and the side panel: **Currículo** with the live preview, the latest changes tinted, point-and-ask and quick text edits; **Vaga** with the job analysis and requirement coverage; **Histórico** with checkpoints to restore), `applications` (history list, status menu, résumé preview), `settings` (section-order editor, skills), `analytics` (metrics derived client-side from application summaries). On phones the side panel opens as a bottom sheet.
+- **Features** (`src/features/`): `profile` (section editors, modals, preview), `chat` (messages and cards, the message box with suggestions and the model picker, and the side panel: **Currículo** with the live preview, the latest changes tinted, point-and-ask and quick text edits; **Vaga** with the job analysis and requirement coverage; **Histórico** with checkpoints to restore), `applications` (history list, status menu, résumé preview), `settings` (section-order editor, skills), `analytics` (metrics derived client-side from application summaries). On phones the side panel opens as a bottom sheet.
 - **Skills de IA**: Settings has a "Skills de IA" tab (`/settings/instruction-skills`, `features/settings/InstructionSkillsSettings.svelte`) to import a `.md` file or pasted text, show its warnings, enable/disable and delete (the API also accepts a rename). New applications use the enabled skills (at most 3).
 - **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; responses are typed, not re-validated at runtime); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
@@ -344,15 +347,17 @@ flowchart LR
 
 ## 6. Configuration
 
-| Variable                     | Default                    | Notes                                                     |
-| ---------------------------- | -------------------------- | --------------------------------------------------------- |
-| `PORT` / `HOST`              | `3001` / `127.0.0.1`       | Keep loopback-only                                        |
-| `DATABASE_PATH`              | `./data/contrate-me.db`    | `:memory:` supported (tests); relative to repo root       |
-| `ARTIFACTS_DIR`              | `./data/artifacts`         | Word and PDF output                                       |
-| `DEEPSEEK_API_KEY`           | —                          | Alternatively stored via Settings (DB); never returned    |
-| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` |                                                           |
-| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | The only supported model; legacy IDs map to it            |
-| `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`; overridable like the model |
+| Variable                     | Default                     | Notes                                                              |
+| ---------------------------- | --------------------------- | ------------------------------------------------------------------ |
+| `PORT` / `HOST`              | `3001` / `127.0.0.1`        | Keep loopback-only                                                 |
+| `DATABASE_PATH`              | `./data/contrate-me.db`     | `:memory:` supported (tests); relative to repo root                |
+| `ARTIFACTS_DIR`              | `./data/artifacts`          | Word and PDF output                                                |
+| `DEEPSEEK_API_KEY`           | —                           | Alternatively stored via Settings (DB); never returned             |
+| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  |                                                                    |
+| `DEEPSEEK_DEFAULT_MODEL`     | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`; legacy IDs map to Flash |
+| `DEEPSEEK_DEFAULT_REASONING` | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high`                 |
+| `OPENAI_API_KEY`             | —                           | Alternatively stored via Settings (DB); never returned             |
+| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` |                                                                    |
 
 `.env` is loaded from the repo root (and by `mise`). `.env` and `data/` are never committed.
 
@@ -366,8 +371,8 @@ flowchart LR
 | SSRF             | Scheme allow-list + private/reserved IP and hostname blocking (see §4.1 limitation).                                                                                                                                                                                                                                                                                                                      |
 | Scraper ethics   | No login/anti-bot bypass; manual paste instead.                                                                                                                                                                                                                                                                                                                                                           |
 | Prompt injection | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `instructionSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
-| Secret hygiene   | `GET /api/settings` returns `hasApiKey`, `apiKeySource` and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                                                                                                                                                                                                 |
-| Data egress      | The only outbound destinations are the DeepSeek API and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                                                                                                                                                                                                |
+| Secret hygiene   | `GET /api/settings` returns each provider key's source and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                                                                                                                                                                                                  |
+| Data egress      | The only outbound destinations are the API of the chosen model (DeepSeek or OpenAI) and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                                                                                                                                                                |
 
 ---
 

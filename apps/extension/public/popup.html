@@ -59,13 +59,20 @@
 
       <div class="actions-row">
         <label class="model-select">
-          <span>Raciocínio</span>
+          <span>Modelo</span>
           <select id="model-select">
             <option value="">Padrão do app</option>
-            <option value="deepseek-flash:off">Sem raciocínio</option>
-            <option value="deepseek-flash:low">Raciocínio baixo</option>
-            <option value="deepseek-flash:high">Raciocínio alto</option>
-            <option value="deepseek-flash:max">Raciocínio máximo</option>
+            <option value="auto:off">Automático</option>
+            <optgroup label="DeepSeek Flash">
+              <option value="deepseek-flash:off">Sem raciocínio</option>
+              <option value="deepseek-flash:low">Raciocínio baixo</option>
+              <option value="deepseek-flash:high">Raciocínio alto</option>
+              <option value="deepseek-flash:max">Raciocínio máximo</option>
+            </optgroup>
+            <optgroup label="GPT-6.2 Sol">
+              <option value="gpt-6.2-sol:medium">Raciocínio médio</option>
+              <option value="gpt-6.2-sol:high">Raciocínio alto</option>
+            </optgroup>
           </select>
         </label>
 

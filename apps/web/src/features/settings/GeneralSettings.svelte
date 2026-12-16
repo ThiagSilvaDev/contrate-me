@@ -17,8 +17,11 @@
     Trash
   } from '@lucide/svelte';
   import {
+    AI_PROVIDERS,
     DEFAULT_MODEL_CHOICE,
     DEFAULT_TARGET_PAGES,
+    PROVIDER_LABELS,
+    type AiProvider,
     type ModelChoice,
     type SettingsResponse,
     type TargetPages
@@ -74,6 +77,11 @@
     { value: 'none', label: 'Sem meta', description: 'A IA decide só pela relevância para a vaga.' }
   ];
 
+  const API_KEY_ENV: Readonly<Record<AiProvider, string>> = {
+    deepseek: 'DEEPSEEK_API_KEY',
+    openai: 'OPENAI_API_KEY'
+  };
+
   const targetPagesValue = (pages: TargetPages) => (pages === null ? 'none' : String(pages));
   const parseTargetPages = (value: string): TargetPages =>
     value === '1' ? 1 : value === '2' ? 2 : null;
@@ -91,8 +99,8 @@
     appState.settings ? settingsChoice(appState.settings) : DEFAULT_MODEL_CHOICE
   );
   let targetPages = $state<TargetPages>(appState.settings?.targetPages ?? DEFAULT_TARGET_PAGES);
-  let apiKeyInput = $state('');
-  let showApiKey = $state(false);
+  let apiKeyInputs = $state<Record<AiProvider, string>>({ deepseek: '', openai: '' });
+  let shownKeys = $state<Record<AiProvider, boolean>>({ deepseek: false, openai: false });
   let saving = $state(false);
   let checkingHealth = $state(false);
 
@@ -101,7 +109,7 @@
     return (
       !sameChoice(defaultModel, settingsChoice(settings)) ||
       targetPages !== settings.targetPages ||
-      apiKeyInput.trim().length > 0
+      AI_PROVIDERS.some((provider) => apiKeyInputs[provider].trim())
     );
   });
 
@@ -137,15 +145,18 @@
     event?.preventDefault();
     if (saving) return;
     saving = true;
+    const deepseekApiKey = apiKeyInputs.deepseek.trim();
+    const openaiApiKey = apiKeyInputs.openai.trim();
     try {
       const updated = await api.updateSettings({
         defaultModel: defaultModel.model,
         defaultReasoning: defaultModel.reasoning,
         targetPages,
-        ...(apiKeyInput.trim() ? { deepseekApiKey: apiKeyInput.trim() } : {})
+        ...(deepseekApiKey ? { deepseekApiKey } : {}),
+        ...(openaiApiKey ? { openaiApiKey } : {})
       });
-      apiKeyInput = '';
-      showApiKey = false;
+      apiKeyInputs = { deepseek: '', openai: '' };
+      shownKeys = { deepseek: false, openai: false };
       appState.setSettings(updated);
       toast.success('Configurações salvas!');
     } catch (err) {
@@ -155,19 +166,18 @@
     }
   }
 
-  async function clearSavedKey() {
+  async function clearSavedKey(provider: AiProvider) {
     if (saving) return;
     const confirmed = await confirmDialog.ask({
       title: 'Limpar chave da API',
-      message:
-        'Tem certeza que deseja remover a chave DEEPSEEK_API_KEY salva localmente no banco de dados?',
+      message: `Tem certeza que deseja remover a chave ${API_KEY_ENV[provider]} salva localmente no banco de dados?`,
       confirmLabel: 'Limpar chave'
     });
     if (!confirmed || saving) return;
 
     saving = true;
     try {
-      const updated = await api.updateSettings({ clearStoredApiKey: true });
+      const updated = await api.updateSettings({ clearStoredApiKey: provider });
       appState.setSettings(updated);
       toast.success('Chave salva localmente removida.');
     } catch (err) {
@@ -309,7 +319,7 @@
     </Card.Content>
   </Card.Root>
 
-  <!-- DeepSeek Settings -->
+  <!-- AI Settings -->
   <Card.Root class="rounded-2xl py-6">
     <Card.Content class="px-6">
       <form onsubmit={saveSettings}>
@@ -317,7 +327,7 @@
           <div class="flex items-center gap-2">
             <Cpu class="text-primary h-5 w-5" aria-hidden="true" />
             <h3 class="text-card-foreground text-base font-semibold">
-              DeepSeek API & Raciocínio Padrão
+              Modelo de IA & Chaves de API
             </h3>
           </div>
           {#if hasUnsavedChanges}
@@ -380,65 +390,75 @@
 
         <Separator class="my-6" />
 
-        <div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <Label for="apiKey" class="flex items-center gap-2 text-sm font-medium">
-              <KeyRound class="text-muted-foreground h-4 w-4" aria-hidden="true" />
-              DEEPSEEK_API_KEY
-            </Label>
-            {#if settings}
-              <span class="text-muted-foreground text-xs">
-                {#if settings.apiKeySource === 'database'}
-                  Salva localmente: <code class="text-foreground font-mono"
-                    >{settings.maskedApiKey}</code
+        <div class="space-y-5">
+          {#each AI_PROVIDERS as provider (provider)}
+            {@const status = settings?.apiKeys[provider]}
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <Label
+                  for={`apiKey-${provider}`}
+                  class="flex items-center gap-2 text-sm font-medium"
+                >
+                  <KeyRound class="text-muted-foreground h-4 w-4" aria-hidden="true" />
+                  {API_KEY_ENV[provider]}
+                </Label>
+                {#if status}
+                  <span class="text-muted-foreground text-xs">
+                    {#if status.source === 'database'}
+                      Salva localmente: <code class="text-foreground font-mono"
+                        >{status.masked}</code
+                      >
+                    {:else if status.source === 'env'}
+                      Via <code>.env</code>:
+                      <code class="text-foreground font-mono">{status.masked}</code>
+                    {:else}
+                      <span class="text-warning font-medium">Nenhuma chave configurada</span>
+                    {/if}
+                  </span>
+                {/if}
+              </div>
+              <div class="mt-2 flex gap-2">
+                <div class="relative flex-1">
+                  <Input
+                    id={`apiKey-${provider}`}
+                    type={shownKeys[provider] ? 'text' : 'password'}
+                    bind:value={apiKeyInputs[provider]}
+                    autocomplete="off"
+                    placeholder="sk-... (opcional se já definida no .env)"
+                    class="h-10 rounded-xl pr-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onclick={() => (shownKeys[provider] = !shownKeys[provider])}
+                    aria-label={shownKeys[provider]
+                      ? `Ocultar chave da ${PROVIDER_LABELS[provider]}`
+                      : `Mostrar chave da ${PROVIDER_LABELS[provider]}`}
+                    class="text-muted-foreground absolute top-1/2 right-2 -translate-y-1/2"
                   >
-                {:else if settings.apiKeySource === 'env'}
-                  Via <code>.env</code>:
-                  <code class="text-foreground font-mono">{settings.maskedApiKey}</code>
-                {:else}
-                  <span class="text-warning font-medium">Nenhuma chave configurada</span>
+                    {#if shownKeys[provider]}
+                      <EyeOff class="size-4" aria-hidden="true" />
+                    {:else}
+                      <Eye class="size-4" aria-hidden="true" />
+                    {/if}
+                  </Button>
+                </div>
+                {#if status?.source === 'database'}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onclick={() => clearSavedKey(provider)}
+                    disabled={saving}
+                    class="border-danger/25 text-danger hover:bg-danger/15 text-xs"
+                  >
+                    <Trash class="size-3.5" aria-hidden="true" />
+                    Limpar chave local
+                  </Button>
                 {/if}
-              </span>
-            {/if}
-          </div>
-          <div class="mt-2 flex gap-2">
-            <div class="relative flex-1">
-              <Input
-                id="apiKey"
-                type={showApiKey ? 'text' : 'password'}
-                bind:value={apiKeyInput}
-                autocomplete="off"
-                placeholder="sk-... (opcional se já definida no .env)"
-                class="h-10 rounded-xl pr-10"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onclick={() => (showApiKey = !showApiKey)}
-                aria-label={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
-                class="text-muted-foreground absolute top-1/2 right-2 -translate-y-1/2"
-              >
-                {#if showApiKey}
-                  <EyeOff class="size-4" aria-hidden="true" />
-                {:else}
-                  <Eye class="size-4" aria-hidden="true" />
-                {/if}
-              </Button>
+              </div>
             </div>
-            {#if settings?.apiKeySource === 'database'}
-              <Button
-                type="button"
-                variant="outline"
-                onclick={clearSavedKey}
-                disabled={saving}
-                class="border-danger/25 text-danger hover:bg-danger/15 text-xs"
-              >
-                <Trash class="size-3.5" aria-hidden="true" />
-                Limpar chave local
-              </Button>
-            {/if}
-          </div>
+          {/each}
         </div>
 
         <div class="mt-6 flex justify-end">

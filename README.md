@@ -1,14 +1,14 @@
 # Contrate-me
 
-A local-first, single-user workbench for tailoring résumés with AI. Give it a job posting (URL or pasted text) and it analyzes the requirements with the **DeepSeek API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
+A local-first, single-user workbench for tailoring résumés with AI. Give it a job posting (URL or pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
 
-Your data stays on your machine: profile and applications live in a local SQLite file, and the only outbound traffic is to the job site you point it at and the DeepSeek API.
+Your data stays on your machine: profile and applications live in a local SQLite file, and the only outbound traffic is to the job site you point it at and the API of the AI model you choose (DeepSeek or OpenAI).
 
 ## Features
 
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Cascading job extraction**: HTTP fetch with `schema.org/JobPosting` JSON-LD and Mozilla Readability, a headless Playwright fallback for JS-heavy sites, and a manual-paste prompt when a login wall or bot challenge blocks extraction.
-- **Truthful AI tailoring**: `deepseek-flash` with a selectable thinking level that leaves an inspectable reasoning trace. Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
+- **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
 - **Chat workspace**: talk to the AI about one application. It reads the job, compares it with your profile, asks what could prove more, drafts the résumé and applies the changes you ask for, with every version kept in the history.
 - **Word and PDF**: download the editable `.docx`, inspect its extracted text, and preview or download the PDF. The layout is Normal when the résumé fits on one page and switches to Compacto automatically when it passes one page; the section order is configurable.
 
@@ -16,7 +16,7 @@ Your data stays on your machine: profile and applications live in a local SQLite
 
 ```text
 Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, SQLite)
-                                                 ├──▶ DeepSeek API
+                                                 ├──▶ DeepSeek / OpenAI API
                                                  ├──▶ Job sites (SSRF-guarded scraper)
                                                  └──▶ LibreOffice Writer (optional local PDF export)
                      packages/shared: Zod schemas and domain helpers used by both apps
@@ -42,13 +42,13 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 
 - **Node.js** 22 and npm. [`mise`](https://mise.jdx.dev) is optional; `mise.toml` pins Node 22 and loads `.env`.
 - **LibreOffice Writer** with `soffice` on PATH for PDF export. Poppler’s `pdfinfo` is optional for the page count. Word export uses Node.js.
-- A **DeepSeek API key**.
+- A **DeepSeek API key** and an **OpenAI API key** for the automatic mode, or just one of them to use a single model.
 
 ### Setup
 
 ```bash
 npm install
-cp .env.example .env     # then set DEEPSEEK_API_KEY (or set it later in Configurações)
+cp .env.example .env     # then set DEEPSEEK_API_KEY or OPENAI_API_KEY (or set it later in Configurações)
 npm run dev              # shared build + API + web
 ```
 
@@ -103,7 +103,7 @@ Run `npm run check` before sending changes.
 ## Security notes
 
 - The scraper blocks non-HTTP(S) URLs and private, loopback, and link-local destinations.
-- The DeepSeek key is never returned by the API; the settings endpoint exposes only presence, source, and a masked value.
+- The provider keys are never returned by the API; the settings endpoint exposes only their source and a masked value.
 - `.env` and `data/` stay out of version control.
 
 ## Contributing

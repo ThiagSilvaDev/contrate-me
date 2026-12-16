@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import {
   DEFAULT_MODEL_CHOICE,
-  DeepSeekModelSchema,
+  AiModelSchema,
   ReasoningEffortSchema,
   legacyModelChoice,
-  type DeepSeekModel,
+  type ModelOption,
   type ReasoningEffort
 } from '@contrate-me/shared';
 
@@ -22,12 +22,14 @@ export interface AppConfig {
   artifactsDir: string;
   deepseekApiKey: string;
   deepseekBaseUrl: string;
-  deepseekDefaultModel: DeepSeekModel;
+  openaiApiKey: string;
+  openaiBaseUrl: string;
+  deepseekDefaultModel: ModelOption;
   deepseekDefaultReasoning: ReasoningEffort;
 }
 
 export function loadConfig(): AppConfig {
-  const parsedModel = DeepSeekModelSchema.safeParse(process.env.DEEPSEEK_DEFAULT_MODEL);
+  const parsedModel = AiModelSchema.safeParse(process.env.DEEPSEEK_DEFAULT_MODEL);
   // A discontinued model ID still selects its thinking level unless one is configured.
   const parsedReasoning = ReasoningEffortSchema.safeParse(
     process.env.DEEPSEEK_DEFAULT_REASONING ??
@@ -54,6 +56,8 @@ export function loadConfig(): AppConfig {
       /\/+$/,
       ''
     ),
+    openaiApiKey: (process.env.OPENAI_API_KEY || '').trim(),
+    openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
     deepseekDefaultModel: parsedModel.success ? parsedModel.data : DEFAULT_MODEL_CHOICE.model,
     deepseekDefaultReasoning: parsedReasoning.success
       ? parsedReasoning.data

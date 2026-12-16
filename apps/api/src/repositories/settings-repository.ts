@@ -1,11 +1,14 @@
 import { eq } from 'drizzle-orm';
 import {
   DEFAULT_TARGET_PAGES,
-  DeepSeekModelSchema,
+  AiModelSchema,
   ReasoningEffortSchema,
   legacyModelChoice,
+  normalizeModelChoice,
   normalizeSectionOrder,
   ResumeSectionKeySchema,
+  type AiProvider,
+  type ApiKeyStatus,
   type ModelChoice,
   type ResumeSectionKey,
   type SettingsResponse,
@@ -18,11 +21,17 @@ import { appSettings } from '../db/schema.js';
 
 export const SETTING_KEYS = {
   deepseekApiKey: 'deepseekApiKey',
+  openaiApiKey: 'openaiApiKey',
   defaultModel: 'defaultModel',
   defaultReasoning: 'defaultReasoning',
   defaultSectionOrder: 'default_section_order',
   targetPages: 'target_pages'
 } as const;
+
+const API_KEY_SETTINGS = {
+  deepseek: SETTING_KEYS.deepseekApiKey,
+  openai: SETTING_KEYS.openaiApiKey
+} as const satisfies Record<AiProvider, string>;
 
 const NO_TARGET_PAGES = 'none';
 
@@ -51,23 +60,42 @@ function maskKey(key: string): string {
   return `${key.slice(0, 5)}••••••${key.slice(-4)}`;
 }
 
-export function getEffectiveApiKey(db: AppDatabase, config: AppConfig): string {
-  const dbKey = getSettingValue(db, SETTING_KEYS.deepseekApiKey)?.trim();
-  if (dbKey) return dbKey;
-  return config.deepseekApiKey;
+function findApiKey(
+  db: AppDatabase,
+  config: AppConfig,
+  provider: AiProvider
+): { key: string; source: ApiKeyStatus['source'] } {
+  const dbKey = getSettingValue(db, API_KEY_SETTINGS[provider])?.trim();
+  if (dbKey) return { key: dbKey, source: 'database' };
+  const envKey = (provider === 'openai' ? config.openaiApiKey : config.deepseekApiKey).trim();
+  return { key: envKey, source: envKey ? 'env' : 'none' };
+}
+
+/** The provider's key: DB settings, then the environment; empty when there is none. */
+export function getEffectiveApiKey(
+  db: AppDatabase,
+  config: AppConfig,
+  provider: AiProvider
+): string {
+  return findApiKey(db, config, provider).key;
+}
+
+function apiKeyStatus(db: AppDatabase, config: AppConfig, provider: AiProvider): ApiKeyStatus {
+  const { key, source } = findApiKey(db, config, provider);
+  return { source, masked: key ? maskKey(key) : null };
 }
 
 /** The model choice new applications start with: DB settings, then the environment. */
 export function getEffectiveDefaultModel(db: AppDatabase, config: AppConfig): ModelChoice {
   const storedModel = getSettingValue(db, SETTING_KEYS.defaultModel);
-  const model = DeepSeekModelSchema.safeParse(storedModel);
+  const model = AiModelSchema.safeParse(storedModel);
   const reasoning = ReasoningEffortSchema.safeParse(
     getSettingValue(db, SETTING_KEYS.defaultReasoning) ?? legacyModelChoice(storedModel)?.reasoning
   );
-  return {
+  return normalizeModelChoice({
     model: model.success ? model.data : config.deepseekDefaultModel,
     reasoning: reasoning.success ? reasoning.data : config.deepseekDefaultReasoning
-  };
+  });
 }
 
 export function getDefaultSectionOrder(db: AppDatabase): ResumeSectionKey[] {
@@ -98,29 +126,16 @@ export function getTargetPages(db: AppDatabase): TargetPages {
 }
 
 export function getSettingsResponse(db: AppDatabase, config: AppConfig): SettingsResponse {
-  const dbKey = getSettingValue(db, SETTING_KEYS.deepseekApiKey)?.trim();
-  const envKey = config.deepseekApiKey.trim();
-
-  let apiKeySource: 'database' | 'env' | 'none' = 'none';
-  let maskedApiKey: string | null = null;
-  if (dbKey) {
-    apiKeySource = 'database';
-    maskedApiKey = maskKey(dbKey);
-  } else if (envKey) {
-    apiKeySource = 'env';
-    maskedApiKey = maskKey(envKey);
-  }
-
   const defaultChoice = getEffectiveDefaultModel(db, config);
   return {
     defaultModel: defaultChoice.model,
     defaultReasoning: defaultChoice.reasoning,
     defaultSectionOrder: getDefaultSectionOrder(db),
     targetPages: getTargetPages(db),
-    hasApiKey: apiKeySource !== 'none',
-    apiKeySource,
-    maskedApiKey,
-    deepseekBaseUrl: config.deepseekBaseUrl
+    apiKeys: {
+      deepseek: apiKeyStatus(db, config, 'deepseek'),
+      openai: apiKeyStatus(db, config, 'openai')
+    }
   };
 }
 
@@ -143,9 +158,13 @@ export function updateSettings(
     setSettingValue(db, SETTING_KEYS.targetPages, String(input.targetPages ?? NO_TARGET_PAGES));
   }
   if (input.clearStoredApiKey) {
-    deleteSettingValue(db, SETTING_KEYS.deepseekApiKey);
-  } else if (input.deepseekApiKey && input.deepseekApiKey.trim()) {
+    deleteSettingValue(db, API_KEY_SETTINGS[input.clearStoredApiKey]);
+  }
+  if (input.deepseekApiKey?.trim()) {
     setSettingValue(db, SETTING_KEYS.deepseekApiKey, input.deepseekApiKey.trim());
+  }
+  if (input.openaiApiKey?.trim()) {
+    setSettingValue(db, SETTING_KEYS.openaiApiKey, input.openaiApiKey.trim());
   }
 
   return getSettingsResponse(db, config);

@@ -17,7 +17,7 @@ import {
 } from './profile.js';
 import type { FullProfile } from './profile.js';
 import { AppliedInstructionSkillSchema, InstructionSkillIdsSchema } from './instruction-skills.js';
-import { DeepSeekModelSchema, ReasoningEffortSchema, withLegacyReasoning } from './ai-model.js';
+import { AiModelSchema, ReasoningEffortSchema, withLegacyReasoning } from './ai-model.js';
 
 export { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema, type ResumeSectionKey };
 
@@ -287,7 +287,7 @@ export const CreateApplicationInputSchema = z.preprocess(
         )
         .optional()
         .default(''),
-      model: DeepSeekModelSchema.optional(),
+      model: AiModelSchema.optional(),
       reasoning: ReasoningEffortSchema.optional(),
       instructionSkillIds: InstructionSkillIdsSchema.optional()
     })
@@ -298,7 +298,7 @@ export const CreateApplicationInputSchema = z.preprocess(
 
 /** Optional per-request model choice; omitted fields fall back to the application's. */
 const ModelChoiceInputSchema = z.object({
-  model: DeepSeekModelSchema.optional(),
+  model: AiModelSchema.optional(),
   reasoning: ReasoningEffortSchema.optional()
 });
 
@@ -460,7 +460,7 @@ export const ApplicationSummarySchema = z.object({
   matchScore: z.number().nullable(),
   pageCount: z.number().nullable(),
   densityPreset: DensityPresetSchema,
-  modelUsed: DeepSeekModelSchema,
+  modelUsed: AiModelSchema,
   reasoningUsed: ReasoningEffortSchema,
   status: ApplicationStatusSchema,
   hasPdf: z.boolean(),

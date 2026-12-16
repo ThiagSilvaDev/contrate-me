@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { z } from 'zod';
 import {
+  normalizeModelChoice,
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MIN_JOB_TEXT_LENGTH,
   buildResumeDataFromPlan,
@@ -104,7 +105,10 @@ function resolveModel(input: Partial<ModelChoice>, row: ApplicationRow): ModelCh
 }
 
 function withDefaults(input: Partial<ModelChoice>, fallback: ModelChoice): ModelChoice {
-  return { model: input.model ?? fallback.model, reasoning: input.reasoning ?? fallback.reasoning };
+  return normalizeModelChoice({
+    model: input.model ?? fallback.model,
+    reasoning: input.reasoning ?? fallback.reasoning
+  });
 }
 
 function modelColumns(choice: ModelChoice): Pick<ApplicationRow, 'modelUsed' | 'reasoningUsed'> {

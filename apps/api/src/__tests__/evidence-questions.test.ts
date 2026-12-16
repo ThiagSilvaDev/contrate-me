@@ -196,7 +196,7 @@ describe('evidenceQuestionsPrompt', () => {
     });
     const service = new DeepSeekService({
       getApiKey: () => 'sk-test',
-      baseUrl: 'https://api.deepseek.com',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
       clientFactory: () =>
         ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>
     });

@@ -1,10 +1,13 @@
-import type {
-  ApplicationSummary,
-  ApplicationTracking,
-  ApplicationTrackingStatus,
-  FullProfile,
-  HealthResponse,
-  SettingsResponse
+import {
+  modelProviders,
+  type AiProvider,
+  type ApplicationSummary,
+  type ApplicationTracking,
+  type ApplicationTrackingStatus,
+  type FullProfile,
+  type HealthResponse,
+  type ModelOption,
+  type SettingsResponse
 } from '@contrate-me/shared';
 import { api } from './api/index.js';
 import { evaluateProfileReadiness } from './readiness.js';
@@ -18,8 +21,17 @@ class AppStateStore {
   checkingSetup = $state(true);
 
   profileReadiness = $derived(evaluateProfileReadiness(this.profile));
-  apiKeyConfigured = $derived(this.settings ? this.settings.apiKeySource !== 'none' : null);
+  /** Whether the default model can run; null until the settings load. */
+  apiKeyConfigured = $derived(
+    this.settings ? this.missingKeys(this.settings.defaultModel).length === 0 : null
+  );
   profileLoaded = $derived(this.profile !== null);
+
+  /** Providers the model needs that have no key; empty until the settings load. */
+  missingKeys(model: ModelOption): AiProvider[] {
+    const keys = this.settings?.apiKeys;
+    return keys ? modelProviders(model).filter((provider) => keys[provider].source === 'none') : [];
+  }
 
   private profileRevision = 0;
   private settingsRevision = 0;

@@ -5,14 +5,14 @@ The API uses Fastify 5 and SQLite through Drizzle ORM and `better-sqlite3`. Its 
 ## Where changes belong
 
 - `src/routes/` validates input with shared Zod schemas, calls services, and shapes REST or SSE responses. Keep handlers thin.
-- `src/services/` owns application workflows, job scraping, DeepSeek integration and document export. Keep workflow logic independent of Fastify request and reply objects.
+- `src/services/` owns application workflows, job scraping, DeepSeek and OpenAI integration and document export. Keep workflow logic independent of Fastify request and reply objects.
 - `src/repositories/` owns SQLite queries and database row mapping. Put schema definitions, migrations, and seed data in `src/db/`.
 
 ## Invariants
 
 - In `src/services/ai/`, preserve the Master Profile's original language and tie each proposed rewrite to existing profile record IDs. Never invent employers, titles, dates, metrics, or skills.
 - Preserve the checks in `src/services/scraper/url-guard.ts` that block non-HTTP(S) URLs and private, loopback, or link-local destinations. Return `MANUAL_PASTE_REQUIRED` when a login wall or anti-bot challenge blocks extraction.
-- Keep `DEEPSEEK_API_KEY` out of API responses. `GET /api/settings` exposes only key presence, source, and a masked value.
+- Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/settings` exposes only each key's source and a masked value.
 
 ## Verification
 

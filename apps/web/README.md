@@ -38,7 +38,7 @@ Routing uses the History API (`src/lib/router.svelte.ts`).
 | `/analytics`         | `AnalyticsPage`            | Application metrics                                  |
 | `/profile`           | `ProfilePage`              | Edit the Master Profile                              |
 | `/template`          | `TemplatePage`             | Set the default résumé section order                 |
-| `/settings`          | `SettingsPage`             | DeepSeek key, default model, and service health      |
+| `/settings`          | `SettingsPage`             | Provider API keys, default model, and service health |
 
 ## Source layout
 

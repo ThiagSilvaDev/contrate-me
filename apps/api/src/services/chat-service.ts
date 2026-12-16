@@ -1,4 +1,5 @@
 import {
+  normalizeModelChoice,
   CHAT_HISTORY_WINDOW,
   applyManualPlanEdit,
   diffPlans,
@@ -253,6 +254,7 @@ export class ChatService {
       created = await this.deps.applications.createAndAnalyze({
         jobUrl: isUrl ? text : '',
         rawJobText: isUrl ? '' : text,
+        ...(input.model ? { model: input.model } : {}),
         ...(input.reasoning ? { reasoning: input.reasoning } : {})
       });
     } catch (err) {
@@ -262,7 +264,7 @@ export class ChatService {
     }
     const turn: Turn = {
       applicationId: created.id,
-      model: { model: 'deepseek-flash', reasoning: created.reasoningUsed },
+      model: { model: created.modelUsed, reasoning: created.reasoningUsed },
       signal,
       emit
     };
@@ -300,12 +302,13 @@ export class ChatService {
   ): Promise<void> {
     const applicationId = row.id;
     this.ensureInitialCheckpoint(applicationId);
+    const stored = applicationRepo.rowModelChoice(row);
     const turn: Turn = {
       applicationId,
-      model: {
-        model: 'deepseek-flash',
-        reasoning: input.reasoning ?? applicationRepo.rowModelChoice(row).reasoning
-      },
+      model: normalizeModelChoice({
+        model: input.model ?? stored.model,
+        reasoning: input.reasoning ?? stored.reasoning
+      }),
       signal,
       emit
     };
@@ -390,7 +393,7 @@ export class ChatService {
 
     if (!rowFit(row)) {
       this.status(turn, 'assessing', 'Comparando a vaga com o seu Perfil mestre…');
-      const detail = await applications.assessFit(id, { reasoning: turn.model.reasoning });
+      const detail = await applications.assessFit(id, turn.model);
       // The stage is already stored, so its card is posted even if the user stopped.
       const fit = detail.fitAssessment!;
       this.post(turn, { role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
@@ -403,9 +406,7 @@ export class ChatService {
     let questions = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions;
     if (!questions) {
       this.status(turn, 'questions', 'Procurando o que vale perguntar a você…');
-      const detail = await applications.generateEvidenceQuestions(id, {
-        reasoning: turn.model.reasoning
-      });
+      const detail = await applications.generateEvidenceQuestions(id, turn.model);
       questions = detail.evidenceQuestions?.questions ?? [];
     }
     const open = questions.filter(({ answer }) => !answer.trim());
@@ -438,7 +439,7 @@ export class ChatService {
     const before = this.requireRow(id);
     const previousPlan = this.rowPlan(before);
     const beforeCheckpoint = chatRepo.latestCheckpoint(db, id);
-    const detail = await applications.proposeTailoring(id, { reasoning: turn.model.reasoning });
+    const detail = await applications.proposeTailoring(id, turn.model);
     if (turn.signal.aborted) {
       // The proposal is already stored: put the previous plan back.
       applicationRepo.updateById(db, id, {
@@ -566,7 +567,7 @@ export class ChatService {
     }
     if (result.action === 'reassess') {
       this.status(turn, 'assessing', 'Refazendo o diagnóstico…');
-      const detail = await applications.assessFit(id, { reasoning: turn.model.reasoning });
+      const detail = await applications.assessFit(id, turn.model);
       this.check(turn);
       const assessed = detail.fitAssessment!;
       this.post(turn, { role: 'note', text: fitText(assessed), cards: [fitCard(assessed)] });
@@ -575,9 +576,7 @@ export class ChatService {
     if (result.action === 'ask_questions') {
       if (!fit) return this.continuePipeline(turn);
       this.status(turn, 'questions', 'Procurando o que vale perguntar a você…');
-      const detail = await applications.generateEvidenceQuestions(id, {
-        reasoning: turn.model.reasoning
-      });
+      const detail = await applications.generateEvidenceQuestions(id, turn.model);
       this.check(turn);
       const open = (detail.evidenceQuestions?.questions ?? []).filter(
         ({ answer }) => !answer.trim()
@@ -611,7 +610,7 @@ export class ChatService {
           const detail = await this.deps.applications.polishEvidenceAnswer(
             turn.applicationId,
             questionId,
-            { answer, reasoning: turn.model.reasoning }
+            { answer, ...turn.model }
           );
           return { questionId, detail };
         } catch {

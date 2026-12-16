@@ -218,7 +218,7 @@ Preconditions enforced by `ApplicationService`:
 | Generate            | Approved plan for an existing application                                                  | 400 / 500                                                                  |
 | Download DOCX / PDF | `docxPath` / `pdfPath` present                                                             | 404                                                                        |
 
-Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `deepseek-flash` with reasoning `off`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
+Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `auto`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
 
 Density on generate: a request `densityPreset` wins. Otherwise the résumé is rendered in `normal` and, when the PDF has more than one page, rendered again in `compact`, whatever its page count then. Without a PDF page count (export failed or unknown), `estimateResumePages` decides. Each generation decides again, so a shorter résumé returns to `normal`.
 
@@ -304,8 +304,8 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.7 Settings
 
-- `defaultModel` is always `deepseek-flash` (stored `deepseek-v4-pro` values migrate to it); `defaultReasoning` ∈ {`off`, `low`, `high`, `max`}.
-- API key source is reported as `database | env | none`; the key itself is never returned (only `hasApiKey` and a masked value).
+- `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
+- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. `apiKeys` reports each source as `database | env | none` and a masked value; the key itself is never returned.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
 
 ### 4.8 Instruction skills

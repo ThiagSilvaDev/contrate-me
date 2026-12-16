@@ -103,6 +103,28 @@ describe('Chat routes', () => {
     expect(list.json()).toEqual([]);
   });
 
+  it('runs every step of a turn on the chosen model and keeps it for the next ones', async () => {
+    const sol = { model: 'gpt-6.2-sol', reasoning: 'medium' };
+    const events = await send('/api/applications/chat', { text: JOB_TEXT, ...sol });
+    const id = messagesOf(events)[0]!.applicationId;
+    expect(vi.mocked(ctx.deepseek.analyzeJob).mock.calls.at(-1)![1]).toEqual(sol);
+    expect(vi.mocked(ctx.deepseek.assessFit).mock.calls.at(-1)![2]).toEqual(sol);
+    expect(vi.mocked(ctx.deepseek.askEvidenceQuestions).mock.calls.at(-1)![3]).toEqual(sol);
+
+    await send(`/api/applications/${id}/chat`, { command: 'proceed' });
+    expect(vi.mocked(ctx.deepseek.proposeTailoring).mock.calls.at(-1)![2]).toEqual(sol);
+
+    // Switching only the model adjusts a level the new one does not offer.
+    await send(`/api/applications/${id}/chat`, {
+      text: 'encurte o resumo',
+      model: 'deepseek-flash'
+    });
+    expect(vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)![1]).toEqual({
+      model: 'deepseek-flash',
+      reasoning: 'high'
+    });
+  });
+
   it('turns answers into profile suggestions, drafts, edits, restores and exports', async () => {
     const { id } = await startApplication();
 

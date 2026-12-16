@@ -53,6 +53,48 @@ describe('Health and settings routes', () => {
     expect(proRes.json()).toMatchObject({ defaultModel: 'deepseek-flash' });
   });
 
+  it('stores one key per provider and never returns them', async () => {
+    const put = (payload: object) =>
+      ctx.app.inject({ method: 'PUT', url: '/api/settings', payload });
+    const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
+    expect(initial.json().apiKeys).toMatchObject({
+      deepseek: { source: 'env' },
+      openai: { source: 'none', masked: null }
+    });
+
+    const saved = await put({ openaiApiKey: 'sk-proj-secret-1234' });
+    expect(saved.json().apiKeys).toMatchObject({
+      deepseek: { source: 'env' },
+      openai: { source: 'database', masked: 'sk-pr••••••1234' }
+    });
+    expect(saved.body).not.toContain('sk-proj-secret-1234');
+
+    await put({ deepseekApiKey: 'sk-deepseek-5678' });
+    const cleared = await put({ clearStoredApiKey: 'openai' });
+    expect(cleared.json().apiKeys).toMatchObject({
+      deepseek: { source: 'database' },
+      openai: { source: 'none' }
+    });
+  });
+
+  it('keeps the default thinking level within what the model offers', async () => {
+    const put = async (payload: object) =>
+      (await ctx.app.inject({ method: 'PUT', url: '/api/settings', payload })).json();
+    expect(await put({ defaultModel: 'gpt-6.2-sol' })).toMatchObject({
+      defaultModel: 'gpt-6.2-sol',
+      defaultReasoning: 'medium'
+    });
+    expect(await put({ defaultModel: 'auto' })).toMatchObject({
+      defaultModel: 'auto',
+      defaultReasoning: 'off'
+    });
+    await put({ defaultModel: 'gpt-6.2-sol' });
+    expect(await put({ defaultReasoning: 'max' })).toMatchObject({ defaultReasoning: 'high' });
+    expect(await put({ defaultModel: 'deepseek-flash', defaultReasoning: 'medium' })).toMatchObject(
+      { defaultModel: 'deepseek-flash', defaultReasoning: 'high' }
+    );
+  });
+
   it('persists and normalizes defaultSectionOrder via PUT and GET /api/settings', async () => {
     const initialRes = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
     expect(initialRes.statusCode).toBe(200);

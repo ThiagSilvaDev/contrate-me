@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import {
   AssessFitInputSchema,
-  DeepSeekModelSchema,
+  AiModelSchema,
   applicationPhase,
   applicationStage,
   BulletInputSchema,
@@ -555,9 +555,10 @@ describe('migrate_deepseek_models migration', () => {
         { id: 'chat', model_used: 'deepseek-flash', reasoning_used: 'off' },
         { id: 'reasoner', model_used: 'deepseek-flash', reasoning_used: 'high' }
       ]);
+      // Migration 19 then moves the saved default, but not the applications, to `auto`.
       expect(migrated.settings).toEqual([
-        { key: 'defaultModel', value: 'deepseek-flash' },
-        { key: 'defaultReasoning', value: 'high' }
+        { key: 'defaultModel', value: 'auto' },
+        { key: 'defaultReasoning', value: 'off' }
       ]);
 
       sqlite.pragma('user_version = 14');
@@ -577,8 +578,8 @@ describe('migrate_deepseek_models migration', () => {
       model: 'deepseek-flash',
       reasoning: 'low'
     });
-    expect(DeepSeekModelSchema.parse('deepseek-chat')).toBe('deepseek-flash');
-    expect(DeepSeekModelSchema.safeParse('gpt-4').success).toBe(false);
+    expect(AiModelSchema.parse('deepseek-chat')).toBe('deepseek-flash');
+    expect(AiModelSchema.safeParse('gpt-4').success).toBe(false);
   });
 });
 

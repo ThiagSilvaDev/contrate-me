@@ -3,8 +3,11 @@ import { z, ZodError } from 'zod';
 import {
   JobAnalysisSchema,
   MAX_JOB_TEXT_LENGTH,
+  MODEL_INFO,
   NO_REFINEMENT_CHANGES_NOTE,
+  PROVIDER_LABELS,
   applyResumeEdits,
+  stepModel,
   normalizeLookupKey,
   fitFromPlan,
   planContentSize,
@@ -13,12 +16,14 @@ import {
   resolveProposalText,
   resumeWordBudget,
   withPlanHeadline,
+  type AiProvider,
   type ChatReference,
   type ChatRole,
   type ModelChoice,
   type DensityPreset,
   type EvidenceQuestion,
   type EvidenceSuggestion,
+  type StepModel,
   type FitAssessment,
   type FullProfile,
   type JobAnalysis,
@@ -330,25 +335,43 @@ export function extractJsonString(raw: string): string {
 
 /** Output budget: thinking spends tokens before the answer, and the retry gets double. */
 const MAX_TOKENS = { thinking: 16384, direct: 8192 } as const;
+/** OpenAI counts thinking against this cap and suggests reserving at least 25k for it. */
+const OPENAI_MAX_TOKENS = 32768;
+
+const API_KEY_ENV: Readonly<Record<AiProvider, string>> = {
+  deepseek: 'DEEPSEEK_API_KEY',
+  openai: 'OPENAI_API_KEY'
+};
 
 type CompletionRequest = Omit<
   OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
   'reasoning_effort'
 > & {
-  thinking: { type: 'enabled' | 'disabled' };
+  /** DeepSeek only. */
+  thinking?: { type: 'enabled' | 'disabled' };
   reasoning_effort?: Exclude<ModelChoice['reasoning'], 'off'>;
 };
 
 /**
- * One JSON-mode request. DeepSeek's thinking mode is a request parameter and
+ * One JSON-mode request. OpenAI always thinks, so it only gets the effort and its
+ * own output cap: it takes neither `thinking` nor sampling settings. DeepSeek's thinking mode is a request parameter and
  * ignores sampling settings, so temperature is only sent with thinking off.
  * The schema is still validated locally in both modes.
  */
 export function completionRequest(
-  { model, reasoning }: ModelChoice,
+  { model, reasoning }: StepModel,
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   retry: boolean
 ): CompletionRequest {
+  if (MODEL_INFO[model].provider === 'openai') {
+    return {
+      model,
+      messages,
+      max_completion_tokens: retry ? OPENAI_MAX_TOKENS * 2 : OPENAI_MAX_TOKENS,
+      response_format: { type: 'json_object' },
+      ...(reasoning === 'off' ? {} : { reasoning_effort: reasoning })
+    };
+  }
   const thinking = reasoning !== 'off';
   const budget = thinking ? MAX_TOKENS.thinking : MAX_TOKENS.direct;
   return {
@@ -363,22 +386,23 @@ export function completionRequest(
 }
 
 export interface DeepSeekServiceOptions {
-  getApiKey: () => string;
-  baseUrl: string;
+  getApiKey: (provider: AiProvider) => string;
+  baseUrls: Readonly<Record<AiProvider, string>>;
   clientFactory?: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
   /** Clock for the reference date sent with assessments; defaults to the system clock. */
   now?: () => Date;
 }
 
+/** Runs every AI step on the model the user's choice gives it (`stepModel`). */
 export class DeepSeekService implements DeepSeekClientInterface {
-  private readonly getApiKey: () => string;
-  private readonly baseUrl: string;
+  private readonly getApiKey: (provider: AiProvider) => string;
+  private readonly baseUrls: Readonly<Record<AiProvider, string>>;
   private readonly clientFactory: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
   private readonly now: () => Date;
 
   constructor(options: DeepSeekServiceOptions) {
     this.getApiKey = options.getApiKey;
-    this.baseUrl = options.baseUrl;
+    this.baseUrls = options.baseUrls;
     this.now = options.now ?? (() => new Date());
     this.clientFactory =
       options.clientFactory ??
@@ -389,27 +413,28 @@ export class DeepSeekService implements DeepSeekClientInterface {
         }));
   }
 
-  private getClient(): Pick<OpenAI, 'chat'> {
-    const apiKey = this.getApiKey().trim();
+  private getClient(provider: AiProvider): Pick<OpenAI, 'chat'> {
+    const apiKey = this.getApiKey(provider).trim();
     if (!apiKey) {
       throw Object.assign(
         new Error(
-          'Chave da DeepSeek API não configurada. Defina DEEPSEEK_API_KEY no arquivo .env ou na tela de Configurações.'
+          `Chave da ${PROVIDER_LABELS[provider]} API não configurada. Defina ${API_KEY_ENV[provider]} no arquivo .env ou na tela de Configurações.`
         ),
         { statusCode: 400, code: 'MISSING_API_KEY' }
       );
     }
-    return this.clientFactory(apiKey, this.baseUrl);
+    return this.clientFactory(apiKey, this.baseUrls[provider]);
   }
 
   private async completeJson<T extends z.ZodTypeAny>(
-    model: ModelChoice,
+    model: StepModel,
     systemPrompt: string,
     userPrompt: string,
     schema: T,
     retryFeedback?: (data: z.infer<T>) => string | undefined
   ): Promise<{ data: z.infer<T>; reasoningContent?: string; previous?: z.infer<T> }> {
-    const client = this.getClient();
+    const { provider } = MODEL_INFO[model.model];
+    const client = this.getClient(provider);
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
@@ -488,7 +513,9 @@ export class DeepSeekService implements DeepSeekClientInterface {
 
     // The improvement retry failed: the first valid answer still stands.
     if (first) return first;
-    throw new Error(`DeepSeek não retornou JSON válido após retry: ${lastError}`);
+    throw new Error(
+      `${PROVIDER_LABELS[provider]} não retornou JSON válido após retry: ${lastError}`
+    );
   }
 
   /** Citable years of experience, from the same projected profile the guard checks. */
@@ -498,7 +525,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
 
   async analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis> {
     const { data } = await this.completeJson(
-      model,
+      stepModel('analyzeJob', model),
       analyzeJobPrompt,
       JSON.stringify({ jobDescription: rawJobText.slice(0, MAX_JOB_TEXT_LENGTH) }),
       JobAnalysisSchema
@@ -534,7 +561,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     // Payload order in every step: profile first (shared cache prefix across calls),
     // job data next, and the most task-specific fields last.
     const { data, reasoningContent } = await this.completeJson(
-      model,
+      stepModel('assessFit', model),
       assessFitPrompt,
       JSON.stringify({
         masterProfile,
@@ -572,7 +599,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       })
     );
     const { data } = await this.completeJson(
-      model,
+      stepModel('askEvidenceQuestions', model),
       evidenceQuestionsPrompt,
       JSON.stringify({ masterProfile, jobAnalysis, requirements }),
       evidenceQuestionsSchema
@@ -606,7 +633,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       return record ? [record.label, ...record.bullets] : [];
     };
     const { data } = await this.completeJson(
-      model,
+      stepModel('polishEvidenceAnswer', model),
       polishEvidenceAnswerPrompt,
       JSON.stringify({
         question: {
@@ -670,7 +697,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       answers
     );
     const { data, reasoningContent, previous } = await this.completeJson(
-      model,
+      stepModel('proposeTailoring', model),
       proposeTailoringPrompt,
       JSON.stringify({
         masterProfile,
@@ -723,7 +750,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       answers
     );
     const { data, reasoningContent, previous } = await this.completeJson(
-      model,
+      stepModel('proposeTailoring', model),
       proposeFromFitPrompt,
       JSON.stringify({
         masterProfile,
@@ -786,7 +813,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     );
 
     const { data, previous } = await this.completeJson(
-      model,
+      stepModel('chatTurn', model),
       chatTurnPrompt,
       JSON.stringify({
         masterProfile: projected,
@@ -900,7 +927,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const original = comparable(currentPlan);
 
     const { data, reasoningContent, previous } = await this.completeJson(
-      model,
+      stepModel('refineTailoring', model),
       refineTailoringPrompt,
       JSON.stringify({
         masterProfile,

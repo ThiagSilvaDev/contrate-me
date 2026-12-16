@@ -4,10 +4,11 @@ import {
   AppliedInstructionSkillSnapshotSchema,
   ApplicationOutcomeSchema,
   DEFAULT_MODEL_CHOICE,
-  DeepSeekModelSchema,
+  AiModelSchema,
   EvidenceQuestionSetSchema,
   JobAnalysisSchema,
   ReasoningEffortSchema,
+  normalizeModelChoice,
   fitMatchScore,
   planMatchScore
 } from '@contrate-me/shared';
@@ -95,12 +96,12 @@ export function appliedInstructionSkillSnapshots(
 export function rowModelChoice(
   row: Pick<ApplicationRow, 'modelUsed' | 'reasoningUsed'>
 ): ModelChoice {
-  const model = DeepSeekModelSchema.safeParse(row.modelUsed);
+  const model = AiModelSchema.safeParse(row.modelUsed);
   const reasoning = ReasoningEffortSchema.safeParse(row.reasoningUsed);
-  return {
+  return normalizeModelChoice({
     model: model.success ? model.data : DEFAULT_MODEL_CHOICE.model,
     reasoning: reasoning.success ? reasoning.data : DEFAULT_MODEL_CHOICE.reasoning
-  };
+  });
 }
 
 function parseOutcome(value: string | null): ApplicationOutcome | null {

@@ -32,6 +32,8 @@ export async function createTestApp(): Promise<TestAppContext> {
     artifactsDir: tempArtifactsDir,
     deepseekApiKey: 'sk-env-test',
     deepseekBaseUrl: 'https://api.deepseek.com',
+    openaiApiKey: '',
+    openaiBaseUrl: 'https://api.openai.com/v1',
     deepseekDefaultModel: 'deepseek-flash',
     deepseekDefaultReasoning: 'off'
   };

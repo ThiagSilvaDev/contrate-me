@@ -112,7 +112,7 @@
         value={model}
         onchange={onModelChange}
         disabled={running}
-        ariaLabel="Raciocínio da IA"
+        ariaLabel="Modelo e raciocínio da IA"
         class="h-8 min-w-0 border-0 shadow-none"
       />
       <span class="text-muted-foreground hidden flex-1 truncate text-[11px] sm:block">

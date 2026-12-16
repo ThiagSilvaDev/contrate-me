@@ -46,8 +46,8 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
   const deepseek =
     options.deepseek ??
     new DeepSeekService({
-      getApiKey: () => getEffectiveApiKey(dbHandle.db, config),
-      baseUrl: config.deepseekBaseUrl
+      getApiKey: (provider) => getEffectiveApiKey(dbHandle.db, config, provider),
+      baseUrls: { deepseek: config.deepseekBaseUrl, openai: config.openaiBaseUrl }
     });
 
   const applicationService = new ApplicationService({

@@ -522,6 +522,18 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
           ON application_checkpoints (application_id, seq);
       `);
     }
+  },
+  {
+    version: 19,
+    name: 'default_to_auto_model',
+    // `auto` picks the model per step and becomes the default for new applications;
+    // existing applications keep the model they were created with.
+    up: (sqlite) => {
+      sqlite.exec(`
+        UPDATE app_settings SET value = 'auto' WHERE key = 'defaultModel';
+        UPDATE app_settings SET value = 'off' WHERE key = 'defaultReasoning';
+      `);
+    }
   }
 ];
 

@@ -3,6 +3,7 @@
   import {
     DEFAULT_MODEL_CHOICE,
     DEFAULT_RESUME_SECTION_ORDER,
+    PROVIDER_LABELS,
     type ApplicationDetail,
     type ApplicationTrackingStatus,
     type ChatCheckpoint,
@@ -93,9 +94,12 @@
 
   const profile = $derived<FullProfile | null>(appState.profile);
   const readiness = $derived(evaluateProfileReadiness(profile));
+  const missingKeys = $derived(
+    appState.missingKeys(model.model).map((provider) => PROVIDER_LABELS[provider])
+  );
   const blockedReason = $derived(
-    appState.apiKeyConfigured === false
-      ? 'Configure a chave da DeepSeek API em Configurações para usar a IA.'
+    missingKeys.length
+      ? `Configure a chave da API (${missingKeys.join(' e ')}) em Configurações ou escolha outro modelo.`
       : !readiness.isReadyForApplications
         ? 'Complete seu Perfil mestre para usar a IA.'
         : null
@@ -144,7 +148,7 @@
         : [null, null];
       if (token !== loadSeq) return;
       model = {
-        model: 'deepseek-flash',
+        model: detail?.modelUsed ?? settings.defaultModel,
         reasoning: detail?.reasoningUsed ?? settings.defaultReasoning
       };
       if (detail && thread) {
@@ -291,10 +295,10 @@
     if (!loadedId) pendingText = text;
     await scrollToBottom();
     if (!loadedId) {
-      await runTurn({ text: isJobUrl(text) ? text.trim() : text, reasoning: model.reasoning });
+      await runTurn({ text: isJobUrl(text) ? text.trim() : text, ...model });
       return;
     }
-    await runTurn({ text, references: attached, reasoning: model.reasoning });
+    await runTurn({ text, references: attached, ...model });
   }
 
   function stop() {
@@ -328,7 +332,7 @@
       });
       if (!confirmed) return;
     }
-    void runTurn({ command: 'generate', reasoning: model.reasoning });
+    void runTurn({ command: 'generate', ...model });
   }
 
   async function restoreFromHistory(checkpoint: ChatCheckpoint) {
@@ -363,7 +367,7 @@
       if (text) void send(text);
       return;
     }
-    void runTurn({ retry: true, reasoning: model.reasoning });
+    void runTurn({ retry: true, ...model });
   }
 
   function applyMutation(result: {
@@ -609,7 +613,7 @@
                 isLatestDocuments={message.id === latestDocumentsId}
                 onUndo={(checkpointId) => void restore(checkpointId)}
                 onRetry={retry}
-                onProceed={() => void runTurn({ command: 'proceed', reasoning: model.reasoning })}
+                onProceed={() => void runTurn({ command: 'proceed', ...model })}
                 onAnswer={answerQuestion}
                 onOpenPanel={openPanel}
                 onGenerate={() => void generate()}

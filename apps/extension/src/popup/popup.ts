@@ -1,9 +1,9 @@
 import {
-  DEEPSEEK_MODELS,
+  MODEL_OPTIONS,
   MAX_JOB_TEXT_LENGTH,
   MIN_JOB_TEXT_LENGTH,
   REASONING_EFFORTS,
-  type DeepSeekModel,
+  type ModelOption,
   type ModelChoice,
   type ReasoningEffort
 } from '@contrate-me/shared';
@@ -17,10 +17,10 @@ import type {
 /** Option values are `model:reasoning`; an empty value means the app's default. */
 function parseModelChoice(value: string): ModelChoice | undefined {
   const [model, reasoning] = value.split(':');
-  const isModel = (DEEPSEEK_MODELS as readonly string[]).includes(model ?? '');
+  const isModel = (MODEL_OPTIONS as readonly string[]).includes(model ?? '');
   const isReasoning = (REASONING_EFFORTS as readonly string[]).includes(reasoning ?? '');
   return isModel && isReasoning
-    ? { model: model as DeepSeekModel, reasoning: reasoning as ReasoningEffort }
+    ? { model: model as ModelOption, reasoning: reasoning as ReasoningEffort }
     : undefined;
 }
 

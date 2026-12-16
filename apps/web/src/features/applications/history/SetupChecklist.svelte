@@ -55,7 +55,7 @@
       </div>
     </button>
 
-    <!-- Step 2: DeepSeek API -->
+    <!-- Step 2: AI provider key -->
     <button
       type="button"
       onclick={() => onNavigate('/settings')}
@@ -71,7 +71,7 @@
         <TriangleExclamationPoint class="text-warning mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       {/if}
       <div class="min-w-0">
-        <p class="text-foreground text-xs font-semibold">DeepSeek API Key</p>
+        <p class="text-foreground text-xs font-semibold">Chave da API de IA</p>
         <p class="text-muted-foreground mt-0.5 text-[11px]">
           {apiKeyConfigured ? 'Chave configurada e pronta' : 'Clique para adicionar sua chave'}
         </p>

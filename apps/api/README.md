@@ -1,6 +1,6 @@
 # @contrate-me/api
 
-The backend for Contrate-me. It is a Fastify 5 server backed by SQLite (`better-sqlite3` + Drizzle ORM). It owns persistence, job-posting extraction, DeepSeek orchestration, and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
+The backend for Contrate-me. It is a Fastify 5 server backed by SQLite (`better-sqlite3` + Drizzle ORM). It owns persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
 
 For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) and [docs/DOMAIN.md](../../docs/DOMAIN.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
 
@@ -12,7 +12,7 @@ Run from the repository root (Node 22, via `mise` or your own install):
 npm run dev:api     # build shared contracts, then start with tsx watch
 ```
 
-The server listens on `127.0.0.1:3001` by default. It uses `soffice` from LibreOffice Writer for PDF export, `pdfinfo` for the optional page count, and a DeepSeek key for AI features.
+The server listens on `127.0.0.1:3001` by default. It uses `soffice` from LibreOffice Writer for PDF export, `pdfinfo` for the optional page count, and a DeepSeek or OpenAI key for AI features.
 
 Workspace scripts (use `-w @contrate-me/api` from the root):
 
@@ -34,16 +34,18 @@ Public LinkedIn job URLs are parsed in-process with `cheerio` (`src/services/scr
 
 Settings are read from the repository-root `.env` (see [`.env.example`](../../.env.example)). Relative paths resolve against the repository root.
 
-| Variable                     | Default                    | Purpose                               |
-| :--------------------------- | :------------------------- | :------------------------------------ |
-| `PORT`                       | `3001`                     | HTTP port                             |
-| `HOST`                       | `127.0.0.1`                | Bind address                          |
-| `DATABASE_PATH`              | `./data/contrate-me.db`    | SQLite file (`:memory:` is supported) |
-| `ARTIFACTS_DIR`              | `./data/artifacts`         | Generated Word and PDF storage        |
-| `DEEPSEEK_API_KEY`           | _(empty)_                  | DeepSeek key; can also be set in-app  |
-| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com` | OpenAI-compatible endpoint            |
-| `DEEPSEEK_DEFAULT_MODEL`     | `deepseek-flash`           | The only supported model              |
-| `DEEPSEEK_DEFAULT_REASONING` | `off`                      | `off`, `low`, `high` or `max`         |
+| Variable                     | Default                     | Purpose                                            |
+| :--------------------------- | :-------------------------- | :------------------------------------------------- |
+| `PORT`                       | `3001`                      | HTTP port                                          |
+| `HOST`                       | `127.0.0.1`                 | Bind address                                       |
+| `DATABASE_PATH`              | `./data/contrate-me.db`     | SQLite file (`:memory:` is supported)              |
+| `ARTIFACTS_DIR`              | `./data/artifacts`          | Generated Word and PDF storage                     |
+| `DEEPSEEK_API_KEY`           | _(empty)_                   | DeepSeek key; can also be set in-app               |
+| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  | OpenAI-compatible endpoint                         |
+| `DEEPSEEK_DEFAULT_MODEL`     | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`          |
+| `DEEPSEEK_DEFAULT_REASONING` | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high` |
+| `OPENAI_API_KEY`             | _(empty)_                   | OpenAI key; can also be set in-app                 |
+| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` | OpenAI endpoint                                    |
 
 `GET /api/settings` never returns the key itself, only whether it is present, where it came from, and a masked value.
 
@@ -57,7 +59,7 @@ src/
 ├── routes/             # Thin HTTP/SSE handlers: validate with shared Zod schemas, call services
 ├── services/
 │   ├── application-service.ts  # Workflow orchestration (scrape → analyze → propose → refine → generate)
-│   ├── ai/                     # DeepSeek client, prompts, evidence guard, plan patcher, requirement scoring
+│   ├── ai/                     # DeepSeek/OpenAI client, prompts, evidence guard, plan patcher, requirement scoring
 │   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
 │   ├── documents/              # DOCX rendering, text extraction, and PDF export
 │   └── artifact-storage.ts
@@ -90,7 +92,7 @@ All endpoints are under `/api`. Request and response contracts are defined by th
 | `POST`           | `/api/applications/:id/evidence-questions`                            | Ask questions whose answers could add evidence (needs a diagnosis) |
 | `PATCH`          | `/api/applications/:id/evidence-questions/:questionId`                | Save the user's answer                                             |
 | `POST`           | `/api/applications/:id/evidence-questions/:questionId/add-to-profile` | Append the user's edited text to the profile as a bullet or skill  |
-| `POST`           | `/api/applications/:id/propose`                                       | Generate tailoring proposal with DeepSeek                          |
+| `POST`           | `/api/applications/:id/propose`                                       | Generate tailoring proposal with AI                                |
 | `PATCH`          | `/api/applications/:id/plan`                                          | Save review decisions                                              |
 | `POST`           | `/api/applications/:id/refine`                                        | Refine the proposal from a natural-language instruction            |
 | `POST`           | `/api/applications/:id/generate`                                      | Generate DOCX and optionally PDF (SSE progress)                    |
@@ -113,7 +115,7 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 - **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
 - **Answers enter the profile only by user action**: evidence questions are suggestions. `add-to-profile` stores only the text in its request body, and nothing reruns the diagnosis or proposal afterwards.
 - **Skills never authorize facts**: instruction skills reach only the proposal and refinement prompts, as `instructionSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
-- **Secrets**: the DeepSeek key never appears in API responses.
+- **Secrets**: the provider keys never appear in API responses.
 
 ## Testing
 
