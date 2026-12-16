@@ -28,9 +28,11 @@
   interface Props {
     item: Pick<ApplicationSummary, 'status' | 'tracking' | 'hasPdf' | 'hasDocx'>;
     onTrack: (status: ApplicationTrackingStatus) => Promise<void>;
+    /** Without the stage's color, where a list does not need it to be told apart. */
+    quiet?: boolean;
   }
 
-  let { item, onTrack }: Props = $props();
+  let { item, onTrack, quiet = false }: Props = $props();
 
   const stageIcons: Record<ApplicationStage, typeof Pencil> = {
     draft: Pencil,
@@ -53,7 +55,7 @@
   const Icon = $derived(stageIcons[stage]);
   const model = $derived(statusMenuModel(item));
   const labelClass = $derived(
-    `inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${presentation.tone.text}`
+    `inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${quiet ? 'text-muted-foreground' : presentation.tone.text}`
   );
 
   async function choose(target: ApplicationTrackingStatus) {

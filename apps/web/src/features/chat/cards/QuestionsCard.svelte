@@ -33,12 +33,12 @@
       ? 'Enviar respostas e atualizar o currículo'
       : answers.length
         ? 'Enviar respostas e continuar'
-        : 'Pode seguir sem responder'
+        : 'Seguir sem responder'
   );
 </script>
 
 <form
-  class="border-border bg-card space-y-4 rounded-2xl border p-4 text-sm"
+  class="border-border bg-card space-y-4 rounded-xl border p-4 text-sm"
   data-chat-card="questions"
   onsubmit={(event) => {
     event.preventDefault();
@@ -51,7 +51,7 @@
       <li class="flex gap-2">
         <span
           class={[
-            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium',
+            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums',
             done ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'
           ]}
         >
@@ -71,7 +71,7 @@
           {/if}
           {#if open && !done}
             <Textarea
-              class="mt-2 min-h-10"
+              class="bg-card mt-2 min-h-10 rounded-lg"
               rows={1}
               autosize
               maxlength={MAX_EVIDENCE_ANSWER_LENGTH}

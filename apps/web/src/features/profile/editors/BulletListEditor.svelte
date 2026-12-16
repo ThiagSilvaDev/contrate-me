@@ -20,7 +20,7 @@
     bullets = $bindable<T[]>(),
     onAdd,
     label,
-    addLabel = 'Adicionar bullet',
+    addLabel = 'Adicionar tópico',
     contentPlaceholder = '',
     minBullets = 0,
     spacingClass = 'mt-4 space-y-2',
@@ -29,8 +29,8 @@
 
   async function removeBullet(bullet: T) {
     const confirmed = await confirmDialog.ask({
-      title: 'Remover bullet',
-      message: 'Tem certeza que deseja remover este bullet?',
+      title: 'Remover tópico',
+      message: 'Tem certeza que deseja remover este tópico?',
       confirmLabel: 'Remover'
     });
     if (!confirmed) return;
@@ -65,7 +65,7 @@
           variant="ghost"
           size="icon-sm"
           onclick={() => removeBullet(bullet)}
-          aria-label="Remover bullet"
+          aria-label="Remover tópico"
           class="text-muted-foreground hover:bg-danger/15 hover:text-danger shrink-0"
         >
           <Trash class="size-4" />

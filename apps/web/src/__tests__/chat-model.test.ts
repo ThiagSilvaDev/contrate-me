@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { undoneChanges } from '@contrate-me/shared';
 import type {
   ApplicationDetail,
   ChatMessage,
@@ -15,6 +16,7 @@ import {
   latestChangesCard,
   latestDocumentsMessageId,
   openQuestionsMessageId,
+  pipelineStep,
   replyTexts,
   suggestionApplied,
   upsertMessage
@@ -274,5 +276,48 @@ describe('isLongText', () => {
     expect(isLongText('Deixe o resumo mais direto.')).toBe(false);
     expect(isLongText('a'.repeat(601))).toBe(true);
     expect(isLongText(Array(9).fill('linha').join('\n'))).toBe(true);
+  });
+});
+
+describe('changes undone one by one', () => {
+  const undo = (messageId: string, changeIndexes: number[]) => ({
+    kind: 'undo' as const,
+    messageId,
+    changeIndexes,
+    kept: []
+  });
+  const thread = [
+    message('m1', { cards: [changes('cp-1', ['b-1', 'b-2', 'b-3'])] }),
+    message('m2', { role: 'note', cards: [undo('m1', [0])] }),
+    message('m3', { role: 'note', cards: [undo('m1', [2])] })
+  ];
+
+  it('adds up the undos of each card', () => {
+    expect([...undoneChanges(thread).get('m1')!]).toEqual([0, 2]);
+  });
+
+  it('starts again when a version is restored', () => {
+    const restored = message('m4', {
+      role: 'note',
+      cards: [{ kind: 'restore', restoredCheckpointId: 'cp-1', label: 'Primeiro rascunho' }]
+    });
+    expect(undoneChanges([...thread, restored]).size).toBe(0);
+  });
+
+  it('stops tinting what was undone', () => {
+    expect([...changedItemIdsOf(latestChangesCard(thread))]).toEqual(['b-2']);
+  });
+});
+
+describe('progress steps', () => {
+  it('places the stages on the way to the draft', () => {
+    expect(pipelineStep('reading', 'new')).toBe(0);
+    expect(pipelineStep('assessing', 'pipeline')).toBe(1);
+    expect(pipelineStep('drafting', 'questions')).toBe(3);
+  });
+
+  it('has no steps for a single question or once there is a draft', () => {
+    expect(pipelineStep('thinking', 'questions')).toBeNull();
+    expect(pipelineStep('assessing', 'drafted')).toBeNull();
   });
 });

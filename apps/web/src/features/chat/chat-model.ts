@@ -1,3 +1,4 @@
+import { normalizeLookupKey, undoneChanges } from '@contrate-me/shared';
 import type {
   ApplicationDetail,
   ChatCard,
@@ -16,11 +17,16 @@ export function upsertMessage(messages: ChatMessage[], message: ChatMessage): Ch
 
 type ChangesCard = Extract<ChatCard, { kind: 'changes' }>;
 
-/** The latest plan change shown in the chat, which the preview tints. */
+/** The latest plan change shown in the chat, without what was undone, for the preview to tint. */
 export function latestChangesCard(messages: ChatMessage[]): ChangesCard | null {
+  const undone = undoneChanges(messages);
   for (let i = messages.length - 1; i >= 0; i--) {
-    const card = messages[i]!.cards.find((item): item is ChangesCard => item.kind === 'changes');
-    if (card) return card;
+    const { id, cards } = messages[i]!;
+    const card = cards.find((item): item is ChangesCard => item.kind === 'changes');
+    if (card) {
+      const gone = undone.get(id);
+      return gone ? { ...card, changes: card.changes.filter((_, at) => !gone.has(at)) } : card;
+    }
   }
   return null;
 }
@@ -150,6 +156,11 @@ export const TEXT_MODES: Record<TextMode, { title: string; placeholder: string }
 
 type QuestionsCard = Extract<ChatCard, { kind: 'questions' }>;
 
+/** Rounds keep the id of a question they repeat, even with small changes in its wording. */
+export function sameQuestion(a: string | undefined, b: string): boolean {
+  return a !== undefined && normalizeLookupKey(a) === normalizeLookupKey(b);
+}
+
 /** Ids of the card's questions already answered. Ids repeat in a new round, texts do not. */
 export function answeredQuestionIds(
   card: QuestionsCard,
@@ -162,7 +173,7 @@ export function answeredQuestionIds(
     card.questions
       .filter(({ id, question }) => {
         const match = stored.get(id);
-        return match?.question === question && Boolean(match.answer.trim());
+        return sameQuestion(match?.question, question) && Boolean(match?.answer.trim());
       })
       .map(({ id }) => id)
   );
@@ -190,7 +201,9 @@ export function openQuestionsMessageId(
     const current = new Map(
       application?.evidenceQuestions?.questions.map(({ id, question }) => [id, question]) ?? []
     );
-    if (card.questions.some((item) => current.get(item.id) !== item.question)) return null;
+    if (card.questions.some((item) => !sameQuestion(current.get(item.id), item.question))) {
+      return null;
+    }
     const answered = answeredQuestionIds(card, application).size;
     const open = phase === 'drafted' ? answered === 0 : answered < card.questions.length;
     return open ? id : null;
@@ -226,11 +239,28 @@ export const STAGE_FALLBACK: Record<ChatStage, string> = {
   generating: 'Gerando Word e PDF…'
 };
 
+/** The way from a job to a draft, shown while it runs. */
+export const PIPELINE_STEPS = ['Vaga', 'Aderência', 'Perguntas', 'Rascunho'] as const;
+
+const STAGE_STEP: Partial<Record<ChatStage, number>> = {
+  reading: 0,
+  analyzing: 0,
+  assessing: 1,
+  questions: 2,
+  polishing: 3,
+  drafting: 3
+};
+
+/** Which step of the way a stage is, or null once there is a draft: later turns are one step. */
+export function pipelineStep(stage: ChatStage, phase: ChatPhase): number | null {
+  return phase === 'drafted' ? null : (STAGE_STEP[stage] ?? null);
+}
+
 const SCOPE_LABELS: Record<PlanChange['scope'], string> = {
   headline: 'Título',
   summary: 'Resumo',
   record: 'Experiência ou projeto',
-  bullet: 'Bullet',
+  bullet: 'Tópico',
   skills: 'Habilidades',
   selection: 'Seleção',
   order: 'Ordem'
@@ -240,8 +270,12 @@ export function changeScopeLabel(change: PlanChange): string {
   return SCOPE_LABELS[change.scope];
 }
 
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 export function pluralChanges(count: number): string {
-  return count === 1 ? '1 alteração' : `${count} alterações`;
+  return plural(count, 'alteração', 'alterações');
 }
 
 /** A pasted line that is only a link: sent as the job URL. */

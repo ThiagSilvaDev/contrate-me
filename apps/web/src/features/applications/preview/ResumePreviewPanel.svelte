@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { mergeProps } from 'bits-ui';
-  import { FileText, PanelRightClose, TriangleAlert } from '@lucide/svelte';
+  import { FileText, MousePointerClick, PanelRightClose, TriangleAlert, X } from '@lucide/svelte';
   import {
     estimateResumePages,
     type DensityPreset,
@@ -13,6 +13,7 @@
   import * as Tooltip from '$lib/components/ui/tooltip/index.js';
   import { cn } from '$lib/utils.js';
   import ResumePreview from './ResumePreview.svelte';
+  import { dismissPreviewHint, previewHintDismissed } from './preview-hint.js';
   import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
 
   export type ResumePreviewMode = 'profile' | 'review' | 'pdf' | 'html-fallback';
@@ -63,7 +64,7 @@
   const subtitle = $derived.by(() => {
     switch (mode) {
       case 'profile':
-        return 'Perfil Mestre';
+        return 'Perfil mestre';
       case 'review':
         return 'Revisão ao vivo';
       case 'html-fallback':
@@ -89,7 +90,8 @@
       : 'Estimativa aproximada no layout Word. O PDF final informa a contagem exata.'
   );
 
-  const showLegend = $derived(mode === 'review' && Boolean(marks && onSelectItem));
+  const interactive = $derived(mode === 'review' && Boolean(marks && onSelectItem));
+  let hintDismissed = $state(previewHintDismissed());
   const hasChanges = $derived(
     Boolean(
       marks &&
@@ -111,7 +113,7 @@
           <span
             {...props}
             data-preview-pages
-            class="border-border bg-card text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-medium tabular-nums"
+            class="border-border bg-card text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 text-xs font-medium tabular-nums"
           >
             {#if toolbar}
               <span class="@xl:hidden">{pageLabel.replace(/páginas?/, 'pág.')}</span>
@@ -139,7 +141,7 @@
     {#if toolbar}
       <!-- One row: whoever passes a toolbar already names the panel (the chat's tab). -->
       <div class="border-border @container shrink-0 border-b px-3 py-1.5">
-        <div class="flex flex-wrap items-center gap-1 @md:gap-1.5 @xl:gap-2">
+        <div class="flex min-h-7 flex-wrap items-center gap-1 @md:gap-1.5 @xl:gap-2">
           {@render toolbar()}
           <div class="ml-auto">{@render pageBadge()}</div>
         </div>
@@ -203,17 +205,38 @@
     {:else}
       <ScrollArea class="bg-muted/35 min-h-0 flex-1 overflow-hidden">
         <div class="p-3 sm:p-4">
-          {#if showLegend}
+          {#if interactive && (!hintDismissed || hasChanges)}
             <!-- Scrolls away with the page, so it takes no fixed space. -->
-            <div
-              class="text-muted-foreground mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px]"
-            >
-              <span>Clique em um trecho para ajustar ou perguntar</span>
+            <div class="mb-2 space-y-1 px-1">
+              {#if !hintDismissed}
+                <div class="text-foreground flex items-start gap-2 text-sm">
+                  <MousePointerClick class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p class="min-w-0 flex-1">
+                    Clique em qualquer trecho para pedir um ajuste, perguntar ou editar.
+                  </p>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    class="text-muted-foreground -mt-0.5"
+                    aria-label="Dispensar a dica"
+                    title="Dispensar a dica"
+                    onclick={() => {
+                      hintDismissed = true;
+                      dismissPreviewHint();
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              {/if}
               {#if hasChanges}
-                <span class="inline-flex items-center gap-1.5 sm:ml-auto">
-                  <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
+                <p class="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <span
+                    class="border-success/65 bg-success/8 h-3.5 w-3 shrink-0 border-l-2"
+                    aria-hidden="true"
+                  ></span>
                   Alterado na última mudança
-                </span>
+                </p>
               {/if}
             </div>
           {/if}

@@ -24,7 +24,9 @@
     questionsOpen: boolean;
     answerDrafts: Record<string, string>;
     isLatestDocuments: boolean;
-    onUndo: (checkpointId: string) => void;
+    /** Positions of this message's changes already undone. */
+    undone: ReadonlySet<number>;
+    onUndo: (changeIndexes?: number[]) => void;
     onRetry: () => void;
     onAnswerDraft: (questionId: string, text: string) => void;
     onSubmitAnswers: (answers: ChatAnswer[]) => void;
@@ -46,6 +48,7 @@
     questionsOpen,
     answerDrafts,
     isLatestDocuments,
+    undone,
     onUndo,
     onRetry,
     onAnswerDraft,
@@ -87,6 +90,7 @@
       {questionsOpen}
       {answerDrafts}
       {isLatestDocuments}
+      {undone}
       {onUndo}
       {onRetry}
       {onAnswerDraft}
@@ -127,7 +131,7 @@
       <div class="flex max-w-[85%] flex-wrap justify-end gap-1 sm:max-w-[75%]">
         {#each message.references as reference (reference.itemId)}
           <span
-            class="border-border text-muted-foreground max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs"
+            class="border-border text-muted-foreground max-w-full truncate rounded-md border px-2 py-0.5 text-xs"
             title={reference.text}
           >
             {reference.label}
@@ -136,7 +140,7 @@
       </div>
     {/if}
     <div
-      class="bg-primary text-primary-foreground max-w-[85%] rounded-3xl px-5 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
+      class="bg-muted text-foreground max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
     >
       <p
         class={['wrap-break-word whitespace-pre-wrap', collapsible && !expanded && 'line-clamp-6']}
@@ -146,7 +150,7 @@
       {#if collapsible}
         <button
           type="button"
-          class="text-primary-foreground/85 hover:text-primary-foreground focus-visible:outline-primary-foreground mt-1.5 inline-flex items-center gap-1 text-sm font-medium"
+          class="text-muted-foreground hover:text-foreground mt-1.5 inline-flex min-h-6 items-center gap-1 text-sm font-medium"
           aria-expanded={expanded}
           onclick={() => (expanded = !expanded)}
         >
@@ -165,7 +169,7 @@
           <span aria-hidden="true">·</span>
           <button
             type="button"
-            class="text-foreground/80 hover:text-foreground inline-flex items-center gap-1 font-medium hover:underline disabled:pointer-events-none disabled:opacity-50"
+            class="text-foreground/80 hover:text-foreground inline-flex min-h-6 items-center gap-1 font-medium hover:underline disabled:pointer-events-none disabled:opacity-50"
             disabled={busy}
             onclick={onRetry}
           >

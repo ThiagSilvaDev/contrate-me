@@ -1,6 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowLeft, ArrowUp, MessageCircleQuestion, PencilLine, Sparkles } from '@lucide/svelte';
+  import {
+    ArrowLeft,
+    ArrowUp,
+    MessageCircleQuestion,
+    PencilLine,
+    TextCursorInput
+  } from '@lucide/svelte';
   import type { ChatIntent } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Popover from '$lib/components/ui/popover/index.js';
@@ -27,8 +33,14 @@
     $props();
 
   const COPY: Record<ChatIntent, { title: string; placeholder: string }> = {
-    edit: { title: 'Pedir ajuste neste trecho', placeholder: 'O que mudar? Ex.: deixe mais curto' },
-    question: { title: 'Perguntar sobre este trecho', placeholder: 'O que você quer saber?' }
+    edit: {
+      title: 'Pedir um ajuste neste trecho',
+      placeholder: 'O que mudar? Ex.: deixe mais curto'
+    },
+    question: {
+      title: 'Fazer uma pergunta sobre este trecho',
+      placeholder: 'O que você quer saber?'
+    }
   };
 
   // Reopening a passage goes back to the text left there. The parent keys this by passage.
@@ -142,8 +154,8 @@
           disabled={running || Boolean(blockedReason)}
           onclick={() => void open('edit')}
         >
-          <Sparkles class="size-3.5" aria-hidden="true" />
-          Pedir ajuste
+          <PencilLine class="size-3.5" aria-hidden="true" />
+          Pedir um ajuste
         </Button>
         <Button
           size="sm"
@@ -153,11 +165,11 @@
           onclick={() => void open('question')}
         >
           <MessageCircleQuestion class="size-3.5" aria-hidden="true" />
-          Perguntar
+          Fazer uma pergunta
         </Button>
         {#if item.editable}
           <Button size="sm" variant="ghost" disabled={running} onclick={onEdit}>
-            <PencilLine class="size-3.5" aria-hidden="true" />
+            <TextCursorInput class="size-3.5" aria-hidden="true" />
             Editar texto
           </Button>
         {/if}

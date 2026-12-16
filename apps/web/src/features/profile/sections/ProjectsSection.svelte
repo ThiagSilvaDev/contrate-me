@@ -72,7 +72,7 @@
               {/each}
             </ul>
           {:else}
-            <p class="text-muted-foreground text-xs italic">Nenhum bullet de resultado ainda.</p>
+            <p class="text-muted-foreground text-xs italic">Nenhum tópico de resultado ainda.</p>
           {/if}
         </ProfileItemRow>
       {/each}

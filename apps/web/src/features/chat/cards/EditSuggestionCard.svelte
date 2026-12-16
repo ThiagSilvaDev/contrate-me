@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, PencilLine } from '@lucide/svelte';
+  import { Check } from '@lucide/svelte';
   import type { ChatCard } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
 
@@ -17,7 +17,7 @@
 </script>
 
 <div
-  class="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4 text-sm"
+  class="border-border bg-card flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm"
   data-chat-card="edit_suggestion"
 >
   <p class="text-foreground min-w-40 flex-1">{card.instruction}</p>
@@ -27,7 +27,6 @@
     </span>
   {:else}
     <Button size="sm" variant="outline" disabled={busy} onclick={() => onApply(card)}>
-      <PencilLine class="size-3.5" aria-hidden="true" />
       Aplicar este ajuste
     </Button>
   {/if}

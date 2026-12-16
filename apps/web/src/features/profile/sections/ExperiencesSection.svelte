@@ -21,13 +21,13 @@
 <ProfileSectionShell
   id="section-experiences"
   title="Experiências Profissionais"
-  subtitle="Cargos, empresas e bullets de impacto que compõem sua trajetória."
+  subtitle="Cargos, empresas e tópicos de impacto que compõem sua trajetória."
   count={experiences.length}
   addLabel="Adicionar experiência"
   {onAdd}
   isEmpty={experiences.length === 0}
   emptyTitle="Nenhuma experiência cadastrada ainda."
-  emptyDescription="Adicione seus cargos anteriores ou atuais com bullets de impacto para enriquecer seu currículo."
+  emptyDescription="Adicione seus cargos anteriores ou atuais com tópicos de impacto para enriquecer seu currículo."
 >
   {#if experiences.length > 0}
     <ul class="divide-border divide-y" aria-label="Experiências profissionais">
@@ -67,7 +67,7 @@
               {/each}
             </ul>
           {:else}
-            <p class="text-muted-foreground text-xs italic">Nenhum bullet de realização ainda.</p>
+            <p class="text-muted-foreground text-xs italic">Nenhum tópico de realização ainda.</p>
           {/if}
         </ProfileItemRow>
       {/each}

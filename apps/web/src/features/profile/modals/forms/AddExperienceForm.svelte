@@ -68,9 +68,9 @@
 
 <BulletListEditor
   bind:bullets={draft.bullets}
-  label="Realizações / Bullets"
-  addLabel="Adicionar outro bullet"
-  contentPlaceholder="Bullet de realização/resultado..."
+  label="Tópicos de realizações"
+  addLabel="Adicionar outro tópico"
+  contentPlaceholder="Realização ou resultado…"
   minBullets={1}
   onAdd={() => {
     draft.bullets = [...draft.bullets, { content: '' }];

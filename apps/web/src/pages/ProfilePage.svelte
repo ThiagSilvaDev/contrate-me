@@ -192,7 +192,7 @@
   <div class="mb-6">
     <PageHeader
       title="Meu currículo base"
-      description="Seu Currículo Mestre: cadastre todas as suas experiências, projetos e habilidades. A IA selecionará e moldará apenas o que existe aqui."
+      description="Seu Perfil mestre: cadastre todas as suas experiências, projetos e habilidades. A IA selecionará e moldará apenas o que existe aqui."
     />
   </div>
 

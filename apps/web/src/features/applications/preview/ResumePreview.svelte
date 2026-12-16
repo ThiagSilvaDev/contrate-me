@@ -8,6 +8,7 @@
     type ResumeSectionKey,
     type TailoredResumeData
   } from '@contrate-me/shared';
+  import { Pencil } from '@lucide/svelte';
   import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
 
   interface Props {
@@ -44,8 +45,8 @@
       return 'border-l-2 border-primary bg-primary/12 ring-1 ring-primary/30';
     }
     return item.changed
-      ? 'border-l-2 border-success/65 bg-success/8 hover:bg-success/14 focus-visible:ring-success/30'
-      : 'border-l-2 border-transparent hover:border-border hover:bg-muted/60 focus-visible:ring-primary/30';
+      ? 'border-l-2 border-success/65 bg-success/8 hover:bg-success/14 hover:ring-1 hover:ring-success/50'
+      : 'border-l-2 border-transparent hover:bg-muted/60 hover:ring-1 hover:ring-foreground/25';
   }
 
   function handleMarkKeydown(event: KeyboardEvent, item: PreviewItem): void {
@@ -115,18 +116,25 @@
     <div
       role="button"
       tabindex="0"
-      title="Clique para ajustar, perguntar ou editar"
+      title={item.editable
+        ? 'Clique para pedir um ajuste, perguntar ou editar'
+        : 'Clique para pedir um ajuste ou perguntar'}
       aria-pressed={item.itemId === selectedItemId}
       data-preview-item={item.itemId}
       data-preview-changed={item.changed || undefined}
       onclick={() => onSelectItem?.(item)}
       onkeydown={(event) => handleMarkKeydown(event, item)}
       class={[
-        '-mx-1.5 block w-[calc(100%+0.75rem)] cursor-pointer rounded-r-sm px-1.5 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+        'group/mark focus-visible:ring-ring relative -mx-1.5 block w-[calc(100%+0.75rem)] cursor-pointer rounded-r-sm px-1.5 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
         markClass(item)
       ]}
     >
       {@render content()}
+      <!-- Sits in the page margin, so it neither moves nor covers the text. -->
+      <Pencil
+        class="text-foreground absolute top-1 left-full size-3.5 pl-0.5 opacity-0 group-hover/mark:opacity-100 group-focus-visible/mark:opacity-100 group-aria-pressed/mark:opacity-100 pointer-coarse:opacity-50"
+        aria-hidden="true"
+      />
       {#if item.changed}<span class="sr-only"> (alterado na última mudança)</span>{/if}
     </div>
   {:else}
@@ -146,7 +154,7 @@
 >
   {#if !hasAnyContent}
     <p class="text-muted-foreground py-12 text-center text-xs">
-      Preencha seu Perfil Mestre para visualizar a prévia do currículo.
+      Preencha seu Perfil mestre para visualizar a prévia do currículo.
     </p>
   {:else}
     <header class={compact ? 'space-y-0.5' : 'space-y-1'}>

@@ -4,12 +4,15 @@
     DEFAULT_MODEL_CHOICE,
     DEFAULT_RESUME_SECTION_ORDER,
     PROVIDER_LABELS,
+    undoneChanges,
     type ApplicationDetail,
     type ApplicationTrackingStatus,
     type ChatCheckpoint,
     type ChatCommand,
     type ChatIntent,
     type ChatMessage,
+    type ChatMutationResult,
+    type ChatStage,
     type ChatTurnEvent,
     type FullProfile,
     type ModelChoice
@@ -30,6 +33,7 @@
     chatPhase,
     changedItemIdsOf,
     documentsStale,
+    pipelineStep,
     isJobUrl,
     isLongText,
     latestDocumentsMessageId,
@@ -46,6 +50,11 @@
   } from '../features/chat/chat-model.js';
   import ChatActionBar from '../features/chat/ChatActionBar.svelte';
   import ChatComposer from '../features/chat/ChatComposer.svelte';
+  import ChatProgress from '../features/chat/ChatProgress.svelte';
+  import ExportCheckDialog from '../features/chat/ExportCheckDialog.svelte';
+  import { exportCheck } from '../features/chat/export-check.js';
+  import { expectedSeconds, rememberStage } from '../features/chat/stage-timing.js';
+  import ModelSelector from '../components/ui/ModelSelector.svelte';
   import ChatMessageItem from '../features/chat/ChatMessageItem.svelte';
   import ChatSidePanel, { type SideTab } from '../features/chat/ChatSidePanel.svelte';
   import type { PreviewItem } from '../features/chat/preview-marks.js';
@@ -92,7 +101,18 @@
   /** Answers being typed, by message and question: ids repeat in a new round. */
   let answerDrafts = $state<Record<string, Record<string, string>>>({});
   let running = $state(false);
-  let statusText = $state('');
+  /** Undoing, restoring or saving an edit: short requests that also change the plan. */
+  let mutating = $state(false);
+  const busy = $derived(running || mutating);
+  /** What the running turn is doing, and since when. */
+  let progress = $state.raw<{
+    stage: ChatStage;
+    text: string;
+    startedAt: number;
+    expected: number | null;
+    /** The server reported this stage; until then it is only a placeholder. */
+    reported: boolean;
+  } | null>(null);
   /** The first message of a new chat, shown until the server stores it. */
   let pendingText = $state<string | null>(null);
   /** A failure before anything was stored (new chats only). */
@@ -105,11 +125,16 @@
   let sideTab = $state<SideTab>('resume');
   let sheetOpen = $state(false);
   let isDesktop = $state(matchesDesktop());
-  let editing = $state<{ item: PreviewItem; text: string; saving: boolean } | null>(null);
+  let editing = $state<{ item: PreviewItem; text: string } | null>(null);
 
   let scrollViewport = $state<HTMLElement | null>(null);
   /** The reader scrolled up from the latest message. */
   let awayFromBottom = $state(false);
+  /** New messages keep the end in view until the reader scrolls up. */
+  let following = true;
+  /** Read out by screen readers when a message arrives; the thread itself is not live. */
+  let announcement = $state('');
+  let exportCheckOpen = $state(false);
   let composer = $state<ReturnType<typeof ChatComposer>>();
   let actionBar = $state<ReturnType<typeof ChatActionBar>>();
 
@@ -127,6 +152,8 @@
   );
   const phase = $derived(chatPhase(application));
   const lastChanges = $derived(latestChangesCard(messages));
+  const undone = $derived(undoneChanges(messages));
+  const NONE_UNDONE: ReadonlySet<number> = new Set();
   const changedIds = $derived(changedItemIdsOf(lastChanges));
   const openQuestionsId = $derived(openQuestionsMessageId(messages, application));
   const actions = $derived(chatActions(application, Boolean(openQuestionsId)));
@@ -155,7 +182,9 @@
   const lastMessageId = $derived(messages.at(-1)?.id ?? null);
   const replies = $derived(replyTexts(messages));
   /** Nothing sent yet: the greeting and the message box sit in the middle of the page. */
-  const isEmpty = $derived(!loading && !messages.length && !pendingText && !localError && !running);
+  const isEmpty = $derived(
+    !loading && !loadedId && !messages.length && !pendingText && !localError && !running
+  );
   const firstName = $derived(
     readiness.isReadyForApplications ? (profile?.basics.fullName.trim().split(/\s+/)[0] ?? '') : ''
   );
@@ -173,16 +202,23 @@
     answerDrafts = {};
     passageDrafts = {};
     running = false;
-    statusText = '';
+    mutating = false;
+    progress = null;
     pendingText = null;
     localError = null;
     selectedItem = null;
     revealItemIds = null;
     sideTab = 'resume';
+    sheetOpen = false;
+    editing = null;
+    exportCheckOpen = false;
+    announcement = '';
   }
 
   // Each load gets a token: a load superseded by another one touches nothing.
   let loadSeq = 0;
+  /** Counts turns and plan changes: an older read of the thread must not replace their result. */
+  let revision = 0;
 
   async function load(id: string | null) {
     const token = ++loadSeq;
@@ -216,8 +252,13 @@
     await scrollToBottom();
     if (!id) {
       const pending = takePendingChatStart();
-      if (pending) void send('job', pending);
-      else composer?.focus();
+      if (pending && !blockedReason) {
+        void send('job', pending);
+      } else {
+        if (pending) drafts.job = pending;
+        await tick();
+        composer?.focus();
+      }
     } else if (application && !messages.length && !blockedReason) {
       // Captured by the extension (or drafted before the chat): run what is missing.
       void runTurn({ command: 'continue' });
@@ -234,15 +275,29 @@
   });
 
   async function scrollToBottom() {
+    following = true;
     await tick();
-    scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight, behavior: 'smooth' });
+    scrollViewport?.scrollTo({
+      top: scrollViewport.scrollHeight,
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    });
+  }
+
+  /** Keeps the end in view, unless the reader went back to read something. */
+  async function followMessages() {
+    if (following) await scrollToBottom();
   }
 
   $effect(() => {
     const viewport = scrollViewport;
     if (!viewport) return;
+    let lastTop = viewport.scrollTop;
     const update = () => {
       awayFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 160;
+      // The page itself only scrolls down, so going up is always the reader.
+      if (!awayFromBottom) following = true;
+      else if (viewport.scrollTop < lastTop) following = false;
+      lastTop = viewport.scrollTop;
     };
     update();
     viewport.addEventListener('scroll', update, { passive: true });
@@ -252,13 +307,14 @@
   function handleEvent(event: ChatTurnEvent) {
     switch (event.type) {
       case 'status':
-        statusText = event.message || STAGE_FALLBACK[event.stage];
+        setProgress(event.stage, event.message);
         break;
       case 'message':
         if (event.message.role === 'user') pendingText = null;
+        else announce(event.message);
         messages = upsertMessage(messages, event.message);
         if (!loadedId) loadedId = event.message.applicationId;
-        void scrollToBottom();
+        void (event.message.role === 'user' ? scrollToBottom() : followMessages());
         break;
       case 'done': {
         const summaryChanged =
@@ -266,6 +322,7 @@
           application?.matchScore !== event.application.matchScore;
         application = event.application;
         checkpoints = event.checkpoints;
+        finishStage();
         if (summaryChanged || !applicationId) {
           void appState.loadApplications(true).catch(() => {});
         }
@@ -277,27 +334,77 @@
     }
   }
 
+  /** The stage that just ended took this long: the next time says what to expect. */
+  function finishStage() {
+    if (progress?.reported) {
+      rememberStage(progress.stage, model, (Date.now() - progress.startedAt) / 1000);
+    }
+  }
+
+  function setProgress(stage: ChatStage, message = '', reported = true) {
+    const text = message || STAGE_FALLBACK[stage];
+    if (progress?.stage === stage) {
+      progress = { ...progress, text, reported };
+      return;
+    }
+    finishStage();
+    progress = {
+      stage,
+      text,
+      startedAt: Date.now(),
+      expected: expectedSeconds(stage, model),
+      reported
+    };
+  }
+
+  function announce({ text, cards }: ChatMessage) {
+    const error = cards.find((card) => card.kind === 'error');
+    // Errors are announced by their own alert.
+    if (text && !error) announcement = text;
+  }
+
+  /** Reads the application again when a turn ended without saying how it was left. */
+  async function refresh(id: string) {
+    const token = loadSeq;
+    const seen = revision;
+    try {
+      const [detail, thread] = await Promise.all([api.getApplication(id), api.getChat(id)]);
+      if (token !== loadSeq || loadedId !== id || revision !== seen) return;
+      application = detail;
+      messages = thread.messages;
+      checkpoints = thread.checkpoints;
+    } catch {
+      // What is on screen stays; the next action reports the problem.
+    }
+  }
+
   /** Runs a turn; false when the server refused it before anything happened. */
   async function runTurn(payload: ChatTurnPayload): Promise<boolean> {
-    if (running) return false;
+    if (busy) return false;
     if (blockedReason && payload.command !== 'generate') {
       toast.error(blockedReason);
       return false;
     }
     let started = false;
+    let finished = false;
     // The message a stop marks: the one this turn stored, or the one it retries.
     let ownMessageId = payload.retry
       ? messages.filter(({ role }) => role === 'user').at(-1)?.id
       : undefined;
     const onEvent = (event: ChatTurnEvent) => {
       started = true;
+      if (event.type === 'done' || event.type === 'error') finished = true;
       if (event.type === 'message' && event.message.role === 'user') {
         ownMessageId = event.message.id;
       }
       handleEvent(event);
     };
     running = true;
-    statusText = STAGE_FALLBACK.thinking;
+    revision++;
+    progress = null;
+    if (payload.command !== 'generate' && (loadedId || payload.command)) {
+      setProgress('thinking', '', false);
+    }
     localError = null;
     const turn = new AbortController();
     controller = turn;
@@ -305,6 +412,11 @@
     try {
       if (id) await api.sendChat(id, payload, onEvent, turn.signal);
       else await api.startChat(payload, onEvent, turn.signal);
+      if (!finished && controller === turn) {
+        toast.error(
+          'A resposta terminou antes da hora. Confira o que ficou salvo e tente de novo.'
+        );
+      }
     } catch (err) {
       if (turn.signal.aborted) {
         // The server marks the message; mirror it until the next load.
@@ -323,10 +435,22 @@
       if (controller === turn) {
         controller = null;
         running = false;
-        statusText = '';
-        if (!loadedId) pendingText = null;
+        progress = null;
+        if (!loadedId) {
+          pendingText = null;
+          // Nothing was stored: the job text goes back to the field, to fix or send again.
+          if (!drafts.job) drafts.job = payload.text ?? '';
+        }
         // The actions come back and take room from the conversation.
-        if (!awayFromBottom) void scrollToBottom();
+        void followMessages();
+        if (applicationId && loadedId && !finished) {
+          await refresh(loadedId);
+          // The server may still be marking the message a stop left without a reply.
+          const own = messages.find(({ id: messageId }) => messageId === ownMessageId);
+          if (turn.signal.aborted && own && own.id === messages.at(-1)?.id) {
+            messages = upsertMessage(messages, { ...own, status: 'interrupted' });
+          }
+        }
         void adoptCreatedApplication();
       }
     }
@@ -357,7 +481,7 @@
   }
 
   async function send(mode: TextMode, text: string) {
-    if (running || blockedReason) return;
+    if (busy || blockedReason) return;
     drafts[mode] = '';
     openIntent = null;
     selectedItem = null;
@@ -365,6 +489,10 @@
       pendingText = text;
       await scrollToBottom();
       await runTurn({ text: isJobUrl(text) ? text.trim() : text, ...model });
+      await tick();
+      if (document.activeElement !== document.body) return;
+      if (loadedId) actionBar?.focusAction();
+      else composer?.focus();
       return;
     }
     await scrollToBottom();
@@ -403,6 +531,12 @@
     return runTurn({ command, ...model });
   }
 
+  async function reanalyze(jobText: string) {
+    sheetOpen = false;
+    void scrollToBottom();
+    await runTurn({ command: 'reanalyze', jobText, ...model });
+  }
+
   async function runAction(id: ChatActionId) {
     switch (id) {
       case 'edit':
@@ -426,7 +560,11 @@
   function stop() {
     if (!controller) return;
     controller.abort();
-    toast.push('Resposta interrompida.', 'info');
+    announcement = 'Resposta interrompida.';
+    void tick().then(async () => {
+      await tick();
+      if (document.activeElement === document.body) actionBar?.focusAction();
+    });
   }
 
   /** Opens a side panel tab; phones get it as the bottom sheet. */
@@ -446,30 +584,28 @@
     if (!found) toast.push('Estas alterações não aparecem no currículo atual.', 'info');
   }
 
+  /** Exports at once when nothing deserves a look first. */
   async function generate() {
-    if (!loadedId || running) return;
-    if ((application?.hasDocx || application?.hasPdf) && !documentsStale(application)) {
-      const confirmed = await confirmDialog.ask({
-        title: 'Gerar Word e PDF de novo?',
-        message:
-          'Os arquivos atuais já correspondem ao currículo. Gerar de novo substitui os dois.',
-        confirmLabel: 'Gerar de novo',
-        variant: 'primary'
-      });
-      if (!confirmed) return;
+    if (!loadedId || !application || !profile || busy) return;
+    const upToDate = (application.hasDocx || application.hasPdf) && !documentsStale(application);
+    const items = exportCheck(application, profile, defaultSectionOrder);
+    if (upToDate || items.some(({ level }) => level === 'attention')) {
+      exportCheckOpen = true;
+      return;
     }
     await runTurn({ command: 'generate', ...model });
   }
 
   async function restoreFromHistory(checkpoint: ChatCheckpoint) {
-    if (!loadedId || running) return;
+    if (!loadedId || busy) return;
+    const id = loadedId;
     const confirmed = await confirmDialog.ask({
       title: 'Restaurar esta versão?',
       message: `O currículo volta para “${checkpoint.label}”. A versão atual continua no histórico, então dá para voltar a ela depois.`,
       confirmLabel: 'Restaurar',
       variant: 'primary'
     });
-    if (confirmed) await restore(checkpoint.id);
+    if (confirmed && loadedId === id) await restore(checkpoint.id);
   }
 
   async function closeEditor() {
@@ -488,7 +624,7 @@
 
   function retry() {
     if (localError && !loadedId) {
-      const text = localError.payload.text ?? '';
+      const text = drafts.job.trim();
       localError = null;
       if (text) void send('job', text);
       return;
@@ -496,26 +632,53 @@
     void runTurn({ retry: true, ...model });
   }
 
-  function applyMutation(result: {
-    application: ApplicationDetail;
-    messages: ChatMessage[];
-    checkpoints: ChatCheckpoint[];
-  }) {
-    application = result.application;
-    checkpoints = result.checkpoints;
-    for (const message of result.messages) messages = upsertMessage(messages, message);
-    void scrollToBottom();
+  /** Runs a short request that changes the plan, one at a time and only for this page. */
+  async function mutate(
+    run: (id: string) => Promise<ChatMutationResult>,
+    failure: string
+  ): Promise<boolean> {
+    const id = loadedId;
+    if (!id) return false;
+    if (busy) {
+      // A second click on the same button needs no message.
+      if (running) toast.push('Aguarde a IA terminar para mudar o currículo.', 'info');
+      return false;
+    }
+    const token = loadSeq;
+    mutating = true;
+    revision++;
+    try {
+      const result = await run(id);
+      if (token !== loadSeq) return false;
+      application = result.application;
+      checkpoints = result.checkpoints;
+      for (const message of result.messages) {
+        messages = upsertMessage(messages, message);
+        announce(message);
+      }
+      selectedItem = null;
+      void followMessages();
+      return true;
+    } catch (err) {
+      if (token === loadSeq) toast.error(err instanceof Error ? err.message : failure);
+      return false;
+    } finally {
+      if (token === loadSeq) mutating = false;
+    }
   }
 
-  async function restore(checkpointId: string) {
-    if (!loadedId || running) return;
-    try {
-      applyMutation(await api.restoreCheckpoint(loadedId, checkpointId));
-      selectedItem = null;
-      toast.success('Versão restaurada.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível restaurar a versão.');
-    }
+  function restore(checkpointId: string) {
+    return mutate(
+      (id) => api.restoreCheckpoint(id, checkpointId),
+      'Não foi possível restaurar a versão.'
+    );
+  }
+
+  function undo(messageId: string, changeIndexes?: number[]) {
+    return mutate(
+      (id) => api.undoChanges(id, { messageId, ...(changeIndexes ? { changeIndexes } : {}) }),
+      'Não foi possível desfazer.'
+    );
   }
 
   function draftPassage(item: PreviewItem, intent: ChatIntent, text: string) {
@@ -526,7 +689,7 @@
   }
 
   async function askAboutPassage(item: PreviewItem, intent: ChatIntent, text: string) {
-    if (running || blockedReason) return;
+    if (busy || blockedReason) return;
     draftPassage(item, intent, '');
     selectedItem = null;
     sheetOpen = false;
@@ -544,18 +707,13 @@
   }
 
   async function saveEdit() {
-    if (!editing || !loadedId || !editing.text.trim()) return;
-    editing.saving = true;
-    try {
-      applyMutation(
-        await api.manualEdit(loadedId, { itemId: editing.item.itemId, text: editing.text.trim() })
-      );
-      editing = null;
-      selectedItem = null;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a edição.');
-      if (editing) editing.saving = false;
-    }
+    if (!editing?.text.trim()) return;
+    const { item, text } = editing;
+    const saved = await mutate(
+      (id) => api.manualEdit(id, { itemId: item.itemId, text: text.trim() }),
+      'Não foi possível salvar a edição.'
+    );
+    if (saved) editing = null;
   }
 
   async function trackApplication(status: ApplicationTrackingStatus) {
@@ -624,11 +782,14 @@
       {revealItemIds}
       onRevealed={changesRevealed}
       tab={sideTab}
-      {running}
+      running={busy}
       {defaultSectionOrder}
       {inSheet}
       class={inSheet ? 'h-full' : undefined}
-      onTabChange={(next) => (sideTab = next)}
+      onTabChange={(next) => {
+        sideTab = next;
+        revealItemIds = null;
+      }}
       onSelectItem={(item) => (selectedItem = item)}
       {blockedReason}
       passageDrafts={(selectedItem && passageDrafts[selectedItem.itemId]) || EMPTY_PASSAGE}
@@ -638,9 +799,9 @@
       onEdit={(item) => {
         selectedItem = null;
         sheetOpen = false;
-        editing = { item, text: item.text, saving: false };
+        editing = { item, text: item.text };
       }}
-      onGenerate={() => void generate()}
+      onReanalyze={(jobText) => void reanalyze(jobText)}
       onRestore={(checkpoint) => void restoreFromHistory(checkpoint)}
     />
   {/if}
@@ -700,15 +861,15 @@
           </Button>
         {/if}
         {#if application}
-          <div class="hover:bg-muted flex h-8 shrink-0 items-center rounded-lg px-2 text-xs">
-            <ApplicationStatusMenu item={application} onTrack={trackApplication} />
+          <div class="flex h-8 shrink-0 items-center px-2">
+            <ApplicationStatusMenu quiet item={application} onTrack={trackApplication} />
           </div>
         {/if}
         {#if !isDesktop && profile}
           <Button
             variant="outline"
             size="sm"
-            class="shrink-0 rounded-full"
+            class="shrink-0"
             aria-label="Ver currículo"
             onclick={() => (sheetOpen = true)}
           >
@@ -734,9 +895,10 @@
       <div class={['relative flex min-h-0 flex-col', isEmpty ? 'shrink' : 'flex-1']}>
         <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
           <!-- `relative` keeps the sr-only labels inside the scroll area; without it they stretch the page. -->
-          <div class="relative mx-auto max-w-3xl px-4 pt-4 pb-10 sm:px-6" aria-live="polite">
+          <div class="relative mx-auto max-w-3xl px-4 pt-4 pb-10 sm:px-6">
             {#if loading}
-              <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
+              <div class="space-y-4" role="status">
+                <span class="sr-only">Carregando conversa</span>
                 <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
                 <Skeleton class="h-24 w-full rounded-xl" />
               </div>
@@ -752,6 +914,10 @@
                   do currículo.
                 </p>
               </div>
+            {:else if application && !messages.length && !running}
+              <p class="text-muted-foreground text-sm">
+                Esta vaga foi salva, mas ainda não foi comparada com o seu Perfil mestre.
+              </p>
             {/if}
 
             {#each messages as message, index (message.id)}
@@ -767,7 +933,8 @@
                   {message}
                   {application}
                   {profile}
-                  busy={running}
+                  {busy}
+                  undone={undone.get(message.id) ?? NONE_UNDONE}
                   replyText={running && message.id === lastMessageId
                     ? null
                     : (replies.get(message.id) ?? null)}
@@ -775,7 +942,7 @@
                   questionsOpen={message.id === openQuestionsId}
                   answerDrafts={answerDrafts[message.id] ?? {}}
                   isLatestDocuments={message.id === latestDocumentsId}
-                  onUndo={(checkpointId) => void restore(checkpointId)}
+                  onUndo={(changeIndexes) => void undo(message.id, changeIndexes)}
                   onRetry={retry}
                   onAnswerDraft={(questionId, text) =>
                     (answerDrafts[message.id] = {
@@ -801,7 +968,7 @@
             {#if pendingText}
               <div class="flex justify-end">
                 <div
-                  class="bg-primary text-primary-foreground max-w-[85%] rounded-3xl px-5 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
+                  class="bg-muted text-foreground max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] leading-6 sm:max-w-[75%]"
                 >
                   <p
                     class={[
@@ -818,20 +985,24 @@
             {#if localError}
               <div
                 role="alert"
-                class="border-destructive/30 bg-destructive/5 mt-8 flex items-start gap-2 rounded-2xl border p-4 text-sm"
+                class="border-border mt-8 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm"
               >
                 <p class="text-foreground min-w-0 flex-1">{localError.message}</p>
                 <Button size="sm" variant="outline" onclick={retry}>Tentar de novo</Button>
               </div>
             {/if}
 
-            {#if running}
-              <p class="mt-8 text-[15px] leading-7" role="status">
-                <span class="text-shimmer">{statusText}</span>
-              </p>
+            {#if running && progress}
+              <ChatProgress
+                text={progress.text}
+                step={pipelineStep(progress.stage, phase)}
+                startedAt={progress.startedAt}
+                expected={progress.expected}
+              />
             {/if}
           </div>
         </ScrollArea>
+        <p class="sr-only" aria-live="polite">{announcement}</p>
         {#if !isEmpty}
           <!-- Messages fade out under the message box instead of meeting a hard line. -->
           <div
@@ -863,8 +1034,6 @@
                 title={TEXT_MODES[textMode].title}
                 placeholder={TEXT_MODES[textMode].placeholder}
                 {blockedReason}
-                {model}
-                onModelChange={(next) => (model = next)}
                 onSend={(text) => void send(textMode, text)}
                 onClose={textMode === 'job' ? undefined : () => void closeText()}
               />
@@ -875,21 +1044,25 @@
               {actions}
               {running}
               {blockedReason}
-              {model}
-              onModelChange={(next) => (model = next)}
               onAction={(id) => void runAction(id)}
               onStop={stop}
             />
           {/if}
-          <p
-            role="status"
-            class={[
-              'mt-2.5 text-center text-xs',
-              blockedReason ? 'text-foreground' : 'text-muted-foreground'
-            ]}
-          >
-            {blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
-          </p>
+          <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
+            <p
+              class={['text-xs', blockedReason ? 'text-foreground' : 'text-muted-foreground']}
+              role={blockedReason ? 'status' : undefined}
+            >
+              {blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
+            </p>
+            <ModelSelector
+              value={model}
+              onchange={(next) => (model = next)}
+              disabled={running}
+              ariaLabel="Modelo e raciocínio da IA"
+              class="text-muted-foreground hover:text-foreground -mr-2 ml-auto h-8 min-w-0 border-0 bg-transparent px-2 text-xs font-normal shadow-none dark:bg-transparent"
+            />
+          </div>
         </div>
       </div>
     {/if}
@@ -913,7 +1086,13 @@
 </div>
 
 {#if !isDesktop}
-  <Sheet.Root bind:open={sheetOpen}>
+  <Sheet.Root
+    bind:open={sheetOpen}
+    onOpenChange={(open) => {
+      // A jump the closed panel never made must not happen the next time it opens.
+      if (!open) revealItemIds = null;
+    }}
+  >
     <Sheet.Content
       side="bottom"
       class="gap-0 overflow-hidden rounded-t-2xl p-0 data-[side=bottom]:h-[88dvh] data-[side=bottom]:max-h-[88dvh]"
@@ -948,7 +1127,24 @@
     {/if}
     <Dialog.Footer>
       <Button variant="outline" onclick={() => void closeEditor()}>Cancelar</Button>
-      <Button disabled={!editing?.text.trim() || editing?.saving} onclick={saveEdit}>Salvar</Button>
+      <Button disabled={!editing?.text.trim() || busy} onclick={saveEdit}>Salvar</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+{#if application && profile}
+  <ExportCheckDialog
+    bind:open={exportCheckOpen}
+    {application}
+    {profile}
+    {defaultSectionOrder}
+    onConfirm={() => {
+      exportCheckOpen = false;
+      void runTurn({ command: 'generate', ...model });
+    }}
+    onShowJob={() => {
+      exportCheckOpen = false;
+      openPanel('job');
+    }}
+  />
+{/if}

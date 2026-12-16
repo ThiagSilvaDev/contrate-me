@@ -1,162 +1,151 @@
 <script lang="ts">
-  import { Check, ListChecks, Star, Tags } from '@lucide/svelte';
-  import type { ApplicationDetail, JobRequirementItem } from '@contrate-me/shared';
+  import type { ApplicationDetail, ChatCommand } from '@contrate-me/shared';
+  import { Badge } from '$lib/components/ui/badge/index.js';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import FitScoreSummary from './FitScoreSummary.svelte';
+  import { FIT_STATUS, hasAnswersOutsideProfile, requirementGroups } from './fit-presentation.js';
 
+  /** The job tab: the posting, its requirements against the profile, and what to confirm. */
   interface Props {
+    application: ApplicationDetail;
     analysis: NonNullable<ApplicationDetail['jobAnalysis']>;
-    /** page: requirements beside a divided side column; sheet: one narrow column. */
-    layout?: 'page' | 'sheet';
+    running: boolean;
+    /** Why the AI cannot run; null when it can. */
+    blockedReason: string | null;
+    onCommand: (command: ChatCommand) => void;
+    onEditJob: () => void;
   }
 
-  let { analysis, layout = 'page' }: Props = $props();
+  let { application, analysis, running, blockedReason, onCommand, onEditJob }: Props = $props();
 
-  const hasSideColumn = $derived(analysis.eligibility.length > 0 || analysis.keywords.length > 0);
-
-  const keywordPattern = $derived.by(() => {
-    const keywords = analysis.keywords
-      .map((keyword) => keyword.trim())
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length)
-      .map((keyword) => keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
-    if (!keywords.length) return null;
-
-    const wordCharacters = '[\\p{L}\\p{M}\\p{N}_+#]';
-    return new RegExp(`(?<!${wordCharacters})(${keywords.join('|')})(?!${wordCharacters})`, 'iu');
-  });
+  const fit = $derived(application.fitAssessment ?? null);
+  const groups = $derived(requirementGroups(analysis, fit));
+  const meta = $derived(
+    [analysis.company, analysis.seniority, analysis.location].filter(Boolean).join(' · ')
+  );
+  const aiDisabled = $derived(running || Boolean(blockedReason));
 </script>
 
-{#snippet sectionTitle(title: string, count: number, id: string)}
-  <h3 {id} class="text-foreground flex items-baseline gap-2 text-sm font-semibold">
-    <span>{title}</span>
-    <span class="text-muted-foreground text-xs font-medium tabular-nums">{count}</span>
-  </h3>
-{/snippet}
+<div class="min-w-0 space-y-6">
+  <header class="space-y-2">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-foreground text-base leading-snug font-semibold wrap-break-word">
+          {analysis.title || application.jobTitle}
+        </h2>
+        {#if meta}
+          <p class="text-muted-foreground mt-0.5 text-[13px]">{meta}</p>
+        {/if}
+      </div>
+      <Button size="sm" variant="outline" disabled={aiDisabled} onclick={onEditJob}>
+        Editar vaga
+      </Button>
+    </div>
+    {#if blockedReason}
+      <p class="text-muted-foreground text-xs">{blockedReason}</p>
+    {/if}
+    {#if analysis.summary}
+      <p class="text-foreground text-sm leading-relaxed">{analysis.summary}</p>
+    {/if}
+  </header>
 
-{#snippet requirementList(
-  requirements: JobRequirementItem[],
-  Marker: typeof Check,
-  markerTone: string
-)}
-  <ul class="mt-3 space-y-2.5 text-sm leading-relaxed">
-    {#each requirements as requirement, index (index)}
-      <li class="flex items-start gap-2.5">
-        <Marker class={`mt-1 size-4 shrink-0 ${markerTone}`} aria-hidden="true" />
-        <span class="text-foreground/90 min-w-0 wrap-break-word">
-          {#each keywordPattern ? requirement.text.split(keywordPattern) : [requirement.text] as part, partIndex (partIndex)}
-            {#if partIndex % 2 === 1}<strong class="text-foreground font-semibold">{part}</strong
-              >{:else}{part}{/if}
-          {/each}
-          {#if requirement.minYears}
-            <span
-              class="bg-accent text-accent-foreground ml-1 inline-block rounded-md px-1.5 py-px align-middle text-xs font-semibold"
-            >
-              {requirement.minYears}+ {requirement.minYears === 1 ? 'ano' : 'anos'}
-            </span>
-          {/if}
-        </span>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
-<div class="min-w-0">
-  {#if analysis.summary}
-    <p class="text-muted-foreground max-w-3xl text-sm leading-relaxed">{analysis.summary}</p>
+  {#if fit}
+    <FitScoreSummary
+      {fit}
+      titleId="chat-fit-title"
+      answersOutsideProfile={hasAnswersOutsideProfile(application.evidenceQuestions)}
+    />
   {/if}
 
-  <div
-    class={[
-      'grid gap-6',
-      analysis.summary && 'border-border mt-5 border-t pt-5',
-      layout === 'page' && hasSideColumn && 'lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-7'
-    ]}
-  >
-    <div class="min-w-0 space-y-6">
-      <section aria-labelledby={`job-must-have-${layout}`}>
-        {@render sectionTitle(
-          'Requisitos obrigatórios',
-          analysis.mustHaveRequirements.length,
-          `job-must-have-${layout}`
-        )}
-        {@render requirementList(analysis.mustHaveRequirements, Check, 'text-primary')}
-      </section>
-
-      <section aria-labelledby={`job-nice-to-have-${layout}`}>
-        {@render sectionTitle(
-          'Diferenciais',
-          analysis.niceToHaveRequirements.length,
-          `job-nice-to-have-${layout}`
-        )}
-        {#if analysis.niceToHaveRequirements.length > 0}
-          {@render requirementList(analysis.niceToHaveRequirements, Star, 'text-muted-foreground')}
-        {:else}
-          <p class="text-muted-foreground mt-2 text-sm">Nenhum diferencial separado na vaga.</p>
-        {/if}
-      </section>
-    </div>
-
-    {#if hasSideColumn}
-      <aside
-        class={[
-          'border-border min-w-0 space-y-5 border-t pt-5',
-          layout === 'page' && 'lg:border-t-0 lg:border-l lg:pt-0 lg:pl-7'
-        ]}
+  {#each groups as group (group.priority)}
+    <section aria-labelledby={`job-requirements-${group.priority}`}>
+      <h3
+        id={`job-requirements-${group.priority}`}
+        class="text-foreground mb-2 text-sm font-semibold"
       >
-        {#if analysis.eligibility.length > 0}
-          <section
-            aria-labelledby={`job-eligibility-${layout}`}
-            class="border-warning/20 bg-warning/[0.08] rounded-lg border p-4"
-          >
-            <h3
-              id={`job-eligibility-${layout}`}
-              class="text-foreground flex items-center gap-2 text-sm font-semibold"
-            >
-              <ListChecks class="text-warning size-4 shrink-0" aria-hidden="true" />
-              Confirme antes de se candidatar
-            </h3>
-            <p class="text-muted-foreground mt-1 text-xs leading-relaxed">
-              Condições da vaga. Não entram na aderência nem na adaptação do currículo.
-            </p>
-            <ul class="mt-3 space-y-2 text-sm leading-snug">
-              {#each analysis.eligibility as condition, index (index)}
-                <li class="text-foreground/90 flex items-start gap-2">
-                  <span class="bg-warning mt-2 size-1.5 shrink-0 rounded-full" aria-hidden="true"
-                  ></span>
-                  <span class="min-w-0 wrap-break-word">{condition}</span>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
+        {group.title}
+      </h3>
+      <ul class="space-y-2.5">
+        {#each group.rows as { key, text, minYears, assessment } (key)}
+          {@const status = assessment && FIT_STATUS[assessment.status]}
+          {@const Icon = status?.icon}
+          <li class="flex items-start gap-2 text-sm" data-requirement-status={assessment?.status}>
+            {#if Icon}
+              <Icon class={['mt-0.5 size-4 shrink-0', status?.text]} aria-hidden="true" />
+            {:else}
+              <span class="text-muted-foreground shrink-0" aria-hidden="true">•</span>
+            {/if}
+            <div class="min-w-0 flex-1">
+              <p class="text-foreground wrap-break-word">
+                {text}
+                {#if minYears}
+                  <span class="text-muted-foreground whitespace-nowrap">
+                    · {minYears}+ {minYears === 1 ? 'ano' : 'anos'}
+                  </span>
+                {/if}
+                {#if assessment?.focus === 'highlight'}
+                  <Badge variant="secondary" class="ml-1">Destacar</Badge>
+                {:else if assessment?.focus === 'ignore'}
+                  <Badge variant="outline" class="ml-1">Ignorado</Badge>
+                {/if}
+              </p>
+              {#if assessment && status}
+                <p class="text-muted-foreground text-[13px] wrap-break-word">
+                  {status.label}{assessment.note ? ` · ${assessment.note}` : ''}
+                </p>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/each}
 
-        {#if analysis.keywords.length > 0}
-          <section aria-labelledby={`job-keywords-${layout}`}>
-            <h3
-              id={`job-keywords-${layout}`}
-              class="text-foreground flex items-center gap-2 text-sm font-semibold"
-            >
-              <Tags class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-              <span>Palavras-chave ATS</span>
-              <span class="text-muted-foreground text-xs font-medium tabular-nums">
-                {analysis.keywords.length}
-              </span>
-            </h3>
-            <p class="text-muted-foreground mt-1 text-xs leading-relaxed">
-              Termos identificados na vaga para orientar o currículo.
-            </p>
-            <ul class="mt-3 flex flex-wrap gap-1.5" aria-label="Palavras-chave da vaga">
-              {#each analysis.keywords as keyword, index (index)}
-                <li
-                  class="border-border bg-muted/65 text-foreground/90 rounded-md border px-2.5 py-1 text-xs font-medium"
-                >
-                  {keyword}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-      </aside>
-    {/if}
-  </div>
+  {#if fit}
+    <div class="flex flex-wrap gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={aiDisabled}
+        onclick={() => onCommand('reassess')}
+      >
+        Refazer diagnóstico
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={aiDisabled}
+        onclick={() => onCommand('ask_questions')}
+      >
+        Buscar novas perguntas
+      </Button>
+    </div>
+  {/if}
+
+  {#if analysis.eligibility.length}
+    <section aria-labelledby="job-eligibility">
+      <h3 id="job-eligibility" class="text-foreground text-sm font-semibold">
+        Confirme antes de se candidatar
+      </h3>
+      <p class="text-muted-foreground mt-0.5 text-[13px]">
+        Condições da vaga. Não entram na aderência nem no currículo.
+      </p>
+      <ul class="text-foreground mt-2 list-disc space-y-1.5 pl-5 text-sm">
+        {#each analysis.eligibility as condition, index (index)}
+          <li class="wrap-break-word">{condition}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if analysis.keywords.length}
+    <section aria-labelledby="job-keywords">
+      <h3 id="job-keywords" class="text-foreground text-sm font-semibold">
+        Palavras-chave da vaga
+      </h3>
+      <p class="text-muted-foreground mt-1 text-sm leading-relaxed wrap-break-word">
+        {analysis.keywords.join(' · ')}
+      </p>
+    </section>
+  {/if}
 </div>

@@ -1,9 +1,7 @@
 <script lang="ts">
   import { ArrowUp, X } from '@lucide/svelte';
-  import type { ModelChoice } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
-  import ModelSelector from '../../components/ui/ModelSelector.svelte';
 
   interface Props {
     value: string;
@@ -12,8 +10,6 @@
     placeholder: string;
     /** Why the AI cannot run (missing API key or profile); null when it can. */
     blockedReason: string | null;
-    model: ModelChoice;
-    onModelChange: (model: ModelChoice) => void;
     onSend: (text: string) => void;
     /** Goes back to the actions; absent when typing is the only thing to do. */
     onClose?: () => void;
@@ -24,8 +20,6 @@
     title,
     placeholder,
     blockedReason,
-    model,
-    onModelChange,
     onSend,
     onClose
   }: Props = $props();
@@ -56,15 +50,15 @@
 </script>
 
 <div
-  class="border-input focus-within:border-ring bg-card dark:bg-muted rounded-[1.75rem] border shadow-[0_4px_20px_rgb(0_0_0/0.06)] transition-colors"
+  class="border-input focus-within:border-ring bg-card rounded-xl border shadow-xs transition-colors"
 >
   {#if onClose}
-    <div class="flex items-center justify-between gap-2 pt-2.5 pr-3 pl-5">
+    <div class="flex items-center justify-between gap-2 pt-2 pr-2 pl-4">
       <p class="text-foreground text-[13px] font-medium">{title}</p>
       <Button
         variant="ghost"
         size="icon-sm"
-        class="text-muted-foreground rounded-full"
+        class="text-muted-foreground"
         aria-label="Voltar às ações"
         title="Voltar às ações (Esc)"
         onclick={onClose}
@@ -83,18 +77,15 @@
     disabled={Boolean(blockedReason)}
     onkeydown={handleKeydown}
     autosize
-    class="max-h-52 min-h-13 resize-none overflow-y-auto rounded-t-[1.75rem] rounded-b-none border-0 bg-transparent px-5 pt-4 pb-2 text-base leading-6 shadow-none focus-visible:ring-0 focus-visible:outline-none sm:text-[15px] dark:bg-transparent"
+    class="max-h-52 min-h-13 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-4 pt-3 pb-2 text-base leading-6 shadow-none focus-visible:ring-0 focus-visible:outline-none sm:text-[15px] dark:bg-transparent"
   />
-  <div class="flex items-center justify-end gap-1.5 px-3 pb-3">
-    <ModelSelector
-      value={model}
-      onchange={onModelChange}
-      ariaLabel="Modelo e raciocínio da IA"
-      class="text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-card h-9 min-w-0 rounded-full border-0 bg-transparent px-3 text-[13px] shadow-none dark:bg-transparent"
-    />
+  <div class="flex items-center justify-between gap-3 pr-2 pb-2 pl-4">
+    <p class="text-muted-foreground hidden text-xs sm:block">
+      Enter envia, Shift+Enter quebra a linha
+    </p>
     <Button
       size="icon"
-      class="disabled:bg-muted-foreground/25 disabled:text-card rounded-full disabled:opacity-100"
+      class="disabled:bg-muted disabled:text-muted-foreground ml-auto disabled:opacity-100"
       aria-label="Enviar"
       title="Enviar (Enter) · Shift+Enter quebra a linha"
       disabled={!canSend}

@@ -46,7 +46,7 @@
         >
       {/if}
       <div class="min-w-0">
-        <p class="text-foreground text-xs font-semibold">Perfil Mestre</p>
+        <p class="text-foreground text-xs font-semibold">Perfil mestre</p>
         <p class="text-muted-foreground mt-0.5 text-[11px]">
           {profileReadiness.isReadyForApplications
             ? `Pronto (${profileReadiness.percent}% preenchido)`

@@ -44,8 +44,8 @@
 
 <BulletListEditor
   bind:bullets={draft.bullets}
-  label="Descrição / Bullets"
-  addLabel="Adicionar outro bullet"
+  label="Tópicos da descrição"
+  addLabel="Adicionar outro tópico"
   contentPlaceholder="Descrição do impacto técnico..."
   minBullets={1}
   onAdd={() => {
