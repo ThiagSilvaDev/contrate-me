@@ -7,16 +7,16 @@ import type {
 } from '@contrate-me/shared';
 import {
   changedItemIdsOf,
+  chatActions,
   chatPhase,
-  composerPlaceholder,
   documentsStale,
   isJobUrl,
   isLongText,
   latestChangesCard,
   latestDocumentsMessageId,
-  questionAnswerPrefix,
+  openQuestionsMessageId,
   replyTexts,
-  suggestionChips,
+  suggestionApplied,
   upsertMessage
 } from '../features/chat/chat-model.js';
 import { buildPreviewMarks } from '../features/chat/preview-marks.js';
@@ -122,20 +122,24 @@ describe('chat model', () => {
     expect(changedItemIdsOf(latestChangesCard([message('m')])).size).toBe(0);
   });
 
-  it('follows the conversation phase for the placeholder and the suggestions', () => {
+  it('follows the conversation phase to pick the actions', () => {
     expect(chatPhase(null)).toBe('new');
-    expect(composerPlaceholder('new')).toContain('link');
+    const ids = (app: ApplicationDetail | null, open = false) =>
+      chatActions(app, open).map(({ id }) => id);
+    expect(ids(null)).toEqual([]);
     const base = { tailoringPlan: null, fitAssessment: null, evidenceQuestions: null };
+    expect(ids(base as unknown as ApplicationDetail)).toEqual(['continue']);
     const questions = {
       ...base,
       fitAssessment: { matchScore: 50, requirements: [], strategySummary: '', assessedAt: '' },
       evidenceQuestions: { questions: [], generatedAt: '' }
     } as unknown as ApplicationDetail;
     expect(chatPhase(questions)).toBe('questions');
-    expect(suggestionChips(questions)).toEqual(['Pode seguir.']);
+    expect(ids(questions, true)).toEqual(['question']);
+    expect(ids(questions)).toEqual(['write_draft', 'question']);
     const drafted = { ...questions, tailoringPlan: plan } as ApplicationDetail;
     expect(chatPhase(drafted)).toBe('drafted');
-    expect(suggestionChips(drafted)).toContain('Gere o Word e o PDF.');
+    expect(ids(drafted)).toEqual(['generate', 'one_page', 'edit', 'question']);
   });
 
   it('flags exported files that no longer match the plan', () => {
@@ -172,14 +176,46 @@ describe('chat actions', () => {
     ).toBe('b');
   });
 
-  it('starts an answer that names the question, shortening long ones', () => {
-    expect(questionAnswerPrefix(0, ' Você já usou Kafka? ')).toBe(
-      'Sobre a pergunta 1 (“Você já usou Kafka?”): '
-    );
-    const prefix = questionAnswerPrefix(2, 'x'.repeat(100));
-    expect(prefix.startsWith('Sobre a pergunta 3 (“')).toBe(true);
-    expect(prefix).toContain('…”): ');
-    expect(prefix.length).toBeLessThan(90);
+  it('keeps the answers form on the newest questions until they are answered or skipped', () => {
+    const card = (...texts: string[]): ChatMessage['cards'][number] => ({
+      kind: 'questions',
+      questions: texts.map((question, i) => ({ id: `question-${i + 1}`, question, why: '' }))
+    });
+    const app = (answers: Record<string, string>, drafted = false) =>
+      ({
+        tailoringPlan: drafted ? plan : null,
+        fitAssessment: {},
+        evidenceQuestions: {
+          questions: Object.entries(answers).map(([question, answer], i) => ({
+            id: `question-${i + 1}`,
+            question,
+            answer
+          }))
+        }
+      }) as unknown as ApplicationDetail;
+    const asked = message('q1', { cards: [card('A?', 'B?')] });
+    const chat = [asked, message('reply')];
+
+    expect(openQuestionsMessageId(chat, app({ 'A?': '', 'B?': '' }))).toBe('q1');
+    expect(openQuestionsMessageId(chat, app({ 'A?': 'Sim', 'B?': '' }))).toBe('q1');
+    expect(openQuestionsMessageId(chat, app({ 'A?': 'Sim', 'B?': 'Sim' }))).toBeNull();
+
+    // Skipped questions close with the draft; a later round opens until answered.
+    const draft = message('d', { cards: [{ ...changes('c1', ['b-1']), draft: true }] });
+    const later = [...chat, draft, message('q2', { cards: [card('C?', 'D?')] })];
+    expect(openQuestionsMessageId([...chat, draft], app({ 'A?': '', 'B?': '' }, true))).toBeNull();
+    expect(openQuestionsMessageId(later, app({ 'C?': '', 'D?': '' }, true))).toBe('q2');
+    expect(openQuestionsMessageId(later, app({ 'C?': 'Sim', 'D?': '' }, true))).toBeNull();
+    // The stored questions were replaced: the same ids now belong to others.
+    expect(openQuestionsMessageId(later, app({ 'E?': '', 'F?': '' }, true))).toBeNull();
+  });
+
+  it('knows when an offered edit was already sent', () => {
+    const chat = [message('a'), message('u', { role: 'user', text: 'Encurte o resumo.' })];
+    expect(suggestionApplied(chat, 'a', 'Encurte o resumo.')).toBe(true);
+    expect(suggestionApplied(chat, 'u', 'Encurte o resumo.')).toBe(false);
+    const failed = [...chat, message('e', { status: 'error' })];
+    expect(suggestionApplied(failed, 'a', 'Encurte o resumo.')).toBe(false);
   });
 });
 

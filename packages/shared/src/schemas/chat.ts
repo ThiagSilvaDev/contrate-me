@@ -4,7 +4,9 @@ import {
   ApplicationDetailSchema,
   EvidenceSuggestionSchema,
   FitAssessmentSchema,
-  JobAnalysisSchema
+  JobAnalysisSchema,
+  MAX_EVIDENCE_ANSWER_LENGTH,
+  MAX_EVIDENCE_QUESTIONS
 } from './application.js';
 
 /**
@@ -94,6 +96,13 @@ const RestoreCardSchema = z.object({
   label: z.string()
 });
 
+/** A résumé change asked in the question field: one click runs it as an edit. */
+const EditSuggestionCardSchema = z.object({
+  kind: z.literal('edit_suggestion'),
+  instruction: z.string().min(1),
+  references: z.array(ChatReferenceSchema).default([])
+});
+
 const ErrorCardSchema = z.object({
   kind: z.literal('error'),
   message: z.string(),
@@ -108,6 +117,7 @@ export const ChatCardSchema = z.discriminatedUnion('kind', [
   ProfileSuggestionCardSchema,
   DocumentsCardSchema,
   RestoreCardSchema,
+  EditSuggestionCardSchema,
   ErrorCardSchema
 ]);
 
@@ -141,11 +151,40 @@ export const ChatThreadSchema = z.object({
 });
 
 /**
- * Commands skip the router: `continue` runs the next pipeline stages (after the
- * extension created an application, or to retry a failed stage), `proceed`
- * writes the draft without more evidence answers, `generate` exports Word & PDF.
+ * Button actions: `continue` runs the next pipeline stages (after the extension
+ * created an application, or to retry a failed stage), `proceed` stores the
+ * evidence answers sent with it and writes the draft, `generate` exports Word &
+ * PDF, `reassess` redoes the fit diagnosis and `ask_questions` looks for new
+ * evidence questions.
  */
-export const ChatCommandSchema = z.enum(['continue', 'proceed', 'generate']);
+export const ChatCommandSchema = z.enum([
+  'continue',
+  'proceed',
+  'generate',
+  'reassess',
+  'ask_questions'
+]);
+
+/** What typed text is for: changing the résumé, or asking without changing it. */
+export const ChatIntentSchema = z.enum(['edit', 'question']);
+
+export const ChatAnswerSchema = z.object({
+  questionId: z.string().min(1).max(200),
+  answer: z
+    .string()
+    .trim()
+    .min(1, 'A resposta está vazia.')
+    .max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
+});
+
+/** What a user message asked the app to do, stored so a retry repeats it. */
+export const ChatRequestSchema = z.union([
+  z.object({ intent: ChatIntentSchema }),
+  z.object({
+    command: ChatCommandSchema,
+    answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).default([])
+  })
+]);
 
 export const ChatTurnInputSchema = z
   .object({
@@ -156,6 +195,9 @@ export const ChatTurnInputSchema = z
       .optional()
       .default(''),
     command: ChatCommandSchema.optional(),
+    intent: ChatIntentSchema.optional(),
+    /** Evidence answers of the questions card, sent with `proceed`. */
+    answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).optional(),
     references: z.array(ChatReferenceSchema).max(MAX_CHAT_REFERENCES).optional().default([]),
     model: AiModelSchema.optional(),
     reasoning: ReasoningEffortSchema.optional(),
@@ -164,6 +206,18 @@ export const ChatTurnInputSchema = z
   })
   .refine((input) => Boolean(input.text || input.command || input.retry), {
     message: 'Escreva uma mensagem.'
+  });
+
+/** A turn on an existing application always says what it is for; nothing is guessed. */
+export const ChatApplicationTurnInputSchema = ChatTurnInputSchema.refine(
+  ({ text, command, retry }) => [text, command, retry].filter(Boolean).length === 1,
+  { message: 'Envie um texto, uma ação ou uma nova tentativa.' }
+)
+  .refine(({ text, intent }) => Boolean(text) === Boolean(intent), {
+    message: 'Escolha entre pedir um ajuste e fazer uma pergunta.'
+  })
+  .refine(({ answers, command }) => !answers?.length || command === 'proceed', {
+    message: 'As respostas só podem ser enviadas com as perguntas.'
   });
 
 export const ChatRestoreInputSchema = z.object({ checkpointId: z.string().min(1) });
@@ -216,6 +270,9 @@ export type CheckpointOrigin = z.infer<typeof CheckpointOriginSchema>;
 export type ChatCheckpoint = z.infer<typeof ChatCheckpointSchema>;
 export type ChatThread = z.infer<typeof ChatThreadSchema>;
 export type ChatCommand = z.infer<typeof ChatCommandSchema>;
+export type ChatIntent = z.infer<typeof ChatIntentSchema>;
+export type ChatAnswer = z.infer<typeof ChatAnswerSchema>;
+export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatTurnInput = z.infer<typeof ChatTurnInputSchema>;
 export type ChatRestoreInput = z.infer<typeof ChatRestoreInputSchema>;
 export type ChatManualEditInput = z.infer<typeof ChatManualEditInputSchema>;

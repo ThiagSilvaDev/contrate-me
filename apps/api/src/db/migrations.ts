@@ -534,6 +534,15 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
         UPDATE app_settings SET value = 'off' WHERE key = 'defaultReasoning';
       `);
     }
+  },
+  {
+    version: 20,
+    name: 'add_chat_message_request',
+    up: (sqlite) => {
+      if (!hasColumn(sqlite, 'application_messages', 'request_json')) {
+        sqlite.exec('ALTER TABLE application_messages ADD COLUMN request_json TEXT;');
+      }
+    }
   }
 ];
 

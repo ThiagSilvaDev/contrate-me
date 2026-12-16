@@ -166,6 +166,8 @@ export const applicationMessages = sqliteTable('application_messages', {
   status: text('status').notNull().default('ok'),
   cardsJson: text('cards_json').notNull().default('[]'),
   referencesJson: text('references_json').notNull().default('[]'),
+  /** What a user message asked for (intent or command), so a retry repeats it. */
+  requestJson: text('request_json'),
   createdAt: text('created_at').notNull()
 });
 

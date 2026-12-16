@@ -1,6 +1,12 @@
 <script lang="ts">
   import { Check, ChevronDown, Copy, RotateCcw } from '@lucide/svelte';
-  import type { ApplicationDetail, ChatMessage, FullProfile } from '@contrate-me/shared';
+  import type {
+    ApplicationDetail,
+    ChatAnswer,
+    ChatCard,
+    ChatMessage,
+    FullProfile
+  } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { toast } from '../../lib/toast.svelte.js';
   import { isLongText } from './chat-model.js';
@@ -15,12 +21,15 @@
     isLast: boolean;
     /** The whole reply, on its last message only: that is where its actions go. */
     replyText: string | null;
-    canProceed: boolean;
+    questionsOpen: boolean;
+    answerDrafts: Record<string, string>;
     isLatestDocuments: boolean;
     onUndo: (checkpointId: string) => void;
     onRetry: () => void;
-    onProceed: () => void;
-    onAnswer: (index: number, question: string) => void;
+    onAnswerDraft: (questionId: string, text: string) => void;
+    onSubmitAnswers: (answers: ChatAnswer[]) => void;
+    onApplyEdit: (card: Extract<ChatCard, { kind: 'edit_suggestion' }>) => void;
+    isApplied: (instruction: string) => boolean;
     onOpenPanel: (tab: SideTab) => void;
     onGenerate: () => void;
     onProfileAdded: (application: ApplicationDetail, profile: FullProfile) => void;
@@ -33,12 +42,15 @@
     busy,
     isLast,
     replyText,
-    canProceed,
+    questionsOpen,
+    answerDrafts,
     isLatestDocuments,
     onUndo,
     onRetry,
-    onProceed,
-    onAnswer,
+    onAnswerDraft,
+    onSubmitAnswers,
+    onApplyEdit,
+    isApplied,
     onOpenPanel,
     onGenerate,
     onProfileAdded
@@ -70,12 +82,15 @@
       {profile}
       {busy}
       canRetry={isLast}
-      {canProceed}
+      {questionsOpen}
+      {answerDrafts}
       {isLatestDocuments}
       {onUndo}
       {onRetry}
-      {onProceed}
-      {onAnswer}
+      {onAnswerDraft}
+      {onSubmitAnswers}
+      {onApplyEdit}
+      {isApplied}
       {onOpenPanel}
       {onGenerate}
       {onProfileAdded}

@@ -10,6 +10,7 @@ import type {
 import { ApplicationService } from '../services/application-service.js';
 import { DeepSeekService } from '../services/ai/deepseek-client.js';
 import { ChatService } from '../services/chat-service.js';
+import { insertMessage } from '../repositories/chat-repository.js';
 import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
 
 const JOB_TEXT =
@@ -119,9 +120,10 @@ describe('Chat routes', () => {
     // Switching only the model adjusts a level the new one does not offer.
     await send(`/api/applications/${id}/chat`, {
       text: 'encurte o resumo',
+      intent: 'edit',
       model: 'deepseek-flash'
     });
-    expect(vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)![1]).toEqual({
+    expect(vi.mocked(ctx.deepseek.chatEdit).mock.calls.at(-1)![1]).toEqual({
       model: 'deepseek-flash',
       reasoning: 'high'
     });
@@ -130,17 +132,21 @@ describe('Chat routes', () => {
   it('turns answers into profile suggestions, drafts, edits, restores and exports', async () => {
     const { id } = await startApplication();
 
-    // An answer is saved on the application and polished into a suggestion card.
-    const answered = messagesOf(
-      await send(`/api/applications/${id}/chat`, { text: 'Usei Docker no deploy da API.' })
-    );
-    const suggestion = cardsOf(answered, 'profile_suggestion')[0]!;
-    expect(suggestion.questionId).toBe('question-1');
-    expect(ctx.deepseek.polishEvidenceAnswer).toHaveBeenCalledTimes(1);
+    // The answers are saved on the application, polished into cards and used by the draft.
     const profileBefore = (await ctx.app.inject({ method: 'GET', url: '/api/profile' })).json();
-
-    // "pode seguir" drafts, passing the answer as evidence for this application.
-    const drafted = messagesOf(await send(`/api/applications/${id}/chat`, { text: 'pode seguir' }));
+    const drafted = messagesOf(
+      await send(`/api/applications/${id}/chat`, {
+        command: 'proceed',
+        answers: [
+          { questionId: 'question-1', answer: 'Usei Docker no deploy da API.' },
+          { questionId: 'unknown', answer: 'Ignorada.' }
+        ]
+      })
+    );
+    expect(drafted[0]!.text).toMatch(/\?\nUsei Docker no deploy da API\.$/);
+    expect(drafted[0]!.text).not.toContain('Ignorada');
+    expect(cardsOf(drafted, 'profile_suggestion')[0]!.questionId).toBe('question-1');
+    expect(ctx.deepseek.polishEvidenceAnswer).toHaveBeenCalledTimes(1);
     const draft = cardsOf(drafted, 'changes')[0]!;
     expect(draft.draft).toBe(true);
     expect(draft.changes.length).toBeGreaterThan(0);
@@ -155,6 +161,7 @@ describe('Chat routes', () => {
     // An edit applies at once and checkpoints the new plan.
     const editEvents = await send(`/api/applications/${id}/chat`, {
       text: 'encurte o resumo',
+      intent: 'edit',
       reasoning: 'high'
     });
     const edit = cardsOf(messagesOf(editEvents), 'changes')[0]!;
@@ -162,7 +169,7 @@ describe('Chat routes', () => {
     expect(edit.changes).toEqual([
       expect.objectContaining({ itemId: 'summary', after: 'Resumo encurtado.' })
     ]);
-    const chatCall = vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)!;
+    const chatCall = vi.mocked(ctx.deepseek.chatEdit).mock.calls.at(-1)!;
     expect(chatCall[1]).toEqual({ model: 'deepseek-flash', reasoning: 'high' });
     expect(chatCall[0].conversation.at(-1)?.text).not.toBe('encurte o resumo');
 
@@ -208,18 +215,132 @@ describe('Chat routes', () => {
     expect(cardsOf(exported, 'documents')[0]).toMatchObject({ hasDocx: true, hasPdf: true });
   });
 
-  it('posts a failed turn as an error bubble and retries without a new user message', async () => {
+  it('answers a question without changing anything, offering the asked edit', async () => {
     const { id } = await startApplication();
-    vi.mocked(ctx.deepseek.chatTurn).mockRejectedValueOnce(new Error('DeepSeek fora do ar'));
-    const failed = messagesOf(await send(`/api/applications/${id}/chat`, { text: 'o que falta?' }));
+    await send(`/api/applications/${id}/chat`, { command: 'proceed' });
+    const url = `/api/applications/${id}`;
+    const before = (await ctx.app.inject({ method: 'GET', url })).json();
+    const references = [{ itemId: 'summary', label: 'Resumo', text: 'Texto' }];
+    const asked = messagesOf(
+      await send(`${url}/chat`, { text: 'Pode encurtar o resumo?', intent: 'question', references })
+    );
+    expect(cardsOf(asked, 'edit_suggestion')).toEqual([
+      { kind: 'edit_suggestion', instruction: 'Encurte o resumo.', references }
+    ]);
+    expect((await ctx.app.inject({ method: 'GET', url })).json()).toEqual(before);
+    expect(ctx.deepseek.chatEdit).not.toHaveBeenCalled();
+
+    const applied = await send(`${url}/chat`, {
+      text: 'Encurte o resumo.',
+      intent: 'edit',
+      references
+    });
+    expect(cardsOf(messagesOf(applied), 'changes')).toHaveLength(1);
+  });
+
+  it('redoes the diagnosis and asks new questions on command, then edits with the answers', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    await send(url, { command: 'proceed' });
+    expect(cardsOf(messagesOf(await send(url, { command: 'reassess' })), 'fit')).toHaveLength(1);
+    expect(
+      cardsOf(messagesOf(await send(url, { command: 'ask_questions' })), 'questions')
+    ).toHaveLength(1);
+
+    const answered = messagesOf(
+      await send(url, {
+        command: 'proceed',
+        answers: [{ questionId: 'question-1', answer: 'Usei Docker no deploy.' }]
+      })
+    );
+    expect(ctx.deepseek.proposeTailoring).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(ctx.deepseek.chatEdit).mock.calls[0]![0].message).toContain(
+      'Usei Docker no deploy.'
+    );
+    expect(cardsOf(answered, 'changes')[0]).toMatchObject({ draft: false });
+    // The stored answer is what the user wrote, not the request sent to the model.
+    const app = (await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}` })).json();
+    expect(app.evidenceQuestions.questions[0].answer).toBe('Usei Docker no deploy.');
+
+    // Nothing to answer and a draft in place: the edits are never overwritten.
+    await send(url, { command: 'proceed' });
+    expect(ctx.deepseek.proposeTailoring).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects text without an intent, mixed requests and edits before the draft', async () => {
+    const { id } = await startApplication();
+    const before = (await thread(id)).messages.length;
+    for (const payload of [
+      { text: 'oi' },
+      { text: 'oi', intent: 'question', command: 'generate' },
+      { command: 'generate', answers: [{ questionId: 'question-1', answer: 'x' }] },
+      { text: 'encurte', intent: 'edit' },
+      { command: 'generate' }
+    ]) {
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/applications/${id}/chat`,
+        payload
+      });
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    expect((await thread(id)).messages).toHaveLength(before);
+  });
+
+  it('retries a failed turn with the same request and no new user message', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    vi.mocked(ctx.deepseek.proposeTailoring).mockRejectedValueOnce(
+      new Error('DeepSeek fora do ar')
+    );
+    const failed = messagesOf(
+      await send(url, {
+        command: 'proceed',
+        answers: [{ questionId: 'question-1', answer: 'Usei Docker.' }]
+      })
+    );
     expect(failed.at(-1)).toMatchObject({ role: 'assistant', status: 'error' });
     expect(cardsOf(failed, 'error')[0]!.message).toBe('DeepSeek fora do ar');
 
-    const before = (await thread(id)).messages.length;
-    const retried = messagesOf(await send(`/api/applications/${id}/chat`, { retry: true }));
+    const retried = messagesOf(await send(url, { retry: true }));
     expect(retried.map(({ role }) => role)).toEqual(['assistant']);
-    expect((await thread(id)).messages).toHaveLength(before + 1);
-    expect(vi.mocked(ctx.deepseek.chatTurn).mock.calls.at(-1)![0].message).toBe('o que falta?');
+    expect(cardsOf(retried, 'changes')).toHaveLength(1);
+    // The answer was already polished and its card already shown.
+    expect(ctx.deepseek.polishEvidenceAnswer).toHaveBeenCalledTimes(1);
+
+    vi.mocked(ctx.deepseek.chatEdit).mockRejectedValueOnce(new Error('falhou'));
+    await send(url, { text: 'encurte o resumo', intent: 'edit' });
+    expect(cardsOf(messagesOf(await send(url, { retry: true })), 'changes')).toHaveLength(1);
+    expect(ctx.deepseek.chatQuestion).not.toHaveBeenCalled();
+  });
+
+  it('resumes the pipeline when the first turn failed after reading the job', async () => {
+    vi.mocked(ctx.deepseek.assessFit).mockRejectedValueOnce(new Error('falhou'));
+    const { id } = await startApplication();
+    const retried = messagesOf(await send(`/api/applications/${id}/chat`, { retry: true }));
+    expect(cardsOf(retried, 'questions')).toHaveLength(1);
+  });
+
+  it('retries a failed "continue" instead of an older request', async () => {
+    vi.mocked(ctx.deepseek.askEvidenceQuestions).mockRejectedValueOnce(new Error('falhou'));
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    await send(url, { command: 'reassess' });
+    vi.mocked(ctx.deepseek.askEvidenceQuestions).mockRejectedValueOnce(new Error('falhou'));
+    await send(url, { command: 'continue' });
+    const retried = messagesOf(await send(url, { retry: true }));
+    expect(cardsOf(retried, 'fit')).toEqual([]);
+    expect(cardsOf(retried, 'questions')).toHaveLength(1);
+  });
+
+  it('retries a message from before the guided chat as a question', async () => {
+    const { id } = await startApplication();
+    const url = `/api/applications/${id}/chat`;
+    await send(url, { command: 'proceed' });
+    insertMessage(ctx.db, id, { role: 'user', text: 'encurte o resumo', status: 'interrupted' });
+    const retried = messagesOf(await send(url, { retry: true }));
+    expect(cardsOf(retried, 'changes')).toEqual([]);
+    expect(ctx.deepseek.chatQuestion).toHaveBeenCalledTimes(1);
   });
 
   it('gives applications drafted before the chat their plan as the first checkpoint', async () => {
@@ -267,7 +388,7 @@ describe('Chat routes', () => {
     const res = await ctx.app.inject({
       method: 'POST',
       url: '/api/applications/missing/chat',
-      payload: { text: 'oi' }
+      payload: { text: 'oi', intent: 'question' }
     });
     expect(res.statusCode).toBe(404);
   });
@@ -287,10 +408,10 @@ describe('Chat service', () => {
       await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
 
       let release!: () => void;
-      const answer = vi.mocked(ctx.deepseek.chatTurn).getMockImplementation()!;
+      const answer = vi.mocked(ctx.deepseek.chatEdit).getMockImplementation()!;
       const deepseek = {
         ...ctx.deepseek,
-        chatTurn: vi.fn(async (...args: Parameters<typeof answer>) => {
+        chatEdit: vi.fn(async (...args: Parameters<typeof answer>) => {
           await new Promise<void>((resolve) => (release = resolve));
           return answer(...args);
         })
@@ -305,16 +426,21 @@ describe('Chat service', () => {
       const [initial] = chat.getThread(id).checkpoints;
       const running = chat.runTurn(
         id,
-        { text: 'encurte o resumo', references: [] },
+        { text: 'encurte o resumo', intent: 'edit', references: [] },
         () => {},
         new AbortController().signal
       );
-      await vi.waitFor(() => expect(deepseek.chatTurn).toHaveBeenCalled());
+      await vi.waitFor(() => expect(deepseek.chatEdit).toHaveBeenCalled());
 
       expect(() => chat.restore(id, initial!.id)).toThrow(/ainda está respondendo/);
       expect(() => chat.manualEdit(id, { itemId: 'summary', text: 'x' })).toThrow(/ainda/);
       await expect(
-        chat.runTurn(id, { text: 'oi', references: [] }, () => {}, new AbortController().signal)
+        chat.runTurn(
+          id,
+          { text: 'oi', intent: 'question', references: [] },
+          () => {},
+          new AbortController().signal
+        )
       ).rejects.toThrow(/ainda/);
 
       release();
@@ -339,10 +465,10 @@ describe('Chat service', () => {
 
       // A service over the same database, with a model call the user stops.
       const controller = new AbortController();
-      const answer = vi.mocked(ctx.deepseek.chatTurn).getMockImplementation()!;
+      const answer = vi.mocked(ctx.deepseek.chatEdit).getMockImplementation()!;
       const deepseek = {
         ...ctx.deepseek,
-        chatTurn: vi.fn(async (...args: Parameters<typeof answer>) => {
+        chatEdit: vi.fn(async (...args: Parameters<typeof answer>) => {
           controller.abort();
           return answer(...args);
         })
@@ -357,7 +483,7 @@ describe('Chat service', () => {
       const events: ChatTurnEvent[] = [];
       await chat.runTurn(
         id,
-        { text: 'encurte o resumo', references: [] },
+        { text: 'encurte o resumo', intent: 'edit', references: [] },
         (event) => events.push(event),
         controller.signal
       );
@@ -414,7 +540,7 @@ describe('Chat service', () => {
       const controller = new AbortController();
       const running = chat.runTurn(
         id,
-        { text: 'encurte o resumo', references: [] },
+        { text: 'encurte o resumo', intent: 'edit', references: [] },
         () => {},
         controller.signal
       );
@@ -451,13 +577,6 @@ describe('Chat service', () => {
       const controller = new AbortController();
       const deepseek = {
         ...ctx.deepseek,
-        chatTurn: vi.fn(async () => ({
-          action: 'answer' as const,
-          reply: 'Anotei.',
-          answers: [{ questionId, answer: 'Usei Docker.' }],
-          focus: {},
-          rejections: []
-        })),
         polishEvidenceAnswer: vi.fn(async () => {
           controller.abort();
           throw new Error('aborted');
@@ -470,7 +589,17 @@ describe('Chat service', () => {
         deepseek
       });
       const chat = new ChatService({ db: ctx.db, deepseek, applications });
-      await chat.runTurn(id, { text: 'Usei Docker.', references: [] }, () => {}, controller.signal);
+      await chat.runTurn(
+        id,
+        {
+          text: '',
+          command: 'proceed',
+          answers: [{ questionId, answer: 'Usei Docker.' }],
+          references: []
+        },
+        () => {},
+        controller.signal
+      );
 
       expect(deepseek.polishEvidenceAnswer).toHaveBeenCalled();
       const stored = applications.getById(id).evidenceQuestions!.questions;

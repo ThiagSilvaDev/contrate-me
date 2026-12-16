@@ -8,6 +8,8 @@
     buildResumeDataFromProfile,
     type ApplicationDetail,
     type ChatCheckpoint,
+    type ChatCommand,
+    type ChatIntent,
     type DensityPreset,
     type FullProfile,
     type ResumeSectionKey
@@ -16,9 +18,11 @@
     Download,
     FileDown,
     History,
+    MessageCircleQuestion,
     MessageSquarePlus,
     PencilLine,
     RotateCcw,
+    Sparkles,
     X
   } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
@@ -45,7 +49,9 @@
     inSheet?: boolean;
     onTabChange: (tab: SideTab) => void;
     onSelectItem: (item: PreviewItem | null) => void;
-    onAsk: (item: PreviewItem) => void;
+    /** Opens the text field about an item, to change it or to ask about it. */
+    onAsk: (item: PreviewItem, intent: ChatIntent) => void;
+    onCommand: (command: ChatCommand) => void;
     onEdit: (item: PreviewItem) => void;
     onGenerate: () => void;
     onRestore: (checkpoint: ChatCheckpoint) => void;
@@ -65,6 +71,7 @@
     onTabChange,
     onSelectItem,
     onAsk,
+    onCommand,
     onEdit,
     onGenerate,
     onRestore,
@@ -148,10 +155,21 @@
         size="sm"
         variant="secondary"
         class="h-7 gap-1 text-xs"
-        onclick={() => onAsk(selectedItem!)}
+        disabled={running}
+        onclick={() => onAsk(selectedItem!, 'edit')}
+      >
+        <Sparkles class="size-3.5" aria-hidden="true" />
+        Pedir ajuste
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        class="h-7 gap-1 text-xs"
+        disabled={running}
+        onclick={() => onAsk(selectedItem!, 'question')}
       >
         <MessageSquarePlus class="size-3.5" aria-hidden="true" />
-        Perguntar à IA
+        Perguntar
       </Button>
       {#if selectedItem.editable}
         <Button
@@ -282,6 +300,26 @@
                   </li>
                 {/each}
               </ul>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={running}
+                  onclick={() => onCommand('reassess')}
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" />
+                  Refazer diagnóstico
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={running}
+                  onclick={() => onCommand('ask_questions')}
+                >
+                  <MessageCircleQuestion class="size-3.5" aria-hidden="true" />
+                  Buscar novas perguntas
+                </Button>
+              </div>
             </section>
           {/if}
 

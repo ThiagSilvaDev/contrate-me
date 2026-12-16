@@ -291,7 +291,8 @@ describe('repositories and helpers', () => {
         note: '',
         createdAt: ''
       })),
-      chatTurn: vi.fn(),
+      chatEdit: vi.fn(),
+      chatQuestion: vi.fn(),
       refineTailoring: vi.fn(async (_p, _a, plan: TailoringPlan) => plan)
     };
 

@@ -69,15 +69,17 @@ describe('Fake AI server', () => {
 
   it('runs the job, an answer, the draft and edits with the automatic models', async () => {
     const chat = await start();
-    const answered = await send(chat, { text: 'Usei Docker para publicar as APIs.' });
+    const answered = await send(chat, {
+      command: 'proceed',
+      answers: [{ questionId: 'question-1', answer: 'Usei Docker para publicar as APIs.' }]
+    });
     expect(cards(answered, 'profile_suggestion')).toHaveLength(1);
-
-    const drafted = cards(await send(chat, { command: 'proceed' }), 'changes')[0]!;
+    const drafted = cards(answered, 'changes')[0]!;
     expect(drafted.changes.length).toBeGreaterThan(0);
     expect(drafted.rejected).toEqual([]);
 
-    for (const text of ['encurte o resumo', 'oculte um item']) {
-      const edited = cards(await send(chat, { text }), 'changes')[0]!;
+    for (const text of ['Deixe o currículo em 1 página.', 'oculte um item']) {
+      const edited = cards(await send(chat, { text, intent: 'edit' }), 'changes')[0]!;
       expect(edited.changes).toHaveLength(1);
       expect(edited.rejected).toEqual([]);
     }
@@ -86,29 +88,29 @@ describe('Fake AI server', () => {
       '[fake-ai] analyzeJob → deepseek-flash (off)',
       '[fake-ai] assessFit → gpt-6.2-sol (medium)',
       '[fake-ai] askEvidenceQuestions → deepseek-flash (high)',
-      '[fake-ai] chatTurn → deepseek-flash (high)',
       '[fake-ai] polishEvidenceAnswer → deepseek-flash (low)',
       '[fake-ai] proposeTailoring → gpt-6.2-sol (high)',
-      '[fake-ai] chatTurn → deepseek-flash (high)',
-      '[fake-ai] chatTurn → deepseek-flash (high)'
+      '[fake-ai] chatEdit → deepseek-flash (high)',
+      '[fake-ai] chatEdit → deepseek-flash (high)'
     ]);
   });
 
-  it('stores the answers written with "Responder" instead of asking again', async () => {
+  it('offers a change asked as a question, and declines other topics', async () => {
     const chat = await start();
-    const text = [
-      'Sobre a pergunta 1 (“Você já usou Docker?”): Usei Docker na Empresa Alfa.',
-      'Sobre a pergunta 2 (“Você já usou Go?”): '
-    ].join('\n');
-    const answered = await send(chat, { text });
-    expect(cards(answered, 'questions')).toEqual([]);
-    expect(cards(answered, 'profile_suggestion')).toHaveLength(1);
+    await send(chat, { command: 'proceed' });
+    const asked = await send(chat, { text: 'Oculte um item', intent: 'question' });
+    expect(cards(asked, 'changes')).toEqual([]);
+    expect(cards(asked, 'edit_suggestion')).toEqual([
+      expect.objectContaining({ instruction: 'Oculte um item' })
+    ]);
+    const declined = await send(chat, { text: 'Quem ganhou no futebol?', intent: 'question' });
+    expect(declined.at(-1)!.text).toContain('só ajudo com a vaga');
   });
 
   it('shows applied and refused changes of the same edit', async () => {
     const chat = await start();
     await send(chat, { command: 'proceed' });
-    const messages = await send(chat, { text: 'Deixe mais impressionante.' });
+    const messages = await send(chat, { text: 'Deixe mais impressionante.', intent: 'edit' });
     const edited = cards(messages, 'changes')[0]!;
     expect(edited.changes).toHaveLength(1);
     expect(edited.rejected).toHaveLength(1);
@@ -116,8 +118,10 @@ describe('Fake AI server', () => {
 
   it('fails once with /erro, so a retry works, and always with /invalido', async () => {
     const chat = await start();
-    expect(cards(await send(chat, { text: '/erro' }), 'error')).toHaveLength(1);
+    expect(cards(await send(chat, { text: '/erro', intent: 'question' }), 'error')).toHaveLength(1);
     expect(cards(await send(chat, { retry: true }), 'error')).toEqual([]);
-    expect(cards(await send(chat, { text: '/invalido' }), 'error')).toHaveLength(1);
+    expect(
+      cards(await send(chat, { text: '/invalido', intent: 'question' }), 'error')
+    ).toHaveLength(1);
   });
 });

@@ -8,7 +8,11 @@ import { buildApp } from '../app.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
-import type { ChatTurnContext, DeepSeekClientInterface } from '../services/ai/index.js';
+import type {
+  ChatEditContext,
+  ChatTurnContext,
+  DeepSeekClientInterface
+} from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
 
 export interface TestAppContext {
@@ -167,49 +171,35 @@ export async function createTestApp(): Promise<TestAppContext> {
         refinementHistory: []
       })
     ),
-    // Edits shorten the summary; "pode seguir" drafts, "pdf" generates, the rest answers.
-    chatTurn: vi.fn(async ({ plan, message, questions }: ChatTurnContext) => {
+    // Edits shorten the summary; any other request is answered without a change.
+    chatEdit: vi.fn(async ({ plan, message, questions }: ChatEditContext) => {
       const answers = questions
         .filter(() => /docker/i.test(message))
         .slice(0, 1)
         .map(({ id }) => ({ questionId: id, answer: message }));
-      if (/pode seguir/i.test(message)) {
-        return {
-          action: 'draft' as const,
-          reply: 'Vou escrever o rascunho.',
-          rejections: [],
-          answers,
-          focus: {}
-        };
-      }
-      if (/pdf/i.test(message)) {
-        return {
-          action: 'generate' as const,
-          reply: 'Vou gerar os arquivos.',
-          rejections: [],
-          answers,
-          focus: {}
-        };
-      }
-      if (plan && /encurt/i.test(message)) {
-        const text = 'Resumo encurtado.';
-        return {
-          action: 'edit' as const,
-          reply: 'Encurtei o resumo.',
-          plan: { ...plan, summary: { ...plan.summary, proposed: text, finalText: text } },
-          rejections: [],
-          answers,
-          focus: {}
-        };
-      }
-      return {
-        action: 'answer' as const,
-        reply: 'Resposta da IA.',
-        rejections: [],
-        answers,
-        focus: {}
-      };
+      const text = 'Resumo encurtado.';
+      return /encurt|respostas/i.test(message)
+        ? {
+            action: 'edit' as const,
+            reply: 'Encurtei o resumo.',
+            plan: { ...plan, summary: { ...plan.summary, proposed: text, finalText: text } },
+            rejections: [],
+            answers,
+            focus: {}
+          }
+        : {
+            action: 'answer' as const,
+            reply: 'Falta evidência no perfil.',
+            rejections: [],
+            answers,
+            focus: {}
+          };
     }),
+    // A change asked as a question comes back as a suggestion.
+    chatQuestion: vi.fn(async ({ plan, message }: ChatTurnContext) => ({
+      reply: 'Resposta da IA.',
+      ...(plan && /encurt/i.test(message) ? { suggestedEdit: 'Encurte o resumo.' } : {})
+    })),
     refineTailoring: vi.fn(
       async (
         _profile: FullProfile,

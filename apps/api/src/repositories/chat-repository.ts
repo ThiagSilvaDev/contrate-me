@@ -4,6 +4,7 @@ import {
   ChatCardSchema,
   ChatMessageStatusSchema,
   ChatReferenceSchema,
+  ChatRequestSchema,
   ChatRoleSchema,
   CheckpointOriginSchema,
   TailoringPlanSchema,
@@ -12,6 +13,7 @@ import {
   type ChatMessage,
   type ChatMessageStatus,
   type ChatReference,
+  type ChatRequest,
   type ChatRole,
   type CheckpointOrigin,
   type TailoringPlan
@@ -114,6 +116,8 @@ export interface NewChatMessage {
   status?: ChatMessageStatus;
   cards?: ChatCard[];
   references?: ChatReference[];
+  /** What a user message asked for; a retry reads it back. */
+  request?: ChatRequest;
 }
 
 export function insertMessage(
@@ -132,12 +136,29 @@ export function insertMessage(
       status: message.status ?? 'ok',
       cardsJson: JSON.stringify(message.cards ?? []),
       referencesJson: JSON.stringify(message.references ?? []),
+      requestJson: message.request ? JSON.stringify(message.request) : null,
       createdAt: new Date().toISOString()
     })
     .run();
   return toMessage(
     db.select().from(applicationMessages).where(eq(applicationMessages.id, id)).get()!
   );
+}
+
+/** What a stored message asked for; null for messages older than the guided chat. */
+export function messageRequest(db: AppDatabase, messageId: string): ChatRequest | null {
+  const row = db
+    .select({ requestJson: applicationMessages.requestJson })
+    .from(applicationMessages)
+    .where(eq(applicationMessages.id, messageId))
+    .get();
+  if (!row?.requestJson) return null;
+  try {
+    const parsed = ChatRequestSchema.safeParse(JSON.parse(row.requestJson));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export function updateMessageStatus(

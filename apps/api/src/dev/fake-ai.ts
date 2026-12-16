@@ -4,7 +4,8 @@ import { containsTerm, type ProjectedProfile } from '../services/ai/evidence-gua
 import {
   analyzeJobPrompt,
   assessFitPrompt,
-  chatTurnPrompt,
+  chatEditPrompt,
+  chatQuestionPrompt,
   evidenceQuestionsPrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
@@ -78,8 +79,11 @@ const KNOWN_TECHNOLOGIES = [
   'Terraform'
 ];
 
-const HELP =
-  'Modo de teste: nenhuma IA foi chamada. Experimente "encurte o resumo", "oculte um item", "deixe mais impressionante" (parte é recusada), "pode seguir", "refaça o rascunho", "reavalie", "faça mais perguntas" ou "gere o pdf". Para simular problemas, use /erro, /invalido ou /lento.';
+const EDIT_HELP =
+  'Modo de teste: nenhuma IA foi chamada. Em "Pedir um ajuste", experimente "encurte o resumo", "oculte um item" ou "deixe mais impressionante" (parte é recusada). Para simular problemas, use /erro, /invalido ou /lento.';
+
+const QUESTION_HELP =
+  'Modo de teste: nenhuma IA foi chamada. Em "Fazer uma pergunta", experimente pedir um ajuste ("oculte um item") para ver o botão de aplicar, ou perguntar sobre futebol para ver uma recusa. Para simular problemas, use /erro, /invalido ou /lento.';
 
 function analyzeJob({ jobDescription }: Payload) {
   const lines = jobDescription
@@ -181,20 +185,6 @@ function shorten(text: string): string | undefined {
   return `${half.replace(/(?:[\s.,;:]+(?:e|ou|de|da|do|em|com|para))*[\s.,;:]*$/i, '')}.`;
 }
 
-/** Answers written after the prefix that "Responder" puts in the message box. */
-function quotedAnswers(message: string, questions: { id: string; question: string }[]) {
-  const parts = message.split(/Sobre a pergunta \d+ \(“(.*?)”\):/);
-  const answers: { questionId: string; answer: string }[] = [];
-  for (let i = 1; i < parts.length; i += 2) {
-    // By text: the number is the position in the card, which may list only some questions.
-    const quoted = parts[i]!.replace(/…$/, '');
-    const question = questions.find((item) => item.question.startsWith(quoted));
-    const answer = parts[i + 1]?.trim();
-    if (question && answer) answers.push({ questionId: question.id, answer });
-  }
-  return answers;
-}
-
 function edit({ currentPlan, masterProfile, references = [] }: Payload, message: string) {
   if (!currentPlan) return undefined;
   const groups = ['experiences', 'projects'] as const;
@@ -231,7 +221,7 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
     const hidden = target ?? bullets.at(-1);
     return hidden && patchBullet(hidden, { included: false, reason: 'Ocultado a pedido.' });
   }
-  if (/encurt|resum|menor|reescrev|melhor/i.test(message)) {
+  if (/encurt|resum|menor|reescrev|melhor|1 página|respostas/i.test(message)) {
     const proposed = shorten(target?.text ?? currentPlan.summary.text);
     if (!proposed) return undefined;
     if (target) return patchBullet(target, { proposed, evidenceIds: [target.id] });
@@ -242,29 +232,28 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
   return undefined;
 }
 
-function chatTurn(payload: Payload) {
+function chatEdit(payload: Payload) {
+  const patch = edit(payload, payload.userMessage ?? '');
+  return patch
+    ? { action: 'edit', reply: 'Fiz a alteração pedida (modo de teste).', ...patch }
+    : { action: 'answer', reply: EDIT_HELP };
+}
+
+function chatQuestion(payload: Payload) {
   const message = payload.userMessage ?? '';
-  const act = (action: string, reply: string, extra: object = {}) => ({ action, reply, ...extra });
-  const answers = quotedAnswers(message, payload.evidenceQuestions ?? []);
-  if (answers.length) {
-    return act('answer', 'Anotei as suas respostas. Diga "pode seguir" para o rascunho.', {
-      answers
-    });
+  if (/futebol|receita|piada/i.test(message)) {
+    return {
+      reply: 'Aqui eu só ajudo com a vaga, o currículo e a candidatura (modo de teste).',
+      suggestedEdit: null
+    };
   }
-  if (/pode seguir|rascunho/i.test(message)) return act('draft', 'Vou escrever o rascunho.');
-  if (/\b(pdf|word|docx)\b/i.test(message)) return act('generate', 'Vou gerar os arquivos.');
-  if (/reavali/i.test(message)) return act('reassess', 'Vou reavaliar o seu perfil.');
-  if (/pergunt/i.test(message)) return act('ask_questions', 'Vou procurar novas perguntas.');
-  const patch = edit(payload, message);
-  if (patch) return act('edit', 'Fiz a alteração pedida (modo de teste).', patch);
-  // Before the draft, any other message answers the first open question.
-  const open = payload.evidenceQuestions?.find(({ answer }) => !answer.trim());
-  if (open && !payload.currentPlan) {
-    return act('answer', 'Anotei a sua resposta. Diga "pode seguir" para o rascunho.', {
-      answers: [{ questionId: open.id, answer: message }]
-    });
+  if (edit(payload, message)) {
+    return {
+      reply: 'Não alterei nada. Use o botão abaixo para aplicar este ajuste (modo de teste).',
+      suggestedEdit: message
+    };
   }
-  return act('answer', HELP);
+  return { reply: QUESTION_HELP, suggestedEdit: null };
 }
 
 const STEPS = new Map<string, { name: string; respond: (payload: Payload) => object }>([
@@ -300,7 +289,8 @@ const STEPS = new Map<string, { name: string; respond: (payload: Payload) => obj
     }
   ],
   [proposeFromFitPrompt, { name: 'proposeTailoring', respond: draft }],
-  [chatTurnPrompt, { name: 'chatTurn', respond: chatTurn }],
+  [chatEditPrompt, { name: 'chatEdit', respond: chatEdit }],
+  [chatQuestionPrompt, { name: 'chatQuestion', respond: chatQuestion }],
   [
     refineTailoringPrompt,
     {

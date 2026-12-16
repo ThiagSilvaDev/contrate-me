@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  ChatApplicationTurnInputSchema,
   ChatManualEditInputSchema,
   ChatRestoreInputSchema,
   ChatTurnInputSchema,
@@ -47,10 +48,14 @@ export function registerChatRoutes(app: FastifyInstance, chat: ChatService): voi
   });
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat', async (request, reply) => {
-    const input = parseBodyOrThrow(ChatTurnInputSchema, request.body, 'Mensagem inválida');
-    // Unknown applications and a turn already running fail as plain JSON before the stream opens.
+    const input = parseBodyOrThrow(
+      ChatApplicationTurnInputSchema,
+      request.body,
+      'Mensagem inválida'
+    );
+    // Unknown applications and turns that cannot run fail as plain JSON before the stream opens.
     chat.getThread(request.params.id);
-    chat.assertIdle(request.params.id);
+    chat.assertCanRun(request.params.id, input);
     await streamTurn(reply, (emit, signal) => chat.runTurn(request.params.id, input, emit, signal));
   });
 

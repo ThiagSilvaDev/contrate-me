@@ -5,14 +5,17 @@ import {
   diffPlans,
   withPlanHeadline,
   type ApplicationDetail,
+  type ChatAnswer,
   type ChatCard,
   type ChatManualEditInput,
   type ChatMessage,
   type ChatMutationResult,
+  type ChatRequest,
   type ChatStage,
   type ChatThread,
   type ChatTurnEvent,
   type ChatTurnInput,
+  type EvidenceQuestion,
   type FitAssessment,
   type ModelChoice,
   type PlanChange,
@@ -29,7 +32,8 @@ import type { NewChatMessage } from '../repositories/chat-repository.js';
 import { getFullProfile } from '../repositories/profile-repository.js';
 import {
   basePlan,
-  type ChatTurnResult,
+  type ChatEditResult,
+  type ChatTurnContext,
   type DeepSeekClientInterface,
   type RewriteRejection
 } from './ai/index.js';
@@ -60,13 +64,44 @@ class ChatAbortedError extends Error {
 const URL_ONLY = /^https?:\/\/\S+$/i;
 
 /** What a button command shows as the user's message. */
-const COMMAND_TEXT = { proceed: 'Pode seguir.', generate: 'Gerar Word & PDF.' } as const;
+const COMMAND_TEXT = {
+  proceed: 'Pode seguir.',
+  generate: 'Gerar Word & PDF.',
+  reassess: 'Refazer o diagnóstico.',
+  ask_questions: 'Buscar novas perguntas.'
+} as const;
+
+/** What the model is asked when evidence answers arrive after the first draft. */
+const USE_ANSWERS_INSTRUCTION =
+  'Use estas respostas no currículo, onde elas fortalecerem a candidatura:';
 
 interface Turn {
   applicationId: string;
   model: ModelChoice;
   signal: AbortSignal;
   emit: ChatEmit;
+}
+
+/** The user's message behind a turn: what it says and what it points at. */
+interface TurnMessage {
+  text: string;
+  references: ChatMessage['references'];
+  userMessageId?: string;
+}
+
+function inputRequest({ intent, command, answers = [] }: ChatTurnInput): ChatRequest {
+  return intent ? { intent } : { command: command ?? 'continue', answers };
+}
+
+/** Each answered question with its answer, as the chat shows it. */
+function answersText(questions: EvidenceQuestion[], answers: ChatAnswer[]): string {
+  const byId = new Map(questions.map(({ id, question }) => [id, question]));
+  return answers
+    .flatMap(({ questionId, answer }) => {
+      const question = byId.get(questionId);
+      return question ? [`${question}\n${answer}`] : [];
+    })
+    .join('\n\n');
 }
 
 function errorMessage(err: unknown): string {
@@ -105,6 +140,8 @@ function cardSummary(card: ChatCard): string {
       return '[Word and PDF generated]';
     case 'restore':
       return `[plan restored to: ${card.label}]`;
+    case 'edit_suggestion':
+      return `[résumé change offered, not applied: ${card.instruction}]`;
     case 'error':
       return `[error: ${card.message}]`;
   }
@@ -157,14 +194,14 @@ function rejectedChanges(plan: TailoringPlan, rejections: RewriteRejection[]): R
 
 function draftText(changes: PlanChange[]): string {
   return changes.length
-    ? `Pronto: escrevi o primeiro rascunho, com ${changes.length} ajuste(s) em relação ao seu Perfil mestre. Veja o currículo ao lado e me diga o que mudar.`
-    : 'Pronto: o primeiro rascunho segue o seu Perfil mestre como está. Me diga o que mudar.';
+    ? `Pronto: escrevi o primeiro rascunho, com ${changes.length} ajuste(s) em relação ao seu Perfil mestre. Veja o currículo ao lado e peça os ajustes que quiser.`
+    : 'Pronto: o primeiro rascunho segue o seu Perfil mestre como está. Peça os ajustes que quiser.';
 }
 
 /**
- * Runs the application chat. Each turn stores the user's message, picks what to
- * do (a pipeline stage, a command or the model's routed action), and stores the
- * assistant's answer with its cards. Every plan change adds a checkpoint.
+ * Runs the application chat. Each turn stores the user's message with what it asks
+ * for (a command, a résumé edit or a question), carries that out, and stores the
+ * assistant's answer with its cards. The model never picks the action. Every plan change adds a checkpoint.
  */
 export class ChatService {
   /** Applications with a turn in flight: one turn, restore or edit at a time. */
@@ -179,6 +216,15 @@ export class ChatService {
         409,
         'A IA ainda está respondendo nesta candidatura. Aguarde ou pare a resposta.'
       );
+    }
+  }
+
+  /** Rejects a turn that cannot run, before anything is stored or streamed. */
+  assertCanRun(id: string, input: ChatTurnInput): void {
+    this.assertIdle(id);
+    const needsPlan = input.intent === 'edit' || input.command === 'generate';
+    if (needsPlan && !this.rowPlan(this.requireRow(id))) {
+      throw new HttpError(400, 'Ainda não há um rascunho do currículo.');
     }
   }
 
@@ -271,14 +317,19 @@ export class ChatService {
     };
     this.active.add(created.id);
     try {
-      const userMessage = this.post(turn, { role: 'user', text });
+      const userMessage = this.post(turn, {
+        role: 'user',
+        text,
+        // Trying again after the job was read resumes the stages that are missing.
+        request: { command: 'continue', answers: [] }
+      });
       await this.guarded(turn, userMessage, () => this.continuePipeline(turn));
     } finally {
       this.active.delete(created.id);
     }
   }
 
-  /** One turn on an existing application: a message, a command or a retry. */
+  /** One turn on an existing application: an edit, a question, a command or a retry. */
   async runTurn(
     applicationId: string,
     input: ChatTurnInput,
@@ -321,24 +372,63 @@ export class ChatService {
           .filter(({ role }) => role === 'user')
           .at(-1)
       : undefined;
-    const command = input.command;
-    const text = lastUser?.text ?? input.text;
+    const request = lastUser ? this.retryRequest(row, lastUser.id) : inputRequest(input);
     const references = lastUser?.references ?? input.references;
+    const text =
+      lastUser?.text ?? ('command' in request ? this.commandText(row, request) : input.text);
     let userMessage: ChatMessage | null = lastUser ?? null;
-    if (!lastUser) {
-      const shown = text || (command && command !== 'continue' ? COMMAND_TEXT[command] : '');
-      if (shown) userMessage = this.post(turn, { role: 'user', text: shown, references });
-    } else {
+    if (lastUser) {
       chatRepo.updateMessageStatus(this.deps.db, lastUser.id, 'ok');
+    } else if (text) {
+      userMessage = this.post(turn, { role: 'user', text, references, request });
     }
 
-    await this.guarded(turn, userMessage, async () => {
-      if (command === 'generate') return this.generate(turn);
-      if (command === 'proceed') return this.draft(turn);
-      if (command === 'continue' || !text) return this.continuePipeline(turn);
-      // The first message of an application that only has its job text is still the job.
-      return this.converse(turn, text, references, userMessage?.id);
-    });
+    await this.guarded(turn, userMessage, () =>
+      this.dispatch(turn, request, { text, references, userMessageId: userMessage?.id })
+    );
+  }
+
+  /**
+   * What a retry runs. Until the questions are ready it resumes the pipeline,
+   * because `continue` leaves no message to repeat. Later it repeats the stored
+   * request; messages older than the guided chat have none and never edit.
+   */
+  private retryRequest(row: ApplicationRow, messageId: string): ChatRequest {
+    if (!this.rowPlan(row) && !row.evidenceQuestionsJson) {
+      return { command: 'continue', answers: [] };
+    }
+    return chatRepo.messageRequest(this.deps.db, messageId) ?? { intent: 'question' };
+  }
+
+  private questions(row: ApplicationRow): EvidenceQuestion[] {
+    return applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? [];
+  }
+
+  /** What a button shows as the user's message; `continue` shows nothing. */
+  private commandText(
+    row: ApplicationRow,
+    { command, answers }: Extract<ChatRequest, { command: unknown }>
+  ): string {
+    if (command === 'continue') return '';
+    return answersText(this.questions(row), answers) || COMMAND_TEXT[command];
+  }
+
+  private dispatch(turn: Turn, request: ChatRequest, message: TurnMessage): Promise<void> {
+    if ('intent' in request) {
+      return request.intent === 'edit' ? this.edit(turn, message) : this.question(turn, message);
+    }
+    switch (request.command) {
+      case 'continue':
+        return this.continuePipeline(turn);
+      case 'proceed':
+        return this.proceed(turn, request.answers, message);
+      case 'generate':
+        return this.generate(turn);
+      case 'reassess':
+        return this.reassess(turn);
+      case 'ask_questions':
+        return this.askQuestions(turn);
+    }
   }
 
   /** Runs a turn body: a stop marks the user's message, a failure posts an error bubble. */
@@ -381,7 +471,7 @@ export class ChatService {
       const where = analysis.company ? ` na ${analysis.company}` : '';
       const storedFit = rowFit(row);
       const next = this.rowPlan(row)
-        ? 'O rascunho desta candidatura está ao lado: me diga o que mudar.'
+        ? 'O rascunho desta candidatura está ao lado. Peça os ajustes que quiser.'
         : storedFit
           ? ''
           : 'Agora vou comparar com o seu Perfil mestre.';
@@ -420,9 +510,12 @@ export class ChatService {
   }
 
   private postQuestions(turn: Turn, questions: { id: string; question: string; why: string }[]) {
+    const drafted = this.rowPlan(this.requireRow(turn.applicationId));
     this.post(turn, {
       role: 'assistant',
-      text: 'Antes do rascunho, algumas perguntas que podem fortalecer o currículo. Responda o que quiser aqui no chat, ou diga “pode seguir”.',
+      text: drafted
+        ? 'Encontrei algumas perguntas que ainda podem fortalecer o currículo. Responda as que quiser.'
+        : 'Antes do rascunho, algumas perguntas que podem fortalecer o currículo. Responda as que quiser, ou siga sem responder.',
       cards: [
         {
           kind: 'questions',
@@ -432,17 +525,16 @@ export class ChatService {
     });
   }
 
-  /** Writes the first draft (or a new one) and checkpoints it. */
-  private async draft(turn: Turn, reply?: string): Promise<void> {
+  /** Writes the first draft and checkpoints it. */
+  private async draft(turn: Turn): Promise<void> {
     const { applications, db } = this.deps;
     const id = turn.applicationId;
     this.status(turn, 'drafting', 'Escrevendo o rascunho do currículo…');
     const before = this.requireRow(id);
-    const previousPlan = this.rowPlan(before);
     const beforeCheckpoint = chatRepo.latestCheckpoint(db, id);
     const detail = await applications.proposeTailoring(id, turn.model);
     if (turn.signal.aborted) {
-      // The proposal is already stored: put the previous plan back.
+      // The proposal is already stored: put the previous state back.
       applicationRepo.updateById(db, id, {
         tailoringPlanJson: before.tailoringPlanJson,
         matchScore: before.matchScore,
@@ -455,23 +547,22 @@ export class ChatService {
     }
     const plan = detail.tailoringPlan!;
     const profile = getFullProfile(db);
-    const reference = previousPlan ?? withPlanHeadline(basePlan(profile), profile.basics);
-    const changes = diffPlans(reference, plan);
+    const changes = diffPlans(withPlanHeadline(basePlan(profile), profile.basics), plan);
     const checkpoint = chatRepo.insertCheckpoint(db, id, {
       origin: 'ai',
-      label: previousPlan ? 'Novo rascunho' : 'Primeiro rascunho',
+      label: 'Primeiro rascunho',
       changeCount: changes.length,
       plan
     });
     const message = this.post(turn, {
       role: 'assistant',
-      text: reply ?? draftText(changes),
+      text: draftText(changes),
       cards: [
         {
           kind: 'changes',
           beforeCheckpointId: beforeCheckpoint?.id ?? null,
           checkpointId: checkpoint.id,
-          draft: !previousPlan,
+          draft: true,
           changes,
           rejected: []
         }
@@ -480,7 +571,7 @@ export class ChatService {
     chatRepo.linkCheckpointMessage(db, checkpoint.id, message.id);
   }
 
-  private async generate(turn: Turn, reply?: string): Promise<void> {
+  private async generate(turn: Turn): Promise<void> {
     this.status(turn, 'generating', 'Gerando o Word e o PDF…');
     const result = await this.deps.applications.generate(turn.applicationId, {}, (event) => {
       if (event.stage !== 'completed' && event.stage !== 'error') {
@@ -490,7 +581,7 @@ export class ChatService {
     const { application } = result;
     this.post(turn, {
       role: 'assistant',
-      text: reply ?? result.finalEvent.message,
+      text: result.finalEvent.message,
       cards: [
         {
           kind: 'documents',
@@ -503,110 +594,160 @@ export class ChatService {
     });
   }
 
-  /** A free-text message: the model routes it and the app carries out the action. */
-  private async converse(
-    turn: Turn,
-    text: string,
-    references: ChatMessage['references'],
-    userMessageId?: string
-  ): Promise<void> {
-    const { applications, db, deepseek } = this.deps;
-    const id = turn.applicationId;
-    const row = this.requireRow(id);
-    const jobAnalysis = requireJobAnalysis(row);
-    const plan = this.rowPlan(row);
-    const questions =
-      applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? [];
-    const conversation = chatRepo
-      .recentMessages(db, id, CHAT_HISTORY_WINDOW + 1)
-      .filter((message) => message.id !== userMessageId)
-      .slice(-CHAT_HISTORY_WINDOW)
-      .map(conversationEntry);
+  private async reassess(turn: Turn): Promise<void> {
+    this.status(turn, 'assessing', 'Refazendo o diagnóstico…');
+    const detail = await this.deps.applications.assessFit(turn.applicationId, turn.model);
+    // Already stored, so its card is posted even if the user stopped.
+    const fit = detail.fitAssessment!;
+    this.post(turn, { role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
+  }
 
-    this.status(turn, 'thinking', 'Pensando…');
-    const result = await deepseek.chatTurn(
-      {
-        profile: getFullProfile(db),
-        jobAnalysis,
-        fit: rowFit(row),
-        plan,
-        questions,
-        conversation,
-        references,
-        message: text,
-        size: sizeTarget(db, row),
-        instructionSkills: rowInstructionSkills(row)
-      },
+  private async askQuestions(turn: Turn): Promise<void> {
+    const id = turn.applicationId;
+    if (!rowFit(this.requireRow(id))) return this.continuePipeline(turn);
+    this.status(turn, 'questions', 'Procurando o que vale perguntar a você…');
+    const detail = await this.deps.applications.generateEvidenceQuestions(id, turn.model);
+    const open = (detail.evidenceQuestions?.questions ?? []).filter(({ answer }) => !answer.trim());
+    if (open.length) {
+      this.postQuestions(turn, open);
+      return;
+    }
+    this.post(turn, {
+      role: 'assistant',
+      text: 'Não encontrei mais perguntas úteis: o perfil já cobre o que a vaga pede ou o que falta não depende de você contar algo novo.'
+    });
+  }
+
+  /** Stores the answers of the questions card, then writes the draft (or updates it). */
+  private async proceed(turn: Turn, sent: ChatAnswer[], message: TurnMessage): Promise<void> {
+    const cards = await this.saveAnswers(turn, sent);
+    if (cards.length) {
+      this.post(turn, {
+        role: 'assistant',
+        text: 'Anotei as suas respostas. Se quiser, guarde também no seu Perfil mestre:',
+        cards
+      });
+    }
+    const row = this.requireRow(turn.applicationId);
+    if (!this.rowPlan(row)) return this.draft(turn);
+    const answers = answersText(this.questions(row), sent);
+    if (!answers) {
+      this.post(turn, {
+        role: 'assistant',
+        text: 'O rascunho já está pronto. Peça os ajustes que quiser.'
+      });
+      return;
+    }
+    // The answers go in the request itself: the model may only use the user's own words.
+    const result = await this.runEdit(turn, {
+      ...message,
+      text: `${USE_ANSWERS_INSTRUCTION}\n\n${answers}`
+    });
+    this.applyEdit(turn, result, 'Respostas incluídas no currículo', []);
+  }
+
+  /** The facts, the plan and the latest messages, for both chat model calls. */
+  private turnContext(
+    turn: Turn,
+    { text, references, userMessageId }: TurnMessage
+  ): ChatTurnContext {
+    const { db } = this.deps;
+    const row = this.requireRow(turn.applicationId);
+    return {
+      profile: getFullProfile(db),
+      jobAnalysis: requireJobAnalysis(row),
+      fit: rowFit(row),
+      plan: this.rowPlan(row),
+      questions: this.questions(row),
+      conversation: chatRepo
+        .recentMessages(db, turn.applicationId, CHAT_HISTORY_WINDOW + 1)
+        .filter((message) => message.id !== userMessageId)
+        .slice(-CHAT_HISTORY_WINDOW)
+        .map(conversationEntry),
+      references,
+      message: text,
+      size: sizeTarget(db, row),
+      instructionSkills: rowInstructionSkills(row)
+    };
+  }
+
+  private async runEdit(turn: Turn, message: TurnMessage): Promise<ChatEditResult> {
+    const context = this.turnContext(turn, message);
+    if (!context.plan) throw new HttpError(400, 'Ainda não há um rascunho do currículo.');
+    this.status(turn, 'thinking', 'Ajustando o currículo…');
+    const result = await this.deps.deepseek.chatEdit(
+      { ...context, plan: context.plan },
       turn.model
     );
     this.check(turn);
+    return result;
+  }
 
-    const suggestions = await this.saveAnswers(turn, result, questions);
-    const fit = rowFit(this.requireRow(id));
-    if (fit && Object.keys(result.focus).length) {
-      const known = new Set(fit.requirements.map(({ id: requirementId }) => requirementId));
-      const focus = Object.fromEntries(
-        Object.entries(result.focus).filter(([requirementId]) => known.has(requirementId))
-      );
-      if (Object.keys(focus).length) applications.saveFitFocus(id, focus);
+  /** A résumé change the user typed. It may also answer a question or set the focus. */
+  private async edit(turn: Turn, message: TurnMessage): Promise<void> {
+    const result = await this.runEdit(turn, message);
+    const suggestions = await this.saveAnswers(turn, result.answers);
+    const fit = rowFit(this.requireRow(turn.applicationId));
+    const known = new Set(fit?.requirements.map(({ id }) => id));
+    const focus = Object.fromEntries(Object.entries(result.focus).filter(([id]) => known.has(id)));
+    if (Object.keys(focus).length) {
+      this.deps.applications.saveFitFocus(turn.applicationId, focus);
     }
+    this.applyEdit(turn, result, this.turnLabel(turn), suggestions);
+  }
 
-    switch (result.action) {
-      case 'answer':
-        this.post(turn, { role: 'assistant', text: result.reply, cards: suggestions });
-        return;
-      case 'edit':
-        return this.applyEdit(turn, result, plan!, suggestions);
-      default:
-        // The reply announces the action; its result arrives as its own message.
-        this.post(turn, { role: 'assistant', text: result.reply, cards: suggestions });
-    }
-    if (result.action === 'draft') return this.draft(turn);
-    if (result.action === 'generate') {
-      if (!this.rowPlan(this.requireRow(id))) return this.draft(turn);
-      return this.generate(turn);
-    }
-    if (result.action === 'reassess') {
-      this.status(turn, 'assessing', 'Refazendo o diagnóstico…');
-      const detail = await applications.assessFit(id, turn.model);
-      this.check(turn);
-      const assessed = detail.fitAssessment!;
-      this.post(turn, { role: 'note', text: fitText(assessed), cards: [fitCard(assessed)] });
-      return;
-    }
-    if (result.action === 'ask_questions') {
-      if (!fit) return this.continuePipeline(turn);
-      this.status(turn, 'questions', 'Procurando o que vale perguntar a você…');
-      const detail = await applications.generateEvidenceQuestions(id, turn.model);
-      this.check(turn);
-      const open = (detail.evidenceQuestions?.questions ?? []).filter(
-        ({ answer }) => !answer.trim()
-      );
-      if (open.length) this.postQuestions(turn, open);
-      else {
-        this.post(turn, {
-          role: 'note',
-          text: 'Não encontrei mais perguntas úteis: o perfil já cobre o que a vaga pede ou o que falta não depende de você contar algo novo.'
-        });
-      }
-    }
+  /** A question: the reply is all it stores. A change asked here becomes a button. */
+  private async question(turn: Turn, message: TurnMessage): Promise<void> {
+    this.status(turn, 'thinking', 'Pensando…');
+    const { reply, suggestedEdit } = await this.deps.deepseek.chatQuestion(
+      this.turnContext(turn, message),
+      turn.model
+    );
+    this.check(turn);
+    this.post(turn, {
+      role: 'assistant',
+      text: reply,
+      cards: suggestedEdit
+        ? [
+            {
+              kind: 'edit_suggestion',
+              instruction: suggestedEdit,
+              references: message.references
+            }
+          ]
+        : []
+    });
   }
 
   /**
-   * Stores the answers the model picked out of the message and polishes each
-   * into a Master Profile suggestion card. Nothing reaches the profile here.
+   * Stores evidence answers and polishes each into a Master Profile suggestion
+   * card. Nothing reaches the profile here. A retry neither polishes an answer
+   * again nor repeats a card the chat already shows.
    */
-  private async saveAnswers(
-    turn: Turn,
-    result: ChatTurnResult,
-    questions: { id: string; question: string }[]
-  ): Promise<ChatCard[]> {
-    const byId = new Map(questions.map((question) => [question.id, question]));
-    const answers = result.answers.filter(({ questionId }) => byId.has(questionId));
+  private async saveAnswers(turn: Turn, sent: ChatAnswer[]): Promise<ChatCard[]> {
+    const byId = new Map(
+      this.questions(this.requireRow(turn.applicationId)).map((question) => [question.id, question])
+    );
+    const answers = sent.filter(({ questionId }) => byId.has(questionId));
     if (!answers.length) return [];
+    const suggestionKey = (questionId: string, text: string) => `${questionId}:${text}`;
+    const shown = new Set(
+      chatRepo
+        .listMessages(this.deps.db, turn.applicationId)
+        .flatMap(({ cards }) => cards)
+        .flatMap((card) =>
+          card.kind === 'profile_suggestion'
+            ? [suggestionKey(card.questionId, card.suggestion.text)]
+            : []
+        )
+    );
     this.status(turn, 'polishing', 'Transformando suas respostas em sugestões para o perfil…');
     const polished = await Promise.all(
       answers.map(async ({ questionId, answer }) => {
+        const stored = byId.get(questionId)!;
+        if (stored.answer === answer && stored.suggestion) {
+          return { questionId, detail: this.deps.applications.getById(turn.applicationId) };
+        }
         try {
           const detail = await this.deps.applications.polishEvidenceAnswer(
             turn.applicationId,
@@ -630,6 +771,7 @@ export class ChatService {
       );
       const suggestion = question?.suggestion;
       if (!question || !suggestion || suggestion.kind === 'none') return [];
+      if (shown.has(suggestionKey(question.id, suggestion.text))) return [];
       return [
         {
           kind: 'profile_suggestion' as const,
@@ -643,10 +785,15 @@ export class ChatService {
 
   private applyEdit(
     turn: Turn,
-    result: ChatTurnResult,
-    current: TailoringPlan,
+    result: ChatEditResult,
+    label: string,
     suggestions: ChatCard[]
   ): void {
+    if (result.action === 'answer') {
+      this.post(turn, { role: 'assistant', text: result.reply, cards: suggestions });
+      return;
+    }
+    const current = this.rowPlan(this.requireRow(turn.applicationId))!;
     const rejected = rejectedChanges(current, result.rejections);
     if (!result.plan) {
       const why = rejected.length
@@ -663,7 +810,7 @@ export class ChatService {
     this.check(turn);
     this.commitPlan(turn, current, result.plan, {
       origin: 'ai',
-      label: this.turnLabel(turn),
+      label,
       role: 'assistant',
       text: result.reply,
       rejected,

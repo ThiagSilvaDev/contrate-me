@@ -53,7 +53,8 @@ export type AiStep =
   | 'askEvidenceQuestions'
   | 'polishEvidenceAnswer'
   | 'proposeTailoring'
-  | 'chatTurn'
+  | 'chatEdit'
+  | 'chatQuestion'
   | 'refineTailoring';
 
 /**
@@ -67,7 +68,8 @@ export const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
   askEvidenceQuestions: { model: 'deepseek-flash', reasoning: 'high' },
   polishEvidenceAnswer: { model: 'deepseek-flash', reasoning: 'low' },
   proposeTailoring: { model: 'gpt-6.2-sol', reasoning: 'high' },
-  chatTurn: { model: 'deepseek-flash', reasoning: 'high' },
+  chatEdit: { model: 'deepseek-flash', reasoning: 'high' },
+  chatQuestion: { model: 'deepseek-flash', reasoning: 'high' },
   refineTailoring: { model: 'deepseek-flash', reasoning: 'high' }
 };
 

@@ -62,10 +62,11 @@ import {
   validateEvidenceSuggestion
 } from './evidence-questions.js';
 import {
-  CHAT_ACTIONS,
+  CHAT_EDIT_ACTIONS,
+  chatEditPrompt,
+  chatQuestionPrompt,
   analyzeJobPrompt,
   assessFitPrompt,
-  chatTurnPrompt,
   noChatChangesFeedback,
   evidenceQuestionsPrompt,
   noRefinementChangesFeedback,
@@ -220,10 +221,8 @@ function currentPlanPayload(plan: TailoringPlan, masterProfile: ProjectedProfile
   };
 }
 
-export type ChatAction = (typeof CHAT_ACTIONS)[number];
-
-const chatTurnSchema = planPatchSchema.extend({
-  action: z.enum(CHAT_ACTIONS),
+const chatEditSchema = planPatchSchema.extend({
+  action: z.enum(CHAT_EDIT_ACTIONS),
   reply: z.string().trim().min(1),
   answers: z
     .array(z.object({ questionId: z.string(), answer: z.string().trim().min(1) }))
@@ -236,6 +235,11 @@ const chatTurnSchema = planPatchSchema.extend({
       })
     )
     .default([])
+});
+
+const chatQuestionSchema = z.object({
+  reply: z.string().trim().min(1),
+  suggestedEdit: z.string().trim().nullish()
 });
 
 /** Everything one chat turn needs; the plan is null before the first draft. */
@@ -252,8 +256,13 @@ export interface ChatTurnContext {
   instructionSkills?: PromptInstructionSkill[];
 }
 
-export interface ChatTurnResult {
-  action: ChatAction;
+export interface ChatEditContext extends ChatTurnContext {
+  plan: TailoringPlan;
+}
+
+export interface ChatEditResult {
+  /** `answer` when the request needs no change or cannot be met. */
+  action: (typeof CHAT_EDIT_ACTIONS)[number];
   reply: string;
   /** Set only for an edit that changed the plan. */
   plan?: TailoringPlan;
@@ -261,6 +270,12 @@ export interface ChatTurnResult {
   rejections: RewriteRejection[];
   answers: { questionId: string; answer: string }[];
   focus: Record<string, RequirementFocus>;
+}
+
+export interface ChatQuestionResult {
+  reply: string;
+  /** A résumé change the user asked for, to offer as a separate edit. */
+  suggestedEdit?: string;
 }
 
 export interface DeepSeekClientInterface {
@@ -303,8 +318,10 @@ export interface DeepSeekClientInterface {
     instructionSkills?: PromptInstructionSkill[],
     answers?: CandidateAnswer[]
   ): Promise<TailoringPlan>;
-  /** One chat turn: picks an action, writes the reply and, for edits, the patched plan. */
-  chatTurn(input: ChatTurnContext, model: ModelChoice): Promise<ChatTurnResult>;
+  /** Carries out a résumé change asked in the chat: the reply and the patched plan. */
+  chatEdit(input: ChatEditContext, model: ModelChoice): Promise<ChatEditResult>;
+  /** Answers a question in the chat; it never changes anything. */
+  chatQuestion(input: ChatTurnContext, model: ModelChoice): Promise<ChatQuestionResult>;
   refineTailoring(
     profile: FullProfile,
     jobAnalysis: JobAnalysis,
@@ -777,17 +794,56 @@ export class DeepSeekService implements DeepSeekClientInterface {
     };
   }
 
-  /**
-   * One chat turn. The model picks an action; an edit is a plan patch applied
-   * under the evidence guard, exactly like a refinement, with the candidate's
-   * answers (stored and just given) as extra sources.
-   */
-  async chatTurn(input: ChatTurnContext, model: ModelChoice): Promise<ChatTurnResult> {
+  /** What both chat steps see: the facts, the diagnosis, the plan and the conversation. */
+  private chatPayload(input: ChatTurnContext) {
     const { profile, jobAnalysis, fit, questions } = input;
     const currentPlan = input.plan ? withPlanHeadline(input.plan, profile.basics) : null;
     const projected = projectProfile(applyResumeEdits(profile, currentPlan?.resumeEdits));
     const timeline = this.timelineEvidence(projected, jobAnalysis);
-    const stored = candidateAnswers(questions);
+    const requirements = fit?.requirements.map(
+      ({ id, text, priority, status, evidenceIds, focus, note }) => ({
+        id,
+        text,
+        priority,
+        status,
+        evidenceIds,
+        focus,
+        note
+      })
+    );
+    const payload = {
+      masterProfile: projected,
+      jobAnalysis,
+      timelineEvidence: timeline,
+      ...(requirements ? { requirements } : {}),
+      ...(questions.length
+        ? {
+            evidenceQuestions: questions.map(({ id, question, answer }) => ({
+              id,
+              question,
+              answer
+            }))
+          }
+        : {}),
+      ...candidateAnswersField(candidateAnswers(questions)),
+      ...(currentPlan
+        ? {
+            currentPlan: currentPlanPayload(currentPlan, projected),
+            resumeSize: resumeSize(currentPlan, input.size)
+          }
+        : {}),
+      ...instructionSkillsField(input.instructionSkills ?? []),
+      conversation: input.conversation,
+      ...(input.references.length ? { references: input.references } : {}),
+      userMessage: input.message
+    };
+    return { payload, projected, timeline };
+  }
+
+  async chatEdit(input: ChatEditContext, model: ModelChoice): Promise<ChatEditResult> {
+    const { profile, jobAnalysis, questions } = input;
+    const currentPlan = withPlanHeadline(input.plan, profile.basics);
+    const { payload, projected, timeline } = this.chatPayload(input);
     const guard = (fresh: { questionId: string; answer: string }[]) => {
       const { profile: guarded, general } = withAnswerEvidence(
         projected,
@@ -801,51 +857,15 @@ export class DeepSeekService implements DeepSeekClientInterface {
     };
     const comparable = (plan: TailoringPlan) =>
       JSON.stringify(plan, (key, value: unknown) => (key === 'reason' ? undefined : value));
-    const original = currentPlan ? comparable(currentPlan) : '';
-    const requirements = fit?.requirements.map(
-      ({ id, text, priority, status, evidenceIds, focus, note }) => ({
-        id,
-        text,
-        priority,
-        status,
-        evidenceIds,
-        focus,
-        note
-      })
-    );
+    const original = comparable(currentPlan);
 
     const { data, previous } = await this.completeJson(
-      stepModel('chatTurn', model),
-      chatTurnPrompt,
-      JSON.stringify({
-        masterProfile: projected,
-        jobAnalysis,
-        timelineEvidence: timeline,
-        ...(requirements ? { requirements } : {}),
-        ...(questions.length
-          ? {
-              evidenceQuestions: questions.map(({ id, question, answer }) => ({
-                id,
-                question,
-                answer
-              }))
-            }
-          : {}),
-        ...candidateAnswersField(stored),
-        ...(currentPlan
-          ? {
-              currentPlan: currentPlanPayload(currentPlan, projected),
-              resumeSize: resumeSize(currentPlan, input.size)
-            }
-          : {}),
-        ...instructionSkillsField(input.instructionSkills ?? []),
-        conversation: input.conversation,
-        ...(input.references.length ? { references: input.references } : {}),
-        userMessage: input.message
-      }),
-      chatTurnSchema,
+      stepModel('chatEdit', model),
+      chatEditPrompt,
+      JSON.stringify(payload),
+      chatEditSchema,
       (turn) => {
-        if (turn.action !== 'edit' || !currentPlan) return undefined;
+        if (turn.action !== 'edit') return undefined;
         const rejections: RewriteRejection[] = [];
         const fresh = groundAnswers(turn.answers, input.message);
         const changed = comparable(guard(fresh)(currentPlan, turn, rejections)) !== original;
@@ -859,10 +879,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     );
     // Only the user's own words become evidence (and get stored as answers).
     const answers = groundAnswers([...(previous?.answers ?? []), ...data.answers], input.message);
-    // An edit before the first draft has nothing to patch: it becomes the draft.
-    const action: ChatAction = data.action === 'edit' && !currentPlan ? 'draft' : data.action;
-    if (action !== 'edit' || !currentPlan) {
-      return { action, reply: data.reply, rejections: [], answers, focus };
+    if (data.action === 'answer') {
+      return { action: 'answer', reply: data.reply, rejections: [], answers, focus };
     }
 
     const apply = guard(answers);
@@ -875,12 +893,26 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const retried = proposedIds(data);
     const changed = comparable(next) !== original;
     return {
-      action,
+      action: 'edit',
       reply: data.reply,
       ...(changed ? { plan: next } : {}),
       rejections: [...firstRejections.filter(({ id }) => !retried.has(id)), ...rejections],
       answers,
       focus
+    };
+  }
+
+  async chatQuestion(input: ChatTurnContext, model: ModelChoice): Promise<ChatQuestionResult> {
+    const { data } = await this.completeJson(
+      stepModel('chatQuestion', model),
+      chatQuestionPrompt,
+      JSON.stringify(this.chatPayload({ ...input, instructionSkills: [] }).payload),
+      chatQuestionSchema
+    );
+    return {
+      reply: data.reply,
+      // Before the first draft there is nothing to edit.
+      ...(data.suggestedEdit && input.plan ? { suggestedEdit: data.suggestedEdit } : {})
     };
   }
 

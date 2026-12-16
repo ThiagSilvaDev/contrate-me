@@ -7,6 +7,8 @@
     type ApplicationDetail,
     type ApplicationTrackingStatus,
     type ChatCheckpoint,
+    type ChatCommand,
+    type ChatIntent,
     type ChatMessage,
     type ChatReference,
     type ChatTurnEvent,
@@ -24,20 +26,26 @@
   import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
   import { takePendingChatStart } from '../features/chat/chat-launch.js';
   import {
+    answeredQuestionIds,
+    chatActions,
     chatPhase,
     changedItemIdsOf,
-    composerPlaceholder,
     documentsStale,
     isJobUrl,
     isLongText,
     latestDocumentsMessageId,
-    questionAnswerPrefix,
+    ONE_PAGE_INSTRUCTION,
+    openQuestionsMessageId,
     replyTexts,
     latestChangesCard,
     STAGE_FALLBACK,
-    suggestionChips,
-    upsertMessage
+    suggestionApplied,
+    TEXT_MODES,
+    upsertMessage,
+    type ChatActionId,
+    type TextMode
   } from '../features/chat/chat-model.js';
+  import ChatActionBar from '../features/chat/ChatActionBar.svelte';
   import ChatComposer from '../features/chat/ChatComposer.svelte';
   import ChatMessageItem from '../features/chat/ChatMessageItem.svelte';
   import ChatSidePanel, { type SideTab } from '../features/chat/ChatSidePanel.svelte';
@@ -73,8 +81,18 @@
   let loadError = $state('');
 
   let model = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
-  let draft = $state('');
-  let references = $state<ChatReference[]>([]);
+  /** What was typed for each purpose; closing a field keeps its text. */
+  type TextDrafts = Record<TextMode, { text: string; references: ChatReference[] }>;
+  const emptyDrafts = (): TextDrafts => ({
+    job: { text: '', references: [] },
+    edit: { text: '', references: [] },
+    question: { text: '', references: [] }
+  });
+  let drafts = $state<TextDrafts>(emptyDrafts());
+  /** The text field open over the actions, if any. */
+  let openIntent = $state<ChatIntent | null>(null);
+  /** Answers being typed, by message and question: ids repeat in a new round. */
+  let answerDrafts = $state<Record<string, Record<string, string>>>({});
   let running = $state(false);
   let statusText = $state('');
   /** The first message of a new chat, shown until the server stores it. */
@@ -93,6 +111,7 @@
   /** The reader scrolled up from the latest message. */
   let awayFromBottom = $state(false);
   let composer = $state<ReturnType<typeof ChatComposer>>();
+  let actionBar = $state<ReturnType<typeof ChatActionBar>>();
 
   const profile = $derived<FullProfile | null>(appState.profile);
   const readiness = $derived(evaluateProfileReadiness(profile));
@@ -109,7 +128,25 @@
   const phase = $derived(chatPhase(application));
   const lastChanges = $derived(latestChangesCard(messages));
   const changedIds = $derived(changedItemIdsOf(lastChanges));
-  const suggestions = $derived(suggestionChips(application));
+  const openQuestionsId = $derived(openQuestionsMessageId(messages, application));
+  const actions = $derived(chatActions(application, Boolean(openQuestionsId)));
+  const textMode = $derived<TextMode | null>(
+    // An application still loading is not a new one.
+    phase === 'new' ? (loading || loadedId ? null : 'job') : openIntent
+  );
+  const answersDirty = $derived.by(() => {
+    const card = messages
+      .find(({ id }) => id === openQuestionsId)
+      ?.cards.find((item) => item.kind === 'questions');
+    if (!openQuestionsId || !card) return false;
+    const saved = answeredQuestionIds(card, application);
+    return Object.entries(answerDrafts[openQuestionsId] ?? {}).some(
+      ([id, text]) => Boolean(text.trim()) && !saved.has(id)
+    );
+  });
+  const textDirty = $derived(
+    answersDirty || Object.values(drafts).some(({ text }) => Boolean(text.trim()))
+  );
   const defaultSectionOrder = $derived(
     appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
   );
@@ -129,8 +166,9 @@
     application = null;
     messages = [];
     checkpoints = [];
-    draft = '';
-    references = [];
+    drafts = emptyDrafts();
+    openIntent = null;
+    answerDrafts = {};
     running = false;
     statusText = '';
     pendingText = null;
@@ -174,7 +212,7 @@
     await scrollToBottom();
     if (!id) {
       const pending = takePendingChatStart();
-      if (pending) void send(pending);
+      if (pending) void send('job', pending);
       else composer?.focus();
     } else if (application && !messages.length && !blockedReason) {
       // Captured by the extension (or drafted before the chat): run what is missing.
@@ -235,8 +273,25 @@
     }
   }
 
-  async function runTurn(payload: ChatTurnPayload) {
-    if (running) return;
+  /** Runs a turn; false when the server refused it before anything happened. */
+  async function runTurn(payload: ChatTurnPayload): Promise<boolean> {
+    if (running) return false;
+    if (blockedReason && payload.command !== 'generate') {
+      toast.error(blockedReason);
+      return false;
+    }
+    let started = false;
+    // The message a stop marks: the one this turn stored, or the one it retries.
+    let ownMessageId = payload.retry
+      ? messages.filter(({ role }) => role === 'user').at(-1)?.id
+      : undefined;
+    const onEvent = (event: ChatTurnEvent) => {
+      started = true;
+      if (event.type === 'message' && event.message.role === 'user') {
+        ownMessageId = event.message.id;
+      }
+      handleEvent(event);
+    };
     running = true;
     statusText = STAGE_FALLBACK.thinking;
     localError = null;
@@ -244,12 +299,12 @@
     controller = turn;
     const id = loadedId;
     try {
-      if (id) await api.sendChat(id, payload, handleEvent, turn.signal);
-      else await api.startChat(payload, handleEvent, turn.signal);
+      if (id) await api.sendChat(id, payload, onEvent, turn.signal);
+      else await api.startChat(payload, onEvent, turn.signal);
     } catch (err) {
       if (turn.signal.aborted) {
         // The server marks the message; mirror it until the next load.
-        const last = [...messages].reverse().find(({ role }) => role === 'user');
+        const last = messages.find(({ id: messageId }) => messageId === ownMessageId);
         if (last) messages = upsertMessage(messages, { ...last, status: 'interrupted' });
       } else if (!id && !loadedId) {
         localError = {
@@ -266,11 +321,12 @@
         running = false;
         statusText = '';
         if (!loadedId) pendingText = null;
-        // The suggestions come back and take room from the conversation.
+        // The actions come back and take room from the conversation.
         if (!awayFromBottom) void scrollToBottom();
         void adoptCreatedApplication();
       }
     }
+    return started;
   }
 
   /**
@@ -296,19 +352,72 @@
     void router.navigate(`/applications/${encodeURIComponent(id)}`, true);
   }
 
-  async function send(text: string) {
+  async function send(mode: TextMode, text: string) {
     if (running || blockedReason) return;
-    const attached = references;
-    draft = '';
-    references = [];
+    const sent = drafts[mode];
+    drafts[mode] = { text: '', references: [] };
+    openIntent = null;
     selectedItem = null;
-    if (!loadedId) pendingText = text;
-    await scrollToBottom();
-    if (!loadedId) {
+    if (mode === 'job') {
+      pendingText = text;
+      await scrollToBottom();
       await runTurn({ text: isJobUrl(text) ? text.trim() : text, ...model });
       return;
     }
-    await runTurn({ text, references: attached, ...model });
+    await scrollToBottom();
+    const started = await runTurn({ text, intent: mode, references: sent.references, ...model });
+    // Nothing was stored: give the text back instead of losing it.
+    if (!started && !drafts[mode].text) {
+      drafts[mode] = sent;
+      openIntent = mode;
+      return;
+    }
+    await refocus(mode);
+  }
+
+  /** The used control is gone; the keyboard goes back to the action it belongs to. */
+  async function refocus(id: ChatActionId) {
+    await tick();
+    if (document.activeElement === document.body) actionBar?.focusAction(id);
+  }
+
+  async function openText(intent: ChatIntent) {
+    openIntent = intent;
+    await tick();
+    composer?.focus();
+  }
+
+  async function closeText() {
+    const intent = openIntent;
+    openIntent = null;
+    await tick();
+    if (intent) actionBar?.focusAction(intent);
+  }
+
+  function runCommand(command: ChatCommand) {
+    sheetOpen = false;
+    void scrollToBottom();
+    return runTurn({ command, ...model });
+  }
+
+  async function runAction(id: ChatActionId) {
+    switch (id) {
+      case 'edit':
+      case 'question':
+        return openText(id);
+      case 'one_page':
+        await runTurn({ text: ONE_PAGE_INSTRUCTION, intent: 'edit', ...model });
+        break;
+      case 'generate':
+        await generate();
+        break;
+      case 'write_draft':
+        await runCommand('proceed');
+        break;
+      case 'continue':
+        await runCommand('continue');
+    }
+    await refocus(id);
   }
 
   function stop() {
@@ -323,13 +432,6 @@
     if (!isDesktop) sheetOpen = true;
   }
 
-  /** Starts an answer to one evidence question in the message box. */
-  function answerQuestion(index: number, question: string) {
-    const prefix = questionAnswerPrefix(index, question);
-    draft = draft.trim() ? `${draft.trimEnd()}\n${prefix}` : prefix;
-    composer?.focus();
-  }
-
   async function generate() {
     if (!loadedId || running) return;
     if ((application?.hasDocx || application?.hasPdf) && !documentsStale(application)) {
@@ -342,7 +444,7 @@
       });
       if (!confirmed) return;
     }
-    void runTurn({ command: 'generate', ...model });
+    await runTurn({ command: 'generate', ...model });
   }
 
   async function restoreFromHistory(checkpoint: ChatCheckpoint) {
@@ -374,7 +476,7 @@
     if (localError && !loadedId) {
       const text = localError.payload.text ?? '';
       localError = null;
-      if (text) void send(text);
+      if (text) void send('job', text);
       return;
     }
     void runTurn({ retry: true, ...model });
@@ -402,13 +504,17 @@
     }
   }
 
-  function ask(item: PreviewItem) {
+  function ask(item: PreviewItem, intent: ChatIntent) {
+    const { references } = drafts[intent];
     if (!references.some(({ itemId }) => itemId === item.itemId)) {
-      references = [...references, { itemId: item.itemId, label: item.label, text: item.text }];
+      drafts[intent].references = [
+        ...references,
+        { itemId: item.itemId, label: item.label, text: item.text }
+      ];
     }
     selectedItem = null;
     sheetOpen = false;
-    composer?.focus();
+    void openText(intent);
   }
 
   async function saveEdit() {
@@ -442,7 +548,7 @@
   onMount(() => {
     // Leaving mid-turn stops it; the server keeps nothing the turn had not stored yet.
     const unregisterGuard = registerUnsavedGuard({
-      isDirty: () => running || Boolean(draft.trim()) || editDirty,
+      isDirty: () => running || textDirty || editDirty,
       confirm: () =>
         running
           ? {
@@ -455,7 +561,7 @@
               title: 'Sair sem enviar?',
               message: editDirty
                 ? 'A edição do texto ainda não foi salva e será perdida.'
-                : 'A mensagem que você escreveu ainda não foi enviada e será perdida.',
+                : 'O que você escreveu ainda não foi enviado e será perdido.',
               confirmLabel: 'Sair mesmo assim',
               variant: 'warning'
             }
@@ -497,6 +603,7 @@
       onTabChange={(next) => (sideTab = next)}
       onSelectItem={(item) => (selectedItem = item)}
       onAsk={ask}
+      onCommand={(command) => void runCommand(command)}
       onEdit={(item) => {
         sheetOpen = false;
         editing = { item, text: item.text, saving: false };
@@ -632,12 +739,21 @@
                     ? null
                     : (replies.get(message.id) ?? null)}
                   isLast={message.id === lastMessageId}
-                  canProceed={phase === 'questions' && message.id === lastMessageId}
+                  questionsOpen={message.id === openQuestionsId}
+                  answerDrafts={answerDrafts[message.id] ?? {}}
                   isLatestDocuments={message.id === latestDocumentsId}
                   onUndo={(checkpointId) => void restore(checkpointId)}
                   onRetry={retry}
-                  onProceed={() => void runTurn({ command: 'proceed', ...model })}
-                  onAnswer={answerQuestion}
+                  onAnswerDraft={(questionId, text) =>
+                    (answerDrafts[message.id] = {
+                      ...answerDrafts[message.id],
+                      [questionId]: text
+                    })}
+                  onSubmitAnswers={(answers) =>
+                    void runTurn({ command: 'proceed', answers, ...model })}
+                  onApplyEdit={({ instruction, references }) =>
+                    void runTurn({ text: instruction, intent: 'edit', references, ...model })}
+                  isApplied={(instruction) => suggestionApplied(messages, message.id, instruction)}
                   onOpenPanel={openPanel}
                   onGenerate={() => void generate()}
                   onProfileAdded={(updated, updatedProfile) => {
@@ -705,19 +821,42 @@
 
       <div class="shrink-0 px-3 pb-3 sm:px-6">
         <div class="mx-auto max-w-3xl">
-          <ChatComposer
-            bind:this={composer}
-            bind:value={draft}
-            bind:references
-            placeholder={composerPlaceholder(phase)}
-            {running}
-            {blockedReason}
-            {model}
-            {suggestions}
-            onModelChange={(next) => (model = next)}
-            onSend={(text) => void send(text)}
-            onStop={stop}
-          />
+          {#if textMode && !running}
+            {#key textMode}
+              <ChatComposer
+                bind:this={composer}
+                bind:value={drafts[textMode].text}
+                bind:references={drafts[textMode].references}
+                title={TEXT_MODES[textMode].title}
+                placeholder={TEXT_MODES[textMode].placeholder}
+                {blockedReason}
+                {model}
+                onModelChange={(next) => (model = next)}
+                onSend={(text) => void send(textMode, text)}
+                onClose={textMode === 'job' ? undefined : () => void closeText()}
+              />
+            {/key}
+          {:else if !loading}
+            <ChatActionBar
+              bind:this={actionBar}
+              {actions}
+              {running}
+              {blockedReason}
+              {model}
+              onModelChange={(next) => (model = next)}
+              onAction={(id) => void runAction(id)}
+              onStop={stop}
+            />
+          {/if}
+          <p
+            role="status"
+            class={[
+              'mt-2.5 text-center text-xs',
+              blockedReason ? 'text-foreground' : 'text-muted-foreground'
+            ]}
+          >
+            {blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
+          </p>
         </div>
       </div>
     {/if}

@@ -5,19 +5,19 @@
     Download,
     FileText,
     Gauge,
-    MessageCircleQuestion,
     PanelRight,
-    Reply,
     RotateCcw
   } from '@lucide/svelte';
-  import type { ApplicationDetail, ChatCard, FullProfile } from '@contrate-me/shared';
+  import type { ApplicationDetail, ChatAnswer, ChatCard, FullProfile } from '@contrate-me/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { api } from '../../../lib/api/index.js';
   import type { SideTab } from '../ChatSidePanel.svelte';
-  import { documentsStale } from '../chat-model.js';
+  import { answeredQuestionIds, documentsStale } from '../chat-model.js';
   import ChangesCard from './ChangesCard.svelte';
+  import EditSuggestionCard from './EditSuggestionCard.svelte';
   import ProfileSuggestionCard from './ProfileSuggestionCard.svelte';
+  import QuestionsCard from './QuestionsCard.svelte';
 
   interface Props {
     card: ChatCard;
@@ -26,14 +26,17 @@
     busy: boolean;
     /** Only the last error offers a retry. */
     canRetry: boolean;
-    /** Only open questions of the current step offer "pode seguir". */
-    canProceed: boolean;
+    /** This card's questions take answers now. */
+    questionsOpen: boolean;
+    answerDrafts: Record<string, string>;
     /** The newest documents card, the only one that offers to generate again. */
     isLatestDocuments: boolean;
     onUndo: (checkpointId: string) => void;
     onRetry: () => void;
-    onProceed: () => void;
-    onAnswer: (index: number, question: string) => void;
+    onAnswerDraft: (questionId: string, text: string) => void;
+    onSubmitAnswers: (answers: ChatAnswer[]) => void;
+    onApplyEdit: (card: Extract<ChatCard, { kind: 'edit_suggestion' }>) => void;
+    isApplied: (instruction: string) => boolean;
     onOpenPanel: (tab: SideTab) => void;
     onGenerate: () => void;
     onProfileAdded: (application: ApplicationDetail, profile: FullProfile) => void;
@@ -45,24 +48,20 @@
     profile,
     busy,
     canRetry,
-    canProceed,
+    questionsOpen,
+    answerDrafts,
     isLatestDocuments,
     onUndo,
     onRetry,
-    onProceed,
-    onAnswer,
+    onAnswerDraft,
+    onSubmitAnswers,
+    onApplyEdit,
+    isApplied,
     onOpenPanel,
     onGenerate,
     onProfileAdded
   }: Props = $props();
 
-  const answered = $derived(
-    new Set(
-      application?.evidenceQuestions?.questions
-        .filter(({ answer }) => answer.trim())
-        .map(({ id }) => id) ?? []
-    )
-  );
   const stale = $derived(isLatestDocuments && documentsStale(application));
 </script>
 
@@ -129,53 +128,18 @@
     </Button>
   </div>
 {:else if card.kind === 'questions'}
-  <div
-    class="border-border bg-card space-y-2 rounded-2xl border p-4 text-sm"
-    data-chat-card="questions"
-  >
-    <ol class="space-y-2">
-      {#each card.questions as question, index (question.id)}
-        <li class="flex gap-2">
-          <span
-            class={[
-              'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium',
-              answered.has(question.id)
-                ? 'bg-success/15 text-success'
-                : 'bg-muted text-muted-foreground'
-            ]}
-          >
-            {index + 1}
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="text-foreground">{question.question}</p>
-            {#if question.why}
-              <p class="text-muted-foreground text-xs">{question.why}</p>
-            {/if}
-          </div>
-          {#if canProceed && !answered.has(question.id)}
-            <Button
-              size="sm"
-              variant="ghost"
-              class="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
-              disabled={busy}
-              aria-label={`Responder à pergunta ${index + 1}`}
-              onclick={() => onAnswer(index, question.question)}
-            >
-              <Reply class="size-3.5" aria-hidden="true" />
-              Responder
-            </Button>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-    {#if canProceed}
-      <div class="flex items-center gap-2 pt-1">
-        <MessageCircleQuestion class="text-muted-foreground size-4" aria-hidden="true" />
-        <p class="text-muted-foreground flex-1 text-xs">Responda no chat, ou siga sem responder.</p>
-        <Button size="sm" variant="outline" disabled={busy} onclick={onProceed}>Pode seguir</Button>
-      </div>
-    {/if}
-  </div>
+  <QuestionsCard
+    {card}
+    answered={answeredQuestionIds(card, application)}
+    open={questionsOpen}
+    hasDraft={Boolean(application?.tailoringPlan)}
+    {busy}
+    drafts={answerDrafts}
+    onDraft={onAnswerDraft}
+    onSubmit={onSubmitAnswers}
+  />
+{:else if card.kind === 'edit_suggestion'}
+  <EditSuggestionCard {card} {busy} applied={isApplied(card.instruction)} onApply={onApplyEdit} />
 {:else if card.kind === 'changes'}
   <ChangesCard {card} {busy} {onUndo} onShow={() => onOpenPanel('resume')} />
 {:else if card.kind === 'profile_suggestion'}

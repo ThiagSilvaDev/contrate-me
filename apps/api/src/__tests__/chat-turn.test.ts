@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
 import type { EvidenceQuestion, FullProfile, JobAnalysis } from '@contrate-me/shared';
-import { basePlan, DeepSeekService, type ChatTurnContext } from '../services/ai/index.js';
-import { chatTurnPrompt } from '../services/ai/prompts.js';
+import { basePlan, DeepSeekService, type ChatEditContext } from '../services/ai/index.js';
+import { chatEditPrompt, chatQuestionPrompt } from '../services/ai/prompts.js';
 
 const profile: FullProfile = {
   basics: {
@@ -103,7 +103,7 @@ function service(...answers: object[]) {
   };
 }
 
-function context(overrides: Partial<ChatTurnContext> = {}): ChatTurnContext {
+function context(overrides: Partial<ChatEditContext> = {}): ChatEditContext {
   return {
     profile,
     jobAnalysis: job,
@@ -117,7 +117,7 @@ function context(overrides: Partial<ChatTurnContext> = {}): ChatTurnContext {
   };
 }
 
-describe('chat turn', () => {
+describe('chat edit', () => {
   it('lets a bullet cite an answer about its own record, given in the same message', async () => {
     const { deepseek, create } = service({
       action: 'edit',
@@ -136,7 +136,7 @@ describe('chat turn', () => {
         }
       ]
     });
-    const result = await deepseek.chatTurn(context(), {
+    const result = await deepseek.chatEdit(context(), {
       model: 'deepseek-flash',
       reasoning: 'off'
     });
@@ -150,7 +150,7 @@ describe('chat turn', () => {
       'Construiu APIs em Node.js empacotadas com Docker.'
     );
     const request = create.mock.calls[0]![0];
-    expect(request.messages[0].content).toBe(chatTurnPrompt);
+    expect(request.messages[0].content).toBe(chatEditPrompt);
     const payload = JSON.parse(request.messages[1].content);
     expect(payload.userMessage).toContain('Usei Docker');
     expect(payload.conversation).toHaveLength(1);
@@ -176,7 +176,7 @@ describe('chat turn', () => {
       ]
     };
     const { deepseek, create } = service(crossRecord, crossRecord);
-    const result = await deepseek.chatTurn(context({ questions: [answered] }), {
+    const result = await deepseek.chatEdit(context({ questions: [answered] }), {
       model: 'deepseek-flash',
       reasoning: 'off'
     });
@@ -206,7 +206,7 @@ describe('chat turn', () => {
       ]
     };
     const { deepseek } = service(invented, invented);
-    const result = await deepseek.chatTurn(context({ message: 'Usei Docker no deploy.' }), {
+    const result = await deepseek.chatEdit(context({ message: 'Usei Docker no deploy.' }), {
       model: 'deepseek-flash',
       reasoning: 'off'
     });
@@ -220,16 +220,6 @@ describe('chat turn', () => {
     ]);
   });
 
-  it('turns an edit before the first draft into the draft action', async () => {
-    const { deepseek } = service({ action: 'edit', reply: 'Vou escrever o rascunho.' });
-    const result = await deepseek.chatTurn(context({ plan: null }), {
-      model: 'deepseek-flash',
-      reasoning: 'off'
-    });
-    expect(result).toMatchObject({ action: 'draft', rejections: [] });
-    expect(result.plan).toBeUndefined();
-  });
-
   it('returns focus changes and plain answers without touching the plan', async () => {
     const { deepseek } = service({
       action: 'answer',
@@ -237,7 +227,7 @@ describe('chat turn', () => {
       focus: [{ requirementId: 'requirement-2', focus: 'highlight' }],
       summary: { proposed: 'Ignorado.', evidenceIds: ['default-profile'] }
     });
-    const result = await deepseek.chatTurn(context({ message: 'O que a vaga pede?' }), {
+    const result = await deepseek.chatEdit(context({ message: 'O que a vaga pede?' }), {
       model: 'deepseek-flash',
       reasoning: 'off'
     });
@@ -248,5 +238,41 @@ describe('chat turn', () => {
       answers: [],
       focus: { 'requirement-2': 'highlight' }
     });
+  });
+});
+
+describe('chat question', () => {
+  const model = { model: 'deepseek-flash', reasoning: 'off' } as const;
+
+  it('answers without instruction skills and offers the asked change as an edit', async () => {
+    const { deepseek, create } = service({
+      reply: 'Não alterei nada; use o botão abaixo.',
+      suggestedEdit: 'Oculte a experiência na Loja Y.'
+    });
+    const result = await deepseek.chatQuestion(
+      context({
+        message: 'Tire a Loja Y',
+        instructionSkills: [{ name: 'Tom', instructions: 'Seja formal.' }] as never
+      }),
+      model
+    );
+    expect(result).toEqual({
+      reply: 'Não alterei nada; use o botão abaixo.',
+      suggestedEdit: 'Oculte a experiência na Loja Y.'
+    });
+    const { messages } = create.mock.calls[0]![0];
+    expect(messages[0].content).toBe(chatQuestionPrompt);
+    expect(JSON.parse(messages[1].content)).not.toHaveProperty('instructionSkills');
+  });
+
+  it('offers no edit before the first draft, nor when the model returns null', async () => {
+    const { deepseek } = service(
+      { reply: 'Ainda não há currículo.', suggestedEdit: 'Encurte o resumo.' },
+      { reply: 'A vaga pede Docker.', suggestedEdit: null }
+    );
+    expect(await deepseek.chatQuestion({ ...context(), plan: null }, model)).toEqual({
+      reply: 'Ainda não há currículo.'
+    });
+    expect(await deepseek.chatQuestion(context(), model)).toEqual({ reply: 'A vaga pede Docker.' });
   });
 });

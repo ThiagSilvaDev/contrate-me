@@ -583,6 +583,30 @@ describe('migrate_deepseek_models migration', () => {
   });
 });
 
+describe('add_chat_message_request migration', () => {
+  it('keeps the messages stored before it', () => {
+    const sqlite = new Database(':memory:');
+    try {
+      runMigrations(sqlite);
+      sqlite.exec(`
+        ALTER TABLE application_messages DROP COLUMN request_json;
+        INSERT INTO profiles (id, full_name, updated_at) VALUES ('p', 'Ana', 'now');
+        INSERT INTO applications (id, profile_id, raw_job_text, created_at, updated_at)
+          VALUES ('a', 'p', 'job', 'now', 'now');
+        INSERT INTO application_messages (id, application_id, seq, role, text, created_at)
+          VALUES ('m', 'a', 1, 'user', 'oi', 'now');
+      `);
+      sqlite.pragma('user_version = 19');
+      runMigrations(sqlite);
+      expect(sqlite.prepare('SELECT text, request_json FROM application_messages').all()).toEqual([
+        { text: 'oi', request_json: null }
+      ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+});
+
 describe('rename_stored_json_fields migration', () => {
   it('renames stored profile/requirement keys, keeps export hashes valid, and is idempotent', () => {
     const sqlite = new Database(':memory:');

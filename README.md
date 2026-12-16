@@ -9,7 +9,7 @@ Your data stays on your machine: profile and applications live in a local SQLite
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Cascading job extraction**: HTTP fetch with `schema.org/JobPosting` JSON-LD and Mozilla Readability, a headless Playwright fallback for JS-heavy sites, and a manual-paste prompt when a login wall or bot challenge blocks extraction.
 - **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
-- **Chat workspace**: talk to the AI about one application. It reads the job, compares it with your profile, asks what could prove more, drafts the résumé and applies the changes you ask for, with every version kept in the history.
+- **Guided chat**: one conversation per application, with buttons for each step and text only where it matters. The AI reads the job, compares it with your profile, asks what could prove more, drafts the résumé and applies the changes you ask for, with every version kept in the history.
 - **Word and PDF**: download the editable `.docx`, inspect its extracted text, and preview or download the PDF. The layout is Normal when the résumé fits on one page and switches to Compacto automatically when it passes one page; the section order is configurable.
 
 ## Architecture at a glance
@@ -75,7 +75,7 @@ npx --workspace=@contrate-me/api playwright install chromium
 
 `npm run dev:fake` (or `mise run dev:fake`) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a fictional profile and its own database in `data/fake/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. Delete `data/fake/` to start over.
 
-In its chat, "encurte o resumo", "oculte um item", "pode seguir" and "gere o pdf" trigger the matching action. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button). A job link is still fetched from the real site; paste the text to stay offline.
+In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais impressionante" change the résumé. In **Fazer uma pergunta**, the same texts show the button that applies them, and "futebol" shows a declined topic. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button). A job link is still fetched from the real site; paste the text to stay offline.
 
 ### Configuration
 
@@ -85,9 +85,9 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 1. **Meu Perfil**: fill in your Master Profile, or load the sample data to try things out.
 2. **Modelo do currículo** (optional) sets the default section order.
-3. **Nova candidatura**: paste a job URL or description in the chat. The AI extracts the requirements, compares them with your profile (shown in the **Vaga** tab) and asks a few questions that could prove more. Answer in your own words or say "pode seguir"; each answer can also become a bullet or skill for your Master Profile, but only when you click to add it.
-4. The AI writes the first draft, shown live in the **Currículo** tab. Ask for changes in the chat ("deixe em 1 página", "destaque Docker"), or click a passage in the preview to ask about it or fix its text. Every change lists what changed, can be undone, and is kept in **Histórico**.
-5. Ask for the Word and PDF files in the chat or with **Gerar Word & PDF**. The panel marks them as outdated when the résumé changes afterwards.
+3. **Nova candidatura**: paste a job URL or description in the chat. The AI extracts the requirements, compares them with your profile (shown in the **Vaga** tab) and asks a few questions that could prove more. Answer the ones you want in the card, or go on without answering; each answer can also become a bullet or skill for your Master Profile, but only when you click to add it.
+4. The AI writes the first draft, shown live in the **Currículo** tab. Use **Deixar em 1 página** or **Pedir um ajuste** ("destaque Docker"), or click a passage in the preview to change it, ask about it or fix its text. **Fazer uma pergunta** never changes the résumé. Every change lists what changed, can be undone, and is kept in **Histórico**.
+5. Export with **Gerar Word e PDF**. The panel marks them as outdated when the résumé changes afterwards.
 
 ## Scripts
 
