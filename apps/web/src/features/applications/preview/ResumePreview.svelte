@@ -211,7 +211,7 @@
                 exp.location
               ])}
               {@const bulletMarks = marks?.experienceBullets.get(exp.id)}
-              <div>
+              <div data-preview-record={exp.id}>
                 {#snippet expHeaderBlock()}
                   <div>
                     {#if expHeader}
@@ -255,7 +255,7 @@
               ])}
               {@const projLinks = joinParts([...new Set([proj.url, proj.repoUrl])])}
               {@const bulletMarks = marks?.projectBullets.get(proj.id)}
-              <div>
+              <div data-preview-record={proj.id}>
                 {#snippet projHeaderBlock()}
                   <div>
                     <p class="text-foreground font-bold">{proj.name}</p>
@@ -305,7 +305,7 @@
             {/each}
             {#if languagesLine}
               {#snippet languagesBlock()}
-                <p>{languagesLine}</p>
+                <p data-preview-record="languages">{languagesLine}</p>
               {/snippet}
               {@render languagesBlock()}
             {/if}

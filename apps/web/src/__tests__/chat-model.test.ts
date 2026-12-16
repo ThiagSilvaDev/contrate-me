@@ -20,6 +20,7 @@ import {
   upsertMessage
 } from '../features/chat/chat-model.js';
 import { buildPreviewMarks } from '../features/chat/preview-marks.js';
+import { previewSelector } from '../features/chat/preview-reveal.js';
 
 function message(id: string, overrides: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -122,6 +123,14 @@ describe('chat model', () => {
     expect(changedItemIdsOf(latestChangesCard([message('m')])).size).toBe(0);
     // Everything differs from the profile in the first draft, so nothing is tinted.
     expect(changedItemIdsOf({ ...changes('c0', ['headline']), draft: true }).size).toBe(0);
+  });
+
+  it('points every kind of change at its place in the preview', () => {
+    expect(previewSelector('b-1')).toContain('[data-preview-item="b-1"]');
+    expect(previewSelector('exp-1')).toContain('[data-preview-record="exp-1"]');
+    expect(previewSelector('educations')).toContain('[data-preview-section="educations"]');
+    expect(previewSelector('summary')).not.toContain('data-preview-section');
+    expect(previewSelector('sectionOrder')).toBe('[data-preview-section]');
   });
 
   it('follows the conversation phase to pick the actions', () => {

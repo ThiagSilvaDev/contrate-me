@@ -9,8 +9,8 @@
     card: Extract<ChatCard, { kind: 'changes' }>;
     busy: boolean;
     onUndo: (checkpointId: string) => void;
-    /** Opens the résumé preview, where the latest changes are tinted. */
-    onShow: () => void;
+    /** Opens the résumé preview and points at the changed items. */
+    onShow: (itemIds: string[]) => void;
   }
 
   let { card, busy, onUndo, onShow }: Props = $props();
@@ -48,7 +48,7 @@
           class="text-muted-foreground h-7 shrink-0 gap-1 px-2 text-xs"
           aria-label="Ver no currículo"
           title="Ver no currículo"
-          onclick={onShow}
+          onclick={() => onShow(card.changes.map(({ itemId }) => itemId))}
         >
           <Eye class="size-3.5" aria-hidden="true" />
           <span class="hidden sm:inline">Ver no currículo</span>

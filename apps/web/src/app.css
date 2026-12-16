@@ -214,7 +214,16 @@
 
 .review-flash {
   border-radius: 0.5rem;
-  animation: review-flash 1.6s ease-out;
+  animation: review-flash 3s ease-out;
+}
+
+/* Without motion the mark stays still until the class is removed. */
+@media (prefers-reduced-motion: reduce) {
+  .review-flash {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--color-primary);
+    background-color: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  }
 }
 
 /* A light band sweeps across the status text while the AI works. */

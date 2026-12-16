@@ -100,6 +100,8 @@
   let controller: AbortController | null = null;
 
   let selectedItem = $state<PreviewItem | null>(null);
+  /** Changed items the preview still has to scroll to and flash. */
+  let revealItemIds = $state.raw<string[] | null>(null);
   let sideTab = $state<SideTab>('resume');
   let sheetOpen = $state(false);
   let isDesktop = $state(matchesDesktop());
@@ -175,6 +177,7 @@
     pendingText = null;
     localError = null;
     selectedItem = null;
+    revealItemIds = null;
     sideTab = 'resume';
   }
 
@@ -432,6 +435,17 @@
     if (!isDesktop) sheetOpen = true;
   }
 
+  function showChanges(itemIds: string[]) {
+    selectedItem = null;
+    revealItemIds = itemIds;
+    openPanel('resume');
+  }
+
+  function changesRevealed(found: boolean) {
+    revealItemIds = null;
+    if (!found) toast.push('Estas alterações não aparecem no currículo atual.', 'info');
+  }
+
   async function generate() {
     if (!loadedId || running) return;
     if ((application?.hasDocx || application?.hasPdf) && !documentsStale(application)) {
@@ -607,6 +621,8 @@
       {checkpoints}
       changedItemIds={changedIds}
       {selectedItem}
+      {revealItemIds}
+      onRevealed={changesRevealed}
       tab={sideTab}
       {running}
       {defaultSectionOrder}
@@ -717,7 +733,8 @@
       {/if}
       <div class={['relative flex min-h-0 flex-col', isEmpty ? 'shrink' : 'flex-1']}>
         <ScrollArea class="min-h-0 flex-1" bind:viewportRef={scrollViewport}>
-          <div class="mx-auto max-w-3xl px-4 pt-4 pb-10 sm:px-6" aria-live="polite">
+          <!-- `relative` keeps the sr-only labels inside the scroll area; without it they stretch the page. -->
+          <div class="relative mx-auto max-w-3xl px-4 pt-4 pb-10 sm:px-6" aria-live="polite">
             {#if loading}
               <div class="space-y-4" aria-busy="true" aria-label="Carregando conversa">
                 <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
@@ -771,6 +788,7 @@
                     void runTurn({ text: instruction, intent: 'edit', references, ...model })}
                   isApplied={(instruction) => suggestionApplied(messages, message.id, instruction)}
                   onOpenPanel={openPanel}
+                  onShowChanges={showChanges}
                   onGenerate={() => void generate()}
                   onProfileAdded={(updated, updatedProfile) => {
                     application = updated;

@@ -33,7 +33,7 @@
     docked?: boolean;
     onHide?: () => void;
     onSelectItem?: (item: PreviewItem) => void;
-    /** Actions shown under the header (export, stale badge…). */
+    /** Actions (export, stale badge…) shown with the page count in place of the title header. */
     toolbar?: Snippet;
     class?: string;
   }
@@ -103,6 +103,30 @@
   );
 </script>
 
+{#snippet pageBadge()}
+  {#if pageLabel}
+    <Tooltip.Root>
+      <Tooltip.Trigger>
+        {#snippet child({ props })}
+          <span
+            {...props}
+            data-preview-pages
+            class="border-border bg-card text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-medium tabular-nums"
+          >
+            {#if toolbar}
+              <span class="@xl:hidden">{pageLabel.replace(/páginas?/, 'pág.')}</span>
+              <span class="hidden @xl:inline">{pageLabel}</span>
+            {:else}
+              {pageLabel}
+            {/if}
+          </span>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Tooltip.Content>{pageTooltip}</Tooltip.Content>
+    </Tooltip.Root>
+  {/if}
+{/snippet}
+
 <Tooltip.Provider delayDuration={200}>
   <section
     aria-label={title}
@@ -112,63 +136,52 @@
       className
     )}
   >
-    <header
-      class={cn(
-        'border-border bg-muted/50 flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2.5',
-        inSheet && 'pr-11'
-      )}
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <FileText class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
-        <h2 class="text-foreground truncate text-sm font-semibold">{title}</h2>
-        {#if subtitle}
-          <span class="text-muted-foreground truncate text-xs">· {subtitle}</span>
-        {/if}
-      </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        {#if pageLabel}
-          <Tooltip.Root>
-            <Tooltip.Trigger>
-              {#snippet child({ props })}
-                <span
-                  {...props}
-                  data-preview-pages
-                  class="border-border bg-card text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-medium tabular-nums"
-                >
-                  {pageLabel}
-                </span>
-              {/snippet}
-            </Tooltip.Trigger>
-            <Tooltip.Content>{pageTooltip}</Tooltip.Content>
-          </Tooltip.Root>
-        {/if}
-
-        {#if !inSheet && onHide}
-          <Tooltip.Root>
-            <Tooltip.Trigger>
-              {#snippet child({ props })}
-                <Button
-                  {...mergeProps(props, { onclick: onHide })}
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Ocultar prévia do currículo"
-                  class="text-muted-foreground hover:text-foreground rounded-md"
-                >
-                  <PanelRightClose class="size-4" aria-hidden="true" />
-                </Button>
-              {/snippet}
-            </Tooltip.Trigger>
-            <Tooltip.Content>Ocultar prévia</Tooltip.Content>
-          </Tooltip.Root>
-        {/if}
-      </div>
-    </header>
-
     {#if toolbar}
-      <div class="border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-3.5 py-2">
-        {@render toolbar()}
+      <!-- One row: whoever passes a toolbar already names the panel (the chat's tab). -->
+      <div class="border-border @container shrink-0 border-b px-3 py-1.5">
+        <div class="flex flex-wrap items-center gap-1 @md:gap-1.5 @xl:gap-2">
+          {@render toolbar()}
+          <div class="ml-auto">{@render pageBadge()}</div>
+        </div>
       </div>
+    {:else}
+      <header
+        class={cn(
+          'border-border bg-muted/50 flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2.5',
+          inSheet && 'pr-11'
+        )}
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <FileText class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+          <h2 class="text-foreground truncate text-sm font-semibold">{title}</h2>
+          {#if subtitle}
+            <span class="text-muted-foreground truncate text-xs">· {subtitle}</span>
+          {/if}
+        </div>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          {@render pageBadge()}
+
+          {#if !inSheet && onHide}
+            <Tooltip.Root>
+              <Tooltip.Trigger>
+                {#snippet child({ props })}
+                  <Button
+                    {...mergeProps(props, { onclick: onHide })}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Ocultar prévia do currículo"
+                    class="text-muted-foreground hover:text-foreground rounded-md"
+                  >
+                    <PanelRightClose class="size-4" aria-hidden="true" />
+                  </Button>
+                {/snippet}
+              </Tooltip.Trigger>
+              <Tooltip.Content>Ocultar prévia</Tooltip.Content>
+            </Tooltip.Root>
+          {/if}
+        </div>
+      </header>
     {/if}
 
     {#if mode === 'html-fallback' && pdfFallbackReason}
@@ -181,26 +194,29 @@
       </div>
     {/if}
 
-    {#if showLegend}
-      <div
-        class="border-border bg-muted/30 text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3.5 py-1.5 text-[11px]"
-      >
-        {#if hasChanges}
-          <span class="inline-flex items-center gap-1.5">
-            <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
-            Alterado na última mudança
-          </span>
-        {/if}
-        <span class="sm:ml-auto">Clique em um trecho para ajustar ou perguntar</span>
-      </div>
-    {/if}
-
     {#if showPdf && pdfUrl}
-      <iframe title="Prévia do currículo em PDF" src={pdfUrl} class="min-h-0 w-full flex-1"
+      <iframe
+        title="Prévia do currículo em PDF"
+        src={`${pdfUrl}#navpanes=0&view=FitH`}
+        class="min-h-0 w-full flex-1"
       ></iframe>
     {:else}
       <ScrollArea class="bg-muted/35 min-h-0 flex-1 overflow-hidden">
         <div class="p-3 sm:p-4">
+          {#if showLegend}
+            <!-- Scrolls away with the page, so it takes no fixed space. -->
+            <div
+              class="text-muted-foreground mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px]"
+            >
+              <span>Clique em um trecho para ajustar ou perguntar</span>
+              {#if hasChanges}
+                <span class="inline-flex items-center gap-1.5 sm:ml-auto">
+                  <span class="bg-success size-2 rounded-full" aria-hidden="true"></span>
+                  Alterado na última mudança
+                </span>
+              {/if}
+            </div>
+          {/if}
           <ResumePreview
             {data}
             {sectionOrder}

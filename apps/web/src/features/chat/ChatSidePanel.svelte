@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import {
     buildResumeDataFromPlan,
     buildResumeDataFromProfile,
@@ -18,6 +19,7 @@
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
+  import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
   import * as Tabs from '$lib/components/ui/tabs/index.js';
   import { cn } from '$lib/utils.js';
   import JobAnalysisDetails from './JobAnalysisDetails.svelte';
@@ -27,6 +29,7 @@
   import { api } from '../../lib/api/index.js';
   import { documentsStale } from './chat-model.js';
   import { buildPreviewMarks, type PreviewItem } from './preview-marks.js';
+  import { revealPreviewItems } from './preview-reveal.js';
 
   interface Props {
     application: ApplicationDetail | null;
@@ -34,6 +37,10 @@
     checkpoints: ChatCheckpoint[];
     changedItemIds: ReadonlySet<string>;
     selectedItem: PreviewItem | null;
+    /** Items to scroll to and flash once the preview is on screen. */
+    revealItemIds: string[] | null;
+    /** The request was handled; `found` is false when no item is on the page. */
+    onRevealed: (found: boolean) => void;
     tab: SideTab;
     running: boolean;
     defaultSectionOrder: ResumeSectionKey[];
@@ -60,6 +67,8 @@
     checkpoints,
     changedItemIds,
     selectedItem,
+    revealItemIds,
+    onRevealed,
     tab,
     running,
     defaultSectionOrder,
@@ -78,11 +87,30 @@
   }: Props = $props();
 
   let resumeTab = $state<HTMLElement | null>(null);
+  /** The application whose generated PDF is open, so another one starts on the live preview. */
+  let pdfOpenFor = $state<string | null>(null);
+  const showPdf = $derived(Boolean(application?.hasPdf) && pdfOpenFor === application?.id);
   const passage = $derived.by(() => {
-    if (!selectedItem || tab !== 'resume') return null;
+    if (!selectedItem || tab !== 'resume' || showPdf) return null;
     const id = CSS.escape(selectedItem.itemId);
     const anchor = resumeTab?.querySelector<HTMLElement>(`[data-preview-item="${id}"]`);
     return anchor ? { item: selectedItem, anchor } : null;
+  });
+
+  $effect(() => {
+    const itemIds = revealItemIds;
+    const root = resumeTab;
+    if (!itemIds || !root || tab !== 'resume') return;
+    // Passages can only be marked on the live preview; leaving the PDF runs this again.
+    if (showPdf) {
+      pdfOpenFor = null;
+      return;
+    }
+    let current = true;
+    void tick().then(() => {
+      if (current) untrack(() => onRevealed(revealPreviewItems(root, itemIds)));
+    });
+    return () => (current = false);
   });
 
   const plan = $derived(application?.tailoringPlan ?? null);
@@ -119,8 +147,13 @@
 </script>
 
 {#snippet resumeToolbar()}
-  <Button size="sm" disabled={!plan || running} onclick={onGenerate} class="gap-1.5">
-    <FileDown class="size-3.5" aria-hidden="true" />
+  <Button
+    size="sm"
+    disabled={!plan || running}
+    onclick={onGenerate}
+    class="h-7 gap-1.5 px-2.5 text-xs"
+  >
+    <FileDown class="hidden size-3.5 @xl:block" aria-hidden="true" />
     {hasDocuments ? 'Gerar de novo' : 'Gerar Word & PDF'}
   </Button>
   {#if stale}
@@ -128,24 +161,55 @@
       Desatualizado
     </Badge>
   {/if}
+  {#if application?.hasPdf}
+    <!-- Phones have no room for it, nor do their browsers show a PDF inside a page. -->
+    <ToggleGroup.Root
+      type="single"
+      size="sm"
+      variant="outline"
+      spacing={0}
+      class="hidden @md:flex"
+      aria-label="Como ver o currículo"
+      bind:value={
+        () => (showPdf ? 'pdf' : 'live'),
+        (value) => {
+          // Empty when the current option is clicked again, which keeps it.
+          if (!value || !application) return;
+          onSelectItem(null);
+          pdfOpenFor = value === 'pdf' ? application.id : null;
+        }
+      }
+    >
+      <ToggleGroup.Item value="live" class="h-7 px-2 text-xs">Prévia</ToggleGroup.Item>
+      <ToggleGroup.Item value="pdf" class="h-7 px-2 text-xs">PDF</ToggleGroup.Item>
+    </ToggleGroup.Root>
+  {/if}
   {#if application && hasDocuments}
-    <div class="ml-auto flex items-center gap-1">
+    <div class="flex items-center gap-0.5">
       {#if application.hasDocx}
         <a
-          class={buttonVariants({ size: 'sm', variant: 'ghost', class: 'h-7 gap-1 px-2 text-xs' })}
+          class={buttonVariants({
+            size: 'sm',
+            variant: 'ghost',
+            class: 'h-7 gap-1 px-1.5 text-xs @xl:px-2'
+          })}
           href={api.getDocxDownloadUrl(application.id)}
           download
         >
-          <Download class="size-3.5" aria-hidden="true" /> Word
+          <Download class="hidden size-3.5 @md:block" aria-hidden="true" /> Word
         </a>
       {/if}
       {#if application.hasPdf}
         <a
-          class={buttonVariants({ size: 'sm', variant: 'ghost', class: 'h-7 gap-1 px-2 text-xs' })}
+          class={buttonVariants({
+            size: 'sm',
+            variant: 'ghost',
+            class: 'h-7 gap-1 px-1.5 text-xs @xl:px-2'
+          })}
           href={api.getPdfDownloadUrl(application.id)}
           download
         >
-          <Download class="size-3.5" aria-hidden="true" /> PDF
+          <Download class="hidden size-3.5 @md:block" aria-hidden="true" /> PDF
         </a>
       {/if}
     </div>
@@ -179,7 +243,10 @@
   <Tabs.Content bind:ref={resumeTab} value="resume" class="flex min-h-0 flex-1 flex-col">
     <ResumePreviewPanel
       class="min-h-0 flex-1 border-0"
-      mode={plan ? 'review' : 'profile'}
+      mode={showPdf ? 'pdf' : plan ? 'review' : 'profile'}
+      pdfUrl={application && showPdf
+        ? api.getPdfDownloadUrl(application.id, { inline: true, version: application.updatedAt })
+        : null}
       {data}
       {sectionOrder}
       {density}

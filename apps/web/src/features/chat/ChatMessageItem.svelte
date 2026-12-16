@@ -31,6 +31,7 @@
     onApplyEdit: (card: Extract<ChatCard, { kind: 'edit_suggestion' }>) => void;
     isApplied: (instruction: string) => boolean;
     onOpenPanel: (tab: SideTab) => void;
+    onShowChanges: (itemIds: string[]) => void;
     onGenerate: () => void;
     onProfileAdded: (application: ApplicationDetail, profile: FullProfile) => void;
   }
@@ -52,6 +53,7 @@
     onApplyEdit,
     isApplied,
     onOpenPanel,
+    onShowChanges,
     onGenerate,
     onProfileAdded
   }: Props = $props();
@@ -92,6 +94,7 @@
       {onApplyEdit}
       {isApplied}
       {onOpenPanel}
+      {onShowChanges}
       {onGenerate}
       {onProfileAdded}
     />
