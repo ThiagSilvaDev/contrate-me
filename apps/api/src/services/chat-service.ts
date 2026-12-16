@@ -23,6 +23,7 @@ import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';
 import * as applicationRepo from '../repositories/application-repository.js';
 import type { ApplicationRow } from '../repositories/application-repository.js';
+import { requestSignal } from './ai/request-signal.js';
 import * as chatRepo from '../repositories/chat-repository.js';
 import type { NewChatMessage } from '../repositories/chat-repository.js';
 import { getFullProfile } from '../repositories/profile-repository.js';
@@ -347,7 +348,7 @@ export class ChatService {
     body: () => Promise<void>
   ): Promise<void> {
     try {
-      await body();
+      await requestSignal.run(turn.signal, body);
     } catch (err) {
       if (turn.signal.aborted || err instanceof ChatAbortedError) {
         if (userMessage) {
@@ -614,6 +615,7 @@ export class ChatService {
           );
           return { questionId, detail };
         } catch {
+          this.check(turn);
           // The answer still counts for this application even without a suggestion.
           this.deps.applications.saveEvidenceAnswer(turn.applicationId, questionId, answer);
           return null;
@@ -750,7 +752,8 @@ export class ChatService {
       origin: 'restore',
       label: `Restaurado: ${target.label}`,
       role: 'note',
-      text: `Versão restaurada: ${target.label}.`,
+      // The label may be the user's own sentence, already ending in punctuation.
+      text: `Versão restaurada: ${target.label}${/[.!?…]$/.test(target.label) ? '' : '.'}`,
       leadingCards: [
         {
           kind: 'restore',

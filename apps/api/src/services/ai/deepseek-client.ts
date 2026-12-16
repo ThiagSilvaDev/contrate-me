@@ -53,6 +53,7 @@ import {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
+import { requestSignal } from './request-signal.js';
 import {
   evidenceQuestionsSchema,
   evidenceSuggestionSchema,
@@ -451,7 +452,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
           model,
           messages,
           attempt > 0
-        ) as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming
+        ) as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+        { signal: requestSignal.getStore() }
       );
       const result = completion.choices[0];
       const choice = result?.message as

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type OpenAI from 'openai';
 import type {
   ChatCard,
   ChatMessage,
@@ -7,6 +8,7 @@ import type {
   TailoringPlan
 } from '@contrate-me/shared';
 import { ApplicationService } from '../services/application-service.js';
+import { DeepSeekService } from '../services/ai/deepseek-client.js';
 import { ChatService } from '../services/chat-service.js';
 import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
 
@@ -369,6 +371,110 @@ describe('Chat service', () => {
         'Resumo encurtado.'
       );
       expect(events.some(({ type }) => type === 'done')).toBe(false);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('cancels the provider request when the turn is stopped, so the chat is free again', async () => {
+    const ctx = await createTestApp();
+    try {
+      await populateTestProfile(ctx.app);
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/applications',
+        payload: { rawJobText: JOB_TEXT }
+      });
+      const id = created.json().id as string;
+      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+
+      // A provider that never answers: only the stop signal ends the request.
+      const create = vi.fn(
+        (_request: unknown, { signal }: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('aborted')))
+          )
+      );
+      const provider = new DeepSeekService({
+        getApiKey: () => 'sk-test',
+        baseUrls: { deepseek: 'http://deepseek.test', openai: 'http://openai.test' },
+        clientFactory: () =>
+          ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>
+      });
+      const chat = new ChatService({
+        db: ctx.db,
+        deepseek: provider,
+        applications: new ApplicationService({
+          db: ctx.db,
+          config: ctx.config,
+          scraper: ctx.scraper,
+          deepseek: provider
+        })
+      });
+      const controller = new AbortController();
+      const running = chat.runTurn(
+        id,
+        { text: 'encurte o resumo', references: [] },
+        () => {},
+        controller.signal
+      );
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+      controller.abort();
+      await running;
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(() => chat.assertIdle(id)).not.toThrow();
+      expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['interrupted']);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('stores no answer when the turn is stopped while the answer is polished', async () => {
+    const ctx = await createTestApp();
+    try {
+      await populateTestProfile(ctx.app);
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/applications',
+        payload: { rawJobText: JOB_TEXT }
+      });
+      const id = created.json().id as string;
+      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/assess`, payload: {} });
+      const questions = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/applications/${id}/evidence-questions`,
+        payload: {}
+      });
+      const questionId = questions.json().evidenceQuestions.questions[0].id as string;
+
+      const controller = new AbortController();
+      const deepseek = {
+        ...ctx.deepseek,
+        chatTurn: vi.fn(async () => ({
+          action: 'answer' as const,
+          reply: 'Anotei.',
+          answers: [{ questionId, answer: 'Usei Docker.' }],
+          focus: {},
+          rejections: []
+        })),
+        polishEvidenceAnswer: vi.fn(async () => {
+          controller.abort();
+          throw new Error('aborted');
+        })
+      };
+      const applications = new ApplicationService({
+        db: ctx.db,
+        config: ctx.config,
+        scraper: ctx.scraper,
+        deepseek
+      });
+      const chat = new ChatService({ db: ctx.db, deepseek, applications });
+      await chat.runTurn(id, { text: 'Usei Docker.', references: [] }, () => {}, controller.signal);
+
+      expect(deepseek.polishEvidenceAnswer).toHaveBeenCalled();
+      const stored = applications.getById(id).evidenceQuestions!.questions;
+      expect(stored.every(({ answer }) => answer === '')).toBe(true);
     } finally {
       await ctx.cleanup();
     }

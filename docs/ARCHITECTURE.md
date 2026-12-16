@@ -328,7 +328,7 @@ flowchart LR
 | `POST /api/applications/:id/chat/manual-edit` | Sets one text item (headline, summary or bullet) to the user's text as an `edited` decision, with a `manual` checkpoint                                         |
 
 - **Events** (`ChatTurnEvent`): `status` (stage + pt-BR text), `message` (each stored message, the user's first), `done` (application + checkpoints), and `error` only for a failed start that stored nothing. Later failures are stored as an assistant message with an `error` card and change nothing.
-- **Stop**: closing the connection aborts the turn. The service checks the signal before storing; a draft already written by `proposeTailoring` is reverted, and the user's message is marked `interrupted`.
+- **Stop**: closing the connection aborts the turn and cancels the provider request in progress (`requestSignal`), so the next message can be sent right away. The service checks the signal before storing; a draft already written by `proposeTailoring` is reverted, and the user's message is marked `interrupted`.
 - **Cards**: `job`, `fit`, `questions`, `changes` (diff from `diffPlans`, rejected rewrites, `beforeCheckpointId` for "Desfazer"), `profile_suggestion`, `documents`, `restore`, `error`. The model sees the last `CHAT_HISTORY_WINDOW` (12) messages, with cards summarized in one line each.
 - **Model**: the message box picks the model and thinking level (ADR-04); every step of the turn runs on that choice.
 
