@@ -1,0 +1,60 @@
+import type OpenAI from 'openai';
+import type { AiStep, StepModel } from '@contrate-me/shared';
+import type { RewriteRejection } from './evidence-guard.js';
+
+/** Why an attempt was not good enough and the model is asked again (or the step fails). */
+export type RetryReason =
+  | 'truncated'
+  | 'empty'
+  | 'invalid_json'
+  | 'schema'
+  | 'rejected_rewrites'
+  | 'no_changes'
+  | 'unsupported_numbers';
+
+/** What one model call cost and how it ended. Never holds prompt, résumé or answer text. */
+export interface AiCallUsage {
+  step: AiStep;
+  model: StepModel['model'];
+  reasoning: StepModel['reasoning'];
+  /** 1 for the first call of the step, 2 for its retry. */
+  attempt: number;
+  durationMs: number;
+  promptTokens?: number;
+  /** Part of `promptTokens` served from the provider's prompt cache. */
+  cachedTokens?: number;
+  completionTokens?: number;
+  /** Part of `completionTokens` spent on thinking. */
+  reasoningTokens?: number;
+  /** Absent when the answer was accepted. */
+  retryReason?: RetryReason;
+  /** Paths and codes of the schema issues, when `retryReason` is `schema`. */
+  schemaIssues?: string;
+  /** Rewrites the evidence guard discarded, counted by reason. */
+  rejections?: Partial<Record<RewriteRejection['reason'], number>>;
+}
+
+/** DeepSeek reports cache hits in its own field, which the SDK types do not know. */
+type ProviderUsage = OpenAI.CompletionUsage & { prompt_cache_hit_tokens?: number };
+
+export function tokenUsage(
+  usage: OpenAI.CompletionUsage | undefined
+): Pick<AiCallUsage, 'promptTokens' | 'cachedTokens' | 'completionTokens' | 'reasoningTokens'> {
+  if (!usage) return {};
+  return {
+    promptTokens: usage.prompt_tokens,
+    cachedTokens:
+      usage.prompt_tokens_details?.cached_tokens ??
+      (usage as ProviderUsage).prompt_cache_hit_tokens,
+    completionTokens: usage.completion_tokens,
+    reasoningTokens: usage.completion_tokens_details?.reasoning_tokens
+  };
+}
+
+export function countRejections(
+  rejections: RewriteRejection[]
+): NonNullable<AiCallUsage['rejections']> {
+  const counts: NonNullable<AiCallUsage['rejections']> = {};
+  for (const { reason } of rejections) counts[reason] = (counts[reason] ?? 0) + 1;
+  return counts;
+}

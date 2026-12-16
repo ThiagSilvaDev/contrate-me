@@ -17,6 +17,7 @@ import {
   resumeWordBudget,
   withPlanHeadline,
   type AiProvider,
+  type AiStep,
   type ChatReference,
   type ChatRole,
   type ModelChoice,
@@ -31,6 +32,7 @@ import {
   type TailoringPlan,
   type TargetPages
 } from '@contrate-me/shared';
+import { countRejections, tokenUsage, type AiCallUsage, type RetryReason } from './ai-usage.js';
 import {
   candidateAnswers,
   candidateAnswersField,
@@ -184,10 +186,10 @@ function initialProposal(
     );
   return {
     /** Asks for a corrected patch when the guard discarded some of its rewrites. */
-    feedback(patch: PlanPatch): string | undefined {
+    feedback(patch: PlanPatch): RetryFeedback | undefined {
       const rejections: RewriteRejection[] = [];
       apply(basePlan(profile), patch, rejections);
-      return rejections.length ? rejectedRewritesFeedback(rejections) : undefined;
+      return rejections.length ? rejectedRewrites(rejections) : undefined;
     },
     /** A corrected patch applies over the first attempt, keeping its accepted changes. */
     build(patch: PlanPatch, previous?: PlanPatch): TailoringPlan {
@@ -360,7 +362,7 @@ export function extractJsonString(raw: string): string {
   return trimmed;
 }
 
-/** Output budget: thinking spends tokens before the answer, and the retry gets double. */
+/** Output budget: thinking spends tokens before the answer. Doubled to retry a truncated answer. */
 const MAX_TOKENS = { thinking: 16384, direct: 8192 } as const;
 /** OpenAI counts thinking against this cap and suggests reserving at least 25k for it. */
 const OPENAI_MAX_TOKENS = 32768;
@@ -388,13 +390,13 @@ type CompletionRequest = Omit<
 export function completionRequest(
   { model, reasoning }: StepModel,
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  retry: boolean
+  doubleBudget: boolean
 ): CompletionRequest {
   if (MODEL_INFO[model].provider === 'openai') {
     return {
       model,
       messages,
-      max_completion_tokens: retry ? OPENAI_MAX_TOKENS * 2 : OPENAI_MAX_TOKENS,
+      max_completion_tokens: doubleBudget ? OPENAI_MAX_TOKENS * 2 : OPENAI_MAX_TOKENS,
       response_format: { type: 'json_object' },
       ...(reasoning === 'off' ? {} : { reasoning_effort: reasoning })
     };
@@ -404,7 +406,7 @@ export function completionRequest(
   return {
     model,
     messages,
-    max_tokens: retry ? budget * 2 : budget,
+    max_tokens: doubleBudget ? budget * 2 : budget,
     response_format: { type: 'json_object' },
     ...(thinking
       ? { thinking: { type: 'enabled' }, reasoning_effort: reasoning }
@@ -418,7 +420,23 @@ export interface DeepSeekServiceOptions {
   clientFactory?: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
   /** Clock for the reference date sent with assessments; defaults to the system clock. */
   now?: () => Date;
+  /** Receives the cost and outcome of every model call. */
+  logUsage?: (usage: AiCallUsage) => void;
 }
+
+/** Asks for a better version of a valid answer. */
+interface RetryFeedback {
+  reason: RetryReason;
+  /** What the model is told. */
+  message: string;
+  rejections?: RewriteRejection[];
+}
+
+const rejectedRewrites = (rejections: RewriteRejection[]): RetryFeedback => ({
+  reason: 'rejected_rewrites',
+  message: rejectedRewritesFeedback(rejections),
+  rejections
+});
 
 /** Runs every AI step on the model the user's choice gives it (`stepModel`). */
 export class DeepSeekService implements DeepSeekClientInterface {
@@ -426,11 +444,13 @@ export class DeepSeekService implements DeepSeekClientInterface {
   private readonly baseUrls: Readonly<Record<AiProvider, string>>;
   private readonly clientFactory: (apiKey: string, baseUrl: string) => Pick<OpenAI, 'chat'>;
   private readonly now: () => Date;
+  private readonly logUsage: (usage: AiCallUsage) => void;
 
   constructor(options: DeepSeekServiceOptions) {
     this.getApiKey = options.getApiKey;
     this.baseUrls = options.baseUrls;
     this.now = options.now ?? (() => new Date());
+    this.logUsage = options.logUsage ?? (() => {});
     this.clientFactory =
       options.clientFactory ??
       ((apiKey, baseURL) =>
@@ -453,12 +473,14 @@ export class DeepSeekService implements DeepSeekClientInterface {
   }
 
   private async completeJson<T extends z.ZodTypeAny>(
-    model: StepModel,
+    step: AiStep,
+    modelChoice: ModelChoice,
     systemPrompt: string,
     userPrompt: string,
     schema: T,
-    retryFeedback?: (data: z.infer<T>) => string | undefined
+    retryFeedback?: (data: z.infer<T>) => RetryFeedback | undefined
   ): Promise<{ data: z.infer<T>; reasoningContent?: string; previous?: z.infer<T> }> {
+    const model = stepModel(step, modelChoice);
     const { provider } = MODEL_INFO[model.model];
     const client = this.getClient(provider);
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
@@ -467,20 +489,31 @@ export class DeepSeekService implements DeepSeekClientInterface {
     ];
 
     let lastError = '';
+    let truncated = false;
     // A valid first answer that `retryFeedback` asked to improve.
     let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
 
     for (let attempt = 0; attempt < 2; attempt++) {
+      const startedAt = performance.now();
       // `thinking` and the `max` effort are DeepSeek extensions the SDK types do not know.
-      const completion = await client.chat.completions.create(
-        completionRequest(
-          model,
-          messages,
-          attempt > 0
-        ) as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
-        { signal: requestSignal.getStore() }
-      );
+      const completion: OpenAI.Chat.Completions.ChatCompletion =
+        await client.chat.completions.create(
+          completionRequest(
+            model,
+            messages,
+            truncated
+          ) as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+          { signal: requestSignal.getStore() }
+        );
+      const usage: AiCallUsage = {
+        step,
+        ...model,
+        attempt: attempt + 1,
+        durationMs: Math.round(performance.now() - startedAt),
+        ...tokenUsage(completion.usage)
+      };
       const result = completion.choices[0];
+      truncated = result?.finish_reason === 'length';
       const choice = result?.message as
         | (OpenAI.Chat.Completions.ChatCompletionMessage & { reasoning_content?: string })
         | undefined;
@@ -494,7 +527,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
       };
 
       try {
-        if (result?.finish_reason === 'length') throw new Error('Truncated response');
+        if (truncated) throw new Error('Truncated response');
         // DeepSeek's JSON mode may answer with blank content; that is retried like bad JSON.
         if (!rawContent.trim()) throw new Error('Empty response');
         const jsonStr = extractJsonString(rawContent);
@@ -502,6 +535,7 @@ export class DeepSeekService implements DeepSeekClientInterface {
         const validated = schema.parse(parsed);
         const feedback = attempt === 0 ? retryFeedback?.(validated) : undefined;
         if (!feedback) {
+          this.logUsage(usage);
           return {
             data: validated,
             reasoningContent: choice?.reasoning_content,
@@ -509,26 +543,40 @@ export class DeepSeekService implements DeepSeekClientInterface {
           };
         }
         first = { data: validated, reasoningContent: choice?.reasoning_content };
-        messages.push(answer, { role: 'user', content: feedback });
+        messages.push(answer, { role: 'user', content: feedback.message });
+        this.logUsage({
+          ...usage,
+          retryReason: feedback.reason,
+          ...(feedback.rejections ? { rejections: countRejections(feedback.rejections) } : {})
+        });
       } catch (err) {
         // lastError goes to the error (pt-BR); modelError is the English feedback for the model.
         let modelError: string;
-        if (result?.finish_reason === 'length') {
+        let retryReason: RetryReason;
+        if (truncated) {
+          retryReason = 'truncated';
           lastError = 'Resposta truncada';
           modelError = 'truncated response';
         } else if (!rawContent.trim()) {
+          retryReason = 'empty';
           lastError = 'A resposta veio vazia';
           modelError = 'the response was empty';
         } else if (err instanceof ZodError) {
           const issues = (root: string) =>
             err.issues.map(({ path, code }) => `${path.join('.') || root} (${code})`).join(', ');
+          retryReason = 'schema';
           lastError = issues('resposta');
           modelError = issues('response');
         } else {
+          retryReason = 'invalid_json';
           lastError = 'O conteúdo não é um objeto JSON válido';
           modelError = 'the content is not a valid JSON object';
         }
-        const truncated = result?.finish_reason === 'length';
+        this.logUsage({
+          ...usage,
+          retryReason,
+          ...(retryReason === 'schema' ? { schemaIssues: modelError } : {})
+        });
         messages.push(answer, {
           role: 'user',
           content: truncated
@@ -552,7 +600,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
 
   async analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis> {
     const { data } = await this.completeJson(
-      stepModel('analyzeJob', model),
+      'analyzeJob',
+      model,
       analyzeJobPrompt,
       JSON.stringify({ jobDescription: rawJobText.slice(0, MAX_JOB_TEXT_LENGTH) }),
       JobAnalysisSchema
@@ -588,7 +637,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     // Payload order in every step: profile first (shared cache prefix across calls),
     // job data next, and the most task-specific fields last.
     const { data, reasoningContent } = await this.completeJson(
-      stepModel('assessFit', model),
+      'assessFit',
+      model,
       assessFitPrompt,
       JSON.stringify({
         masterProfile,
@@ -626,7 +676,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       })
     );
     const { data } = await this.completeJson(
-      stepModel('askEvidenceQuestions', model),
+      'askEvidenceQuestions',
+      model,
       evidenceQuestionsPrompt,
       JSON.stringify({ masterProfile, jobAnalysis, requirements }),
       evidenceQuestionsSchema
@@ -660,7 +711,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       return record ? [record.label, ...record.bullets] : [];
     };
     const { data } = await this.completeJson(
-      stepModel('polishEvidenceAnswer', model),
+      'polishEvidenceAnswer',
+      model,
       polishEvidenceAnswerPrompt,
       JSON.stringify({
         question: {
@@ -686,7 +738,10 @@ export class DeepSeekService implements DeepSeekClientInterface {
       (raw) => {
         const extra = unsupportedSuggestionNumbers(raw.text, [answer, ...recordText(raw.recordId)]);
         return extra.length
-          ? `The text uses numbers the answer does not state (${extra.join(', ')}). Rewrite it using only numbers written in the answer, in the same JSON format.`
+          ? {
+              reason: 'unsupported_numbers',
+              message: `The text uses numbers the answer does not state (${extra.join(', ')}). Rewrite it using only numbers written in the answer, in the same JSON format.`
+            }
           : undefined;
       }
     );
@@ -724,7 +779,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       answers
     );
     const { data, reasoningContent, previous } = await this.completeJson(
-      stepModel('proposeTailoring', model),
+      'proposeTailoring',
+      model,
       proposeTailoringPrompt,
       JSON.stringify({
         masterProfile,
@@ -777,7 +833,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       answers
     );
     const { data, reasoningContent, previous } = await this.completeJson(
-      stepModel('proposeTailoring', model),
+      'proposeTailoring',
+      model,
       proposeFromFitPrompt,
       JSON.stringify({
         masterProfile,
@@ -866,7 +923,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const original = comparable(currentPlan);
 
     const { data, previous } = await this.completeJson(
-      stepModel('chatEdit', model),
+      'chatEdit',
+      model,
       chatEditPrompt,
       JSON.stringify(payload),
       chatEditSchema,
@@ -875,8 +933,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
         const rejections: RewriteRejection[] = [];
         const fresh = groundAnswers(turn.answers, input.message);
         const changed = comparable(guard(fresh)(currentPlan, turn, rejections)) !== original;
-        if (rejections.length) return rejectedRewritesFeedback(rejections);
-        return changed ? undefined : noChatChangesFeedback;
+        if (rejections.length) return rejectedRewrites(rejections);
+        return changed ? undefined : { reason: 'no_changes', message: noChatChangesFeedback };
       }
     );
 
@@ -910,7 +968,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
 
   async chatQuestion(input: ChatTurnContext, model: ModelChoice): Promise<ChatQuestionResult> {
     const { data } = await this.completeJson(
-      stepModel('chatQuestion', model),
+      'chatQuestion',
+      model,
       chatQuestionPrompt,
       JSON.stringify(this.chatPayload({ ...input, instructionSkills: [] }).payload),
       chatQuestionSchema
@@ -965,7 +1024,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
     const original = comparable(currentPlan);
 
     const { data, reasoningContent, previous } = await this.completeJson(
-      stepModel('refineTailoring', model),
+      'refineTailoring',
+      model,
       refineTailoringPrompt,
       JSON.stringify({
         masterProfile,
@@ -982,8 +1042,8 @@ export class DeepSeekService implements DeepSeekClientInterface {
       (patch) => {
         const rejections: RewriteRejection[] = [];
         const changed = comparable(applyPatch(currentPlan, patch, rejections)) !== original;
-        if (rejections.length) return rejectedRewritesFeedback(rejections);
-        return changed ? undefined : noRefinementChangesFeedback;
+        if (rejections.length) return rejectedRewrites(rejections);
+        return changed ? undefined : { reason: 'no_changes', message: noRefinementChangesFeedback };
       }
     );
 

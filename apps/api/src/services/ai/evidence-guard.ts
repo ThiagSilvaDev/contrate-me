@@ -23,7 +23,8 @@ export interface TextPatchInput {
 
 /** Why the guard kept the current text instead of a proposed rewrite. */
 export type RewriteRejection =
-  | { id: string; reason: 'evidence' }
+  /** `allowedIds`: the sources this item may cite. */
+  | { id: string; reason: 'evidence'; allowedIds: string[] }
   | { id: string; reason: 'number' | 'term'; values: string[] }
   | { id: string; reason: 'length'; limit: number };
 
@@ -165,7 +166,7 @@ export function patchGroundedText<T extends TailoringPlan['summary']>(
   const citedIds = new Set(patch.evidenceIds);
   const availableIds = new Set(evidence.map((source) => source.id));
   if (!citedIds.size || [...citedIds].some((cited) => !availableIds.has(cited))) {
-    reject({ id, reason: 'evidence' });
+    reject({ id, reason: 'evidence', allowedIds: [...availableIds] });
     return next;
   }
 

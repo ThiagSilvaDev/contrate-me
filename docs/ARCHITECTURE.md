@@ -286,7 +286,8 @@ flowchart LR
 - **Size budget**: proposals and refinements send `resumeSize` (words and bullets the plan prints and, when the `targetPages` setting is 1 or 2, a word budget for the application's density). It is an estimate that guides exclusions, not a layout guarantee.
 - **User skills**: proposals (`proposeTailoring`, `proposeFromFit`) and refinements send the application's skill snapshot as `instructionSkills: [{name, body}]`, only when it is not empty. `analyzeJob` and `assessFit` never receive it. A `writingRules` entry limits skills to tone, emphasis and format, below all truthfulness rules; the refinement's `userInstruction` wins over them.
 - **Job text** is limited to `MAX_JOB_TEXT_LENGTH` (20 000 characters; validated on input and cut on scrape) and passed as a JSON field, with an explicit instruction to treat it as data.
-- **Token limits**: `max_tokens` 8192 with thinking off / 16384 with thinking on (thinking tokens count against it); on retry they double.
+- **Token limits**: `max_tokens` 8192 with thinking off / 16384 with thinking on (thinking tokens count against it), and `max_completion_tokens` 32768 on OpenAI. They double only when retrying a truncated answer.
+- **Usage log**: every completed model call (not network or provider errors) is logged by the API (`AI call`, `ai-usage.ts`) with its step, model, attempt, duration, token counts (prompt, cached, completion, thinking) and, when the answer was not accepted, the retry reason with the schema issue paths or the guard rejections counted by reason. It never logs prompt, résumé or answer text.
 
 **Validation & retry (`completeJson`)**
 
@@ -294,7 +295,7 @@ flowchart LR
 2. A `length` finish reason is treated as failure (truncated JSON), and so is blank content, which DeepSeek's JSON mode can return.
 3. `extractJsonString` strips code fences / surrounding prose, `JSON.parse`, then `schema.parse`.
 4. On failure the retry appends the previous answer as an `assistant` message (content only, never `reasoning_content`) and one user message: a truncation notice asking for minimal output, or the Zod issue paths (paths and codes only).
-5. A valid answer can also get one improvement retry through `retryFeedback`: proposals and refinements retry when the evidence guard rejected rewrites (listing item ids, reasons and the offending numbers or known terms), and refinements also retry when nothing changed. The corrected patch is applied over the first one, so accepted changes are kept; if the retry fails validation, the first valid answer is used.
+5. A valid answer can also get one improvement retry through `retryFeedback`: proposals and refinements retry when the evidence guard rejected rewrites (listing item ids, reasons, the offending numbers or known terms and, for a short list, the source ids the item may cite), and refinements also retry when nothing changed. The corrected patch is applied over the first one, so accepted changes are kept; if the retry fails validation, the first valid answer is used.
 6. After the second failure without a valid answer, an error is thrown and surfaced to the user.
 
 **Patch semantics** (see DOMAIN §4.1 for the full rules)

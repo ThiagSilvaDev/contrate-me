@@ -131,7 +131,9 @@ describe('headline proposal', () => {
     expect(number.rejections).toEqual([{ id: 'headline', reason: 'number', values: ['10'] }]);
 
     const uncited = proposeHeadline('Engenheira Backend', []);
-    expect(uncited.rejections).toEqual([{ id: 'headline', reason: 'evidence' }]);
+    expect(uncited.rejections).toEqual([
+      { id: 'headline', reason: 'evidence', allowedIds: expect.any(Array) }
+    ]);
   });
 
   it(`rejects headlines longer than ${MAX_AI_HEADLINE_LENGTH} characters`, () => {

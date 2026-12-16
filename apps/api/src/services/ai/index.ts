@@ -11,6 +11,7 @@ export {
   type ResumeSizeTarget,
   type PromptInstructionSkill
 } from './deepseek-client.js';
+export type { AiCallUsage, RetryReason } from './ai-usage.js';
 export {
   containsEquivalentTerm,
   containsTerm,

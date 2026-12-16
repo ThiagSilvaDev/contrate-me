@@ -284,6 +284,90 @@ describe('DeepSeekService', () => {
     });
   });
 
+  it('doubles the output budget only when the answer was truncated', async () => {
+    const truncated = mockService(
+      completion(mockJobAnalysis, '', 'length'),
+      completion(mockJobAnalysis)
+    );
+    await truncated.service.analyzeJob('Vaga em Node.js', FLASH);
+    const invalid = mockService(completion('invalid JSON'), completion(mockJobAnalysis));
+    await invalid.service.analyzeJob('Vaga em Node.js', FLASH);
+    const budgets = ({ create }: typeof invalid) =>
+      create.mock.calls.map(([request]) => request.max_tokens);
+    const [first, retry] = budgets(truncated);
+    expect(retry).toBe(first * 2);
+    expect(budgets(invalid)).toEqual([first, first]);
+  });
+
+  it('logs the tokens and the retry reason of every call, without any content', async () => {
+    const logUsage = vi.fn();
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...completion({ ...mockJobAnalysis, title: '' }),
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 40,
+          total_tokens: 140,
+          prompt_cache_hit_tokens: 64,
+          completion_tokens_details: { reasoning_tokens: 30 }
+        }
+      })
+      .mockResolvedValueOnce(completion(mockJobAnalysis));
+    const service = new DeepSeekService({
+      getApiKey: () => 'sk-test',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
+      clientFactory: () =>
+        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
+      logUsage
+    });
+    await service.analyzeJob('Vaga em Node.js', FLASH);
+    expect(logUsage.mock.calls.map(([usage]) => usage)).toEqual([
+      {
+        step: 'analyzeJob',
+        ...FLASH,
+        attempt: 1,
+        durationMs: expect.any(Number),
+        promptTokens: 100,
+        cachedTokens: 64,
+        completionTokens: 40,
+        reasoningTokens: 30,
+        retryReason: 'schema',
+        schemaIssues: 'title (too_small)'
+      },
+      { step: 'analyzeJob', ...FLASH, attempt: 2, durationMs: expect.any(Number) }
+    ]);
+  });
+
+  it('counts the rewrites the evidence guard discarded in the usage log', async () => {
+    const logUsage = vi.fn();
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(
+        completion({ summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] } })
+      )
+      .mockResolvedValueOnce(completion({}));
+    const service = new DeepSeekService({
+      getApiKey: () => 'sk-test',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
+      clientFactory: () =>
+        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
+      logUsage
+    });
+    await service.refineTailoring(
+      mockProfile,
+      mockJobAnalysis,
+      basePlan(mockProfile),
+      'Reescreva o resumo.',
+      FLASH
+    );
+    expect(logUsage.mock.calls[0][0]).toMatchObject({
+      step: 'refineTailoring',
+      retryReason: 'rejected_rewrites',
+      rejections: { number: 1 }
+    });
+  });
+
   it.each([
     completion('invalid JSON', 'old reasoning'),
     completion({ ...mockJobAnalysis }, 'old reasoning', 'length'),
@@ -387,7 +471,9 @@ describe('DeepSeekService', () => {
     const plan = await service.proposeTailoring(profileWithProject, mockJobAnalysis, FLASH);
     const feedback = create.mock.calls[1][0].messages.at(-1).content;
     expect(feedback).toContain('- summary: numbers missing from the cited sources: "10"');
-    expect(feedback).toContain('- b-1: empty evidenceIds or IDs outside the sources allowed');
+    expect(feedback).toContain(
+      '- b-1: empty evidenceIds or IDs outside the sources allowed for this item (allowed: exp-1, b-1'
+    );
     expect(feedback).toContain('- pb-1: technical terms missing from the cited sources: "node.js"');
     expect(plan.summary.finalText).toBe(mockProfile.basics.summary);
     expect(plan.experiences[0].bullets[0].finalText).toBe(
