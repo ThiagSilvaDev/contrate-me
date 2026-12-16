@@ -38,6 +38,9 @@ export const PlanChangeSchema = z.object({
   label: z.string(),
   before: z.string(),
   after: z.string(),
+  /** Names that entered or left a list (skills, certifications…). Older messages lack them. */
+  added: z.array(z.string()).optional(),
+  removed: z.array(z.string()).optional(),
   reason: z.string().default('')
 });
 

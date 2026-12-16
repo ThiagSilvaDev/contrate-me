@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { applyManualPlanEdit, diffPlans, type TailoringPlan } from '@contrate-me/shared';
+import {
+  applyManualPlanEdit,
+  diffPlans,
+  type FullProfile,
+  type TailoringPlan
+} from '@contrate-me/shared';
 
 const text = (value: string, included = true) => ({
   included,
@@ -49,6 +54,15 @@ const plan: TailoringPlan = {
   refinementHistory: []
 };
 
+const profile = {
+  educations: [{ id: 'edu-1', degree: 'Bacharelado', fieldOfStudy: 'Computação' }],
+  certifications: [
+    { id: 'cert-1', name: 'AWS' },
+    { id: 'cert-2', name: 'Scrum' }
+  ],
+  languages: []
+} as unknown as FullProfile;
+
 describe('plan diff', () => {
   it('lists text, inclusion, order, skills and selection changes', () => {
     const next: TailoringPlan = {
@@ -68,13 +82,25 @@ describe('plan diff', () => {
       skillCategories: [{ ...plan.skillCategories[0]!, finalSkills: ['Go'] }],
       selectedEducationIds: []
     };
-    expect(diffPlans(plan, next)).toEqual([
+    expect(diffPlans(plan, next, profile)).toEqual([
       expect.objectContaining({ itemId: 'summary', after: 'Resumo novo.', reason: 'Mais curto' }),
       expect.objectContaining({ itemId: 'exp-1', scope: 'order' }),
-      expect.objectContaining({ itemId: 'sk-1', before: 'Node.js, Go', after: 'Go' }),
-      expect.objectContaining({ itemId: 'educations', scope: 'selection' })
+      expect.objectContaining({ itemId: 'sk-1', after: 'Go', removed: ['Node.js'], added: [] }),
+      expect.objectContaining({ itemId: 'educations', removed: ['Bacharelado – Computação'] })
     ]);
-    expect(diffPlans(plan, plan)).toEqual([]);
+    expect(diffPlans(plan, plan, profile)).toEqual([]);
+  });
+
+  it('names the selected items that entered and left', () => {
+    const before = { ...plan, selectedCertificationIds: ['cert-1', 'gone'] };
+    const after = { ...plan, selectedCertificationIds: ['cert-2'] };
+    expect(diffPlans(before, after, profile)).toEqual([
+      expect.objectContaining({
+        itemId: 'certifications',
+        removed: ['AWS', 'Item fora do perfil'],
+        added: ['Scrum']
+      })
+    ]);
   });
 
   it('reports a hidden bullet once, not as a reorder', () => {
@@ -90,7 +116,7 @@ describe('plan diff', () => {
         }
       ]
     };
-    expect(diffPlans(plan, hidden)).toEqual([
+    expect(diffPlans(plan, hidden, profile)).toEqual([
       expect.objectContaining({ itemId: 'b-2', before: 'Segundo.', after: '(oculto)' })
     ]);
   });

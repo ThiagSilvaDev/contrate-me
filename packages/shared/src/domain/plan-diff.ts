@@ -1,5 +1,7 @@
 import type { PlanChange } from '../schemas/chat.js';
 import type { BulletProposal, SummaryProposal, TailoringPlan } from '../schemas/application.js';
+import type { FullProfile } from '../schemas/profile.js';
+import { applyResumeEdits } from './resume-edits.js';
 import { normalizeProposalText, resolveProposalText, resolveSkillSelection } from './proposal.js';
 import { RESUME_SECTION_LABELS } from './resume-sections.js';
 
@@ -93,27 +95,43 @@ function diffRecords(changes: PlanChange[], before: RecordPlan[], after: RecordP
   }
 }
 
+/** What entered and left a list, by name. */
+function listChange(before: string[], after: string[]): Pick<PlanChange, 'added' | 'removed'> {
+  return {
+    added: after.filter((name) => !before.includes(name)),
+    removed: before.filter((name) => !after.includes(name))
+  };
+}
+
 function diffSelection(
   changes: PlanChange[],
   itemId: string,
   label: string,
   before: string[],
-  after: string[]
+  after: string[],
+  names: Map<string, string>
 ) {
-  const removed = before.filter((id) => !after.includes(id)).length;
-  const added = after.filter((id) => !before.includes(id)).length;
-  if (!removed && !added) return;
+  const { added = [], removed = [] } = listChange(before, after);
+  if (!removed.length && !added.length) return;
+  const toNames = (ids: string[]) => ids.map((id) => names.get(id) ?? 'Item fora do perfil');
   changes.push({
     itemId,
     scope: 'selection',
     label,
-    before: `${before.length} selecionado(s)`,
-    after: `${after.length} selecionado(s)`,
+    before: toNames(before).join(', ') || HIDDEN,
+    after: toNames(after).join(', ') || HIDDEN,
+    added: toNames(added),
+    removed: toNames(removed),
     reason: ''
   });
 }
 
-export function diffPlans(before: TailoringPlan | null, after: TailoringPlan): PlanChange[] {
+export function diffPlans(
+  before: TailoringPlan | null,
+  after: TailoringPlan,
+  /** Names the selected education, certifications and languages, which the plan keeps as ids. */
+  profile: FullProfile
+): PlanChange[] {
   if (!before) return [];
   const changes: PlanChange[] = [];
   pushText(
@@ -150,31 +168,43 @@ export function diffPlans(before: TailoringPlan | null, after: TailoringPlan): P
         label: category.name,
         before: show(old),
         after: show(category),
+        ...(old.included &&
+          category.included &&
+          listChange(resolveSkillSelection(old), resolveSkillSelection(category))),
         reason: category.reason
       });
     }
   }
 
+  const { educations, certifications, languages } = applyResumeEdits(profile, after.resumeEdits);
   diffSelection(
     changes,
     'educations',
     RESUME_SECTION_LABELS.educations,
     before.selectedEducationIds,
-    after.selectedEducationIds
+    after.selectedEducationIds,
+    new Map(
+      educations.map((item) => [
+        item.id,
+        [item.degree, item.fieldOfStudy].filter(Boolean).join(' – ')
+      ])
+    )
   );
   diffSelection(
     changes,
     'certifications',
     RESUME_SECTION_LABELS.certifications,
     before.selectedCertificationIds,
-    after.selectedCertificationIds
+    after.selectedCertificationIds,
+    new Map(certifications.map(({ id, name }) => [id, name]))
   );
   diffSelection(
     changes,
     'languages',
     'Idiomas',
     before.selectedLanguageIds,
-    after.selectedLanguageIds
+    after.selectedLanguageIds,
+    new Map(languages.map(({ id, name }) => [id, name]))
   );
 
   const order = (plan: TailoringPlan) => (plan.sectionOrder ?? []).join(',');

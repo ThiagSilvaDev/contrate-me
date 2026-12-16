@@ -547,7 +547,7 @@ export class ChatService {
     }
     const plan = detail.tailoringPlan!;
     const profile = getFullProfile(db);
-    const changes = diffPlans(withPlanHeadline(basePlan(profile), profile.basics), plan);
+    const changes = diffPlans(withPlanHeadline(basePlan(profile), profile.basics), plan, profile);
     const checkpoint = chatRepo.insertCheckpoint(db, id, {
       origin: 'ai',
       label: 'Primeiro rascunho',
@@ -847,8 +847,12 @@ export class ChatService {
     const beforeCheckpoint = chatRepo.latestCheckpoint(db, id);
     applications.saveTailoringPlan(id, next);
     // Plans saved before the headline item would show it as new in any change.
-    const { basics } = getFullProfile(db);
-    const changes = diffPlans(withPlanHeadline(current, basics), withPlanHeadline(next, basics));
+    const profile = getFullProfile(db);
+    const changes = diffPlans(
+      withPlanHeadline(current, profile.basics),
+      withPlanHeadline(next, profile.basics),
+      profile
+    );
     const checkpoint = chatRepo.insertCheckpoint(db, id, {
       origin: options.origin,
       label: options.label,
@@ -923,10 +927,11 @@ export class ChatService {
     const stored = this.rowPlan(this.requireRow(id));
     if (!stored) throw new HttpError(400, 'Ainda não há um rascunho para editar.');
     // Plans saved before the headline item show the profile headline, editable here too.
-    const current = withPlanHeadline(stored, getFullProfile(this.deps.db).basics);
+    const profile = getFullProfile(this.deps.db);
+    const current = withPlanHeadline(stored, profile.basics);
     const next = applyManualPlanEdit(current, input.itemId, input.text);
     if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
-    const changes = diffPlans(current, next);
+    const changes = diffPlans(current, next, profile);
     if (!changes.length) return this.mutationResult(id, []);
     const label = changes[0]!.label;
     const message = this.commitPlan({ applicationId: id, emit: () => {} }, current, next, {
