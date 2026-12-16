@@ -105,7 +105,7 @@
       disabled={Boolean(blockedReason)}
       onkeydown={handleKeydown}
       autosize
-      class="max-h-48 min-h-11 resize-none border-0 bg-transparent px-3.5 py-3 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+      class="max-h-48 min-h-11 resize-none overflow-y-auto border-0 bg-transparent px-3.5 py-3 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
     />
     <div class="flex items-center gap-2 px-2.5 pb-2.5">
       <ModelSelector

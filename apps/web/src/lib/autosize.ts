@@ -76,7 +76,9 @@ export function autosize(node: HTMLTextAreaElement, _value?: string) {
 
   return {
     update(_nextValue?: string) {
-      resize();
+      // Svelte can run this before `bind:value` writes the new text to the node, so measure on the
+      // next frame, when the DOM is up to date.
+      scheduleResize();
     },
     destroy() {
       destroyed = true;

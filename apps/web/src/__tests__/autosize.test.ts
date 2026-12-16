@@ -138,4 +138,23 @@ describe('autosize', () => {
 
     action.destroy();
   });
+
+  it('measures a programmatic change only after the new text reaches the DOM', () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      frames[id - 1] = () => {};
+    });
+
+    const node = createFakeTextarea({ clientWidth: 500, scrollHeight: 44 });
+    const action = autosize(node as unknown as HTMLTextAreaElement, '');
+
+    // Svelte calls update() first and writes the new text to the node right after.
+    action.update('Two\nlines');
+    node.scrollHeight = 64;
+    frames.forEach((run) => run());
+
+    expect(node.style.height).toBe('64px');
+    action.destroy();
+  });
 });
