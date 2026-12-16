@@ -24,7 +24,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                                        |
 | **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                                              |
 | **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                                                     |
-| **Refinement**                 | A natural-language instruction from the user that patches the existing plan. Recorded in `refinementHistory`.                                                                                      |
+| **Refinement**                 | A change asked in the chat ("chat edit") that patches the existing plan and adds a checkpoint.                                                                                                     |
 | **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                                              |
 | **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                                                       |
 | **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                                                    |
@@ -124,17 +124,17 @@ Rules:
 
 An **Application** is one attempt to apply to one job. It aggregates, as JSON columns, the artifacts of each pipeline stage:
 
-| Field                                                   | Produced by                                       | Type                  |
-| ------------------------------------------------------- | ------------------------------------------------- | --------------------- |
-| `rawJobText`, `jobUrl`                                  | user / scraper                                    | text                  |
-| `jobAnalysisJson`                                       | `analyzeJob`                                      | `JobAnalysis`         |
-| `fitAssessmentJson`                                     | `assessFit`, user focus                           | `FitAssessment`       |
-| `evidenceQuestionsJson`                                 | `askEvidenceQuestions`, user answers              | `EvidenceQuestionSet` |
-| `tailoringPlanJson`                                     | `proposeTailoring`, user edits, `refineTailoring` | `TailoringPlan`       |
-| `tailoredDataJson`                                      | `buildResumeDataFromPlan`                         | `TailoredResumeData`  |
-| `docxPath`, `pdfPath`, `pageCount`                      | Document export                                   | disk / ints / text    |
-| `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                          | enums                 |
-| `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)          | `[{id, name, body}]`  |
+| Field                                                   | Produced by                                | Type                  |
+| ------------------------------------------------------- | ------------------------------------------ | --------------------- |
+| `rawJobText`, `jobUrl`                                  | user / scraper                             | text                  |
+| `jobAnalysisJson`                                       | `analyzeJob`                               | `JobAnalysis`         |
+| `fitAssessmentJson`                                     | `assessFit`, user focus                    | `FitAssessment`       |
+| `evidenceQuestionsJson`                                 | `askEvidenceQuestions`, user answers       | `EvidenceQuestionSet` |
+| `tailoringPlanJson`                                     | `proposeTailoring`, user edits, `chatEdit` | `TailoringPlan`       |
+| `tailoredDataJson`                                      | `buildResumeDataFromPlan`                  | `TailoredResumeData`  |
+| `docxPath`, `pdfPath`, `pageCount`                      | Document export                            | disk / ints / text    |
+| `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                   | enums                 |
+| `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)   | `[{id, name, body}]`  |
 
 ### 2.3 Tailoring Plan
 
@@ -151,7 +151,7 @@ TailoringPlan
 ├─ skillCategories[] { id, name, originalSkills, proposedSkills, finalSkills?, included }
 ├─ selectedEducationIds[], selectedCertificationIds[], selectedLanguageIds[]
 ├─ sectionOrder?                  ← overrides the global default
-└─ refinementHistory[] { instruction, appliedAt, note }
+└─ refinementHistory[] { instruction, appliedAt, note }   (only in plans from before the chat)
 ```
 
 #### Text resolution (`resolveProposalText`)
@@ -161,7 +161,7 @@ The text that ends up in the resume for any Proposal is, in order:
 1. `decision === 'original'` → `original`
 2. otherwise the first non-empty of `finalText` → `proposed` → `original`
 
-The headline resolves the same way through `planHeadline`, which also covers plans stored before the headline proposal: without a `headline` item the résumé prints the profile headline, or the legacy per-application edit in `resumeEdits.basics.headline` as an edited decision. `withPlanHeadline` fills the item in and drops that legacy edit; the review and `refine` apply it, so the headline has a single source.
+The headline resolves the same way through `planHeadline`, which also covers plans stored before the headline proposal: without a `headline` item the résumé prints the profile headline, or the legacy per-application edit in `resumeEdits.basics.headline` as an edited decision. `withPlanHeadline` fills the item in and drops that legacy edit; the review and `chatEdit` apply it, so the headline has a single source.
 
 Skills resolve through `resolveSkillSelection`: `finalSkills` ▸ `proposedSkills` (if non-empty) ▸ `originalSkills` ▸ profile skills.
 
@@ -195,13 +195,13 @@ InstructionSkill
 ```mermaid
 stateDiagram-v2
     [*] --> analyzed: POST /applications<br/>(scrape + analyzeJob)
-    analyzed --> reviewing: POST /propose
-    reviewing --> reviewing: PATCH /plan (user edits)<br/>POST /refine (AI patch)<br/>POST /propose (re-propose)
-    reviewing --> generated: POST /generate ✓
-    reviewing --> failed: POST /generate ✗
-    generated --> generated: POST /generate ✓
-    failed --> generated: POST /generate ✓
-    failed --> failed: POST /generate ✗
+    analyzed --> reviewing: chat turn (first draft)
+    reviewing --> reviewing: chat edit, manual edit,<br/>undo or restore
+    reviewing --> generated: chat generates ✓
+    reviewing --> failed: chat generates ✗
+    generated --> generated: chat generates ✓
+    failed --> generated: chat generates ✓
+    failed --> failed: chat generates ✗
 ```
 
 `draft` exists in `ApplicationStatus` but is not entered by the current flow (applications are created directly as `analyzed`).
@@ -215,7 +215,7 @@ Preconditions enforced by `ApplicationService`:
 | Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400                                                                        |
 | Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404                                                                        |
 | Propose             | Job analysis present                                                                       | 400                                                                        |
-| Refine              | Job analysis **and** an existing plan                                                      | 400                                                                        |
+| Chat edit           | Job analysis **and** an existing plan                                                      | 400                                                                        |
 | Generate            | Approved plan for an existing application                                                  | 400 / 500                                                                  |
 | Download DOCX / PDF | `docxPath` / `pdfPath` present                                                             | 404                                                                        |
 
@@ -239,7 +239,7 @@ A resume line may only assert what the Master Profile already supports.
 4. **Numbers are copied, not invented.** Every numeric token in a proposal (`\d+(?:[.,]\d+)*\s*%?`, with spaces removed so "40 %" equals "40%") must appear in the cited evidence.
 5. **No imported vocabulary.** If a proposal contains a _known term_ (job keyword, job technology, profile skill, project tech) that is not present in the cited evidence, it is rejected. The job analysis lists every technology the posting names in `technologies`, without the 5–15 limit of `keywords`, so the guard covers them all. An equivalent spelling from the curated alias table (`JS`/`JavaScript`, `K8s`/`Kubernetes`) counts as present, and an equivalent of a known term is itself a known term; common-word spellings such as `Go` never count as evidence (see ARCHITECTURE §4.3).
 6. **Skills are a subset.** `proposedSkills` is matched (case/accent-insensitive via `normalizeLookupKey`) against the category's own skills; anything else is discarded. An explicitly empty list clears the category's skills; use `included: false` to hide a category.
-7. **Rejection is safe and reported.** A rejected rewrite leaves the current text untouched (visibility toggles in the same patch still apply). The user never receives text that failed the guard. The guard reports each rejection (item id and reason); proposals and refinements retry once with that list, and a refinement that still kept some rewrites out says so in its history note.
+7. **Rejection is safe and reported.** A rejected rewrite leaves the current text untouched (visibility toggles in the same patch still apply). The user never receives text that failed the guard. The guard reports each rejection (item id and reason); proposals and refinements retry once with that list, and a refinement that still kept some rewrites out lists them in its change card.
 8. **Education, certifications and languages are never rewritten** — only selected/deselected. The initial proposal never changes these selections; only a refinement may.
 9. **Evidence questions never write the profile.** An **Evidence Question** (`EvidenceQuestion`: `id`, optional `requirementId`, `recordId`, `bulletId`, pt-BR `question` and `why`, the user's `answer`, `addedAt`) asks the candidate for facts that could prove a partial or missing requirement or give scope to a relevant bullet. Questions must be neutral: they never suggest an answer or presume a skill. Only questions with valid ids survive (at most 8, must-have gaps first, then highlighted requirements). The user's edited text enters the Master Profile only through "Adicionar ao perfil" (a new bullet appended to an experience or project, or a skill appended to an existing category, deduplicated). Adding it never reruns the diagnosis or the proposal; the user reassesses when ready. Regenerated questions keep the id and the answer of the same question; a new question never takes an id used before.
 
@@ -276,13 +276,13 @@ As a safety net, `filterResumeGaps` / `splitJobConditions` also catch **schedule
 - The proposal aims at a configured length (`targetPages`: 1, 2 — the default — or none). The AI receives `resumeSize`: the words of the summary and included bullets, the included bullet count and, with a target, a word budget estimated by `resumeWordBudget` (calibrated on generated Word exports and adjusted for the compact density). Above the budget it hides the least relevant items; below it, it does not hide relevant items just to shorten. Refinements receive the same size data for instructions such as "caber em uma página". The real page count comes only from the generated PDF.
 - The summary section cannot be dropped by the AI; the user can toggle it.
 - The headline (the line under the name) is always printed. The AI may propose one of at most `MAX_AI_HEADLINE_LENGTH` (120) characters: a target-role title grounded in roles the profile shows, optionally followed by 2–4 evidence-backed technologies the job asks for. Longer proposals are rejected (`reason: 'length'`) and the current headline is kept. The user accepts, rejects or edits it in the review like the summary.
-- A refinement never changes the diagnosis or the match score: rewording the resume does not change what the profile proves. The diagnosis is sent as read-only context, and `targetRequirementIds` names the requirements whose evidence the instruction asks to highlight. To change the diagnosis, the user runs the assessment again.
-- A refinement that changes nothing is recorded as "Nenhuma alteração aplicável ao plano." and does not replace the stored `reasoningContent`.
+- A refinement never changes the diagnosis or the match score: rewording the resume does not change what the profile proves. The diagnosis is sent as read-only context, with the focus the user chose per requirement. To change the diagnosis, the user runs the assessment again.
+- A refinement that changes nothing leaves the plan as it is and adds no checkpoint.
 - The AI may reorder the bullets of a record by relevance (`bulletOrder`); bullets it leaves out keep their relative order after the listed ones. Experiences and projects are never reordered.
 - A refinement grounds rewrites in the profile with this application's `resumeEdits` applied (role, company, dates, contact…), so it states the same facts as the rest of the résumé.
 - The review warns when the Master Profile changed after the proposal (`planProfileDrift`: changed texts, including the headline and summary, added and removed records, bullets and skill categories). The plan keeps the texts it was proposed from, so those changes reach the résumé only through a new proposal.
 - The review shows a deterministic writing lint (`lintPlan`, `packages/shared/src/domain/writing-lint.ts`; no model call) next to each item and as a count in the action bar. It checks the resolved text of the headline, the included summary and the included bullets of included records: `BANNED_PHRASES` clichés (whole phrase, accent- and case-insensitive), bullets above 30 words or 220 characters or below 6 words, bullets that open with a pronoun or "Responsável"/"Responsible", an opening word repeated across bullets of the same record, first person in the headline or summary, and a summary word repeated 3+ times. Warnings are hints only: they never block saving or generation.
-- The AI never overrides user decisions implicitly: on refine, the current plan (including user edits) is sent back and the model must return only the fields that change.
+- The AI never overrides user decisions implicitly: on a chat edit, the current plan (including user edits) is sent back and the model must return only the fields that change.
 
 ### 4.5 Generation
 
@@ -314,8 +314,8 @@ The materialized content includes edits made for this application. A successful 
 
 - **Skills never authorize facts.** A skill may change only tone, emphasis and format. It ranks below every truthfulness rule of §4.1 and never authorizes facts, numbers, terms or ids outside the Master Profile, nor a different JSON shape. The prompt says so (`instructionSkills` rule in `writingRules`), but the guarantee is deterministic: every rewrite still passes the evidence guard and the plan patcher, so an invented number or unknown id is dropped even when the model obeys the skill. Known limit: the term guard knows only job and profile terms, so a technology that neither the job nor the profile names is held back by the prompt alone.
 - **Selection at creation** (`instructionSkillIds` on `POST /api/applications`): absent → the enabled skills, in import order, capped at 3; `[]` → none; an unknown id or more than 3 ids → 400 before any AI call.
-- **Where skills are used**: only the proposal (`proposeTailoring`, `proposeFromFit`) and refinement (`refineTailoring`) receive them, as `instructionSkills: [{name, body}]`. Job analysis and fit assessment never see them, so skills cannot change the diagnosis or the match score.
-- **Precedence**: a refinement instruction from the user wins over a skill.
+- **Where skills are used**: only the proposal (`proposeTailoring`, `proposeFromFit`) and refinement (`chatEdit`) receive them, as `instructionSkills: [{name, body}]`. Job analysis and fit assessment never see them, so skills cannot change the diagnosis or the match score.
+- **Precedence**: what the user asks in the chat wins over a skill.
 - Out of scope: running scripts or tools, importing folders, a marketplace, versioning, automatic skill selection, and changing the skills of an existing application.
 
 ---

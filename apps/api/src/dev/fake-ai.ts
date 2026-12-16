@@ -9,8 +9,7 @@ import {
   evidenceQuestionsPrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
-  proposeTailoringPrompt,
-  refineTailoringPrompt
+  proposeTailoringPrompt
 } from '../services/ai/prompts.js';
 
 /**
@@ -60,7 +59,6 @@ interface Payload {
   question: { recordId?: string };
   answer: string;
   userMessage?: string;
-  userInstruction?: string;
 }
 
 const KNOWN_TECHNOLOGIES = [
@@ -376,17 +374,7 @@ const STEPS = new Map<string, { name: string; respond: (payload: Payload) => obj
   ],
   [proposeFromFitPrompt, { name: 'proposeTailoring', respond: draft }],
   [chatEditPrompt, { name: 'chatEdit', respond: chatEdit }],
-  [chatQuestionPrompt, { name: 'chatQuestion', respond: chatQuestion }],
-  [
-    refineTailoringPrompt,
-    {
-      name: 'refineTailoring',
-      respond: (payload) => ({
-        ...edit(payload, payload.userInstruction ?? ''),
-        refinementNote: 'Ajuste simulado pelo modo de teste.'
-      })
-    }
-  ]
+  [chatQuestionPrompt, { name: 'chatQuestion', respond: chatQuestion }]
 ]);
 
 /** Parameters the real provider rejects, so a wrong request fails here too. */
@@ -431,7 +419,7 @@ export function createFakeAi({
       const payload = JSON.parse(body.messages[1]?.content ?? '{}') as Payload;
       log(`[fake-ai] ${step.name} → ${body.model} (${body.reasoning_effort ?? 'off'})`);
 
-      const typed = payload.userMessage ?? payload.userInstruction ?? payload.jobDescription ?? '';
+      const typed = payload.userMessage ?? payload.jobDescription ?? '';
       const pause = typed.includes('/lento') ? slowDelayMs : delayMs;
       await new Promise((resolve) => setTimeout(resolve, pause));
       if (typed.includes('/erro') && !failed.has(typed)) {

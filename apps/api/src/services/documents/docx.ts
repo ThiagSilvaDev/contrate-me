@@ -1,5 +1,4 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { load } from 'cheerio';
+import { strToU8, zipSync } from 'fflate';
 import {
   formatPeriod,
   normalizeSectionOrder,
@@ -196,20 +195,4 @@ export function renderResumeDocx(
       )
     )
   );
-}
-
-export function extractResumeDocxText(docx: Buffer): string {
-  const parts = unzipSync(docx, { filter: ({ name }) => name === 'word/document.xml' });
-  const $ = load(strFromU8(parts['word/document.xml']), { xml: true });
-  return $('w\\:body > w\\:p')
-    .toArray()
-    .map((block) =>
-      $(block)
-        .find('w\\:t, w\\:br')
-        .toArray()
-        .map((node) => (node.tagName === 'w:br' ? '\n' : $(node).text()))
-        .join('')
-    )
-    .filter(Boolean)
-    .join('\n');
 }

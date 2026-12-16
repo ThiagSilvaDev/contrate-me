@@ -16,7 +16,12 @@ import { HttpError } from '../lib/http-error.js';
 import { ChatService } from '../services/chat-service.js';
 import { updateById } from '../repositories/application-repository.js';
 import { insertMessage } from '../repositories/chat-repository.js';
-import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
+import {
+  createTestApp,
+  populateTestProfile,
+  propose,
+  type TestAppContext
+} from './test-helpers.js';
 
 const JOB_TEXT =
   'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
@@ -355,7 +360,7 @@ describe('Chat routes', () => {
       payload: { rawJobText: JOB_TEXT }
     });
     const id = created.json().id as string;
-    await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+    await propose(ctx.applications, id);
 
     const first = await thread(id);
     expect(first.messages).toEqual([]);
@@ -370,12 +375,8 @@ describe('Chat routes', () => {
       payload: { rawJobText: JOB_TEXT }
     });
     const id = created.json().id as string;
-    const proposed = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${id}/propose`,
-      payload: {}
-    });
-    expect(proposed.json().tailoringPlan.headline).toBeUndefined();
+    const proposed = await propose(ctx.applications, id);
+    expect(proposed.tailoringPlan!.headline).toBeUndefined();
 
     // The AI returns the plan with its headline filled in: that is not a change.
     vi.mocked(ctx.deepseek.chatEdit).mockImplementationOnce(async ({ plan, profile }) => ({
@@ -724,7 +725,7 @@ describe('Chat service', () => {
         payload: { rawJobText: JOB_TEXT }
       });
       const id = created.json().id as string;
-      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+      await propose(ctx.applications, id);
 
       let release!: () => void;
       const answer = vi.mocked(ctx.deepseek.chatEdit).getMockImplementation()!;
@@ -780,7 +781,7 @@ describe('Chat service', () => {
         payload: { rawJobText: JOB_TEXT }
       });
       const id = created.json().id as string;
-      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+      await propose(ctx.applications, id);
 
       // A service over the same database, with a model call the user stops.
       const controller = new AbortController();
@@ -831,7 +832,7 @@ describe('Chat service', () => {
         payload: { rawJobText: JOB_TEXT }
       });
       const id = created.json().id as string;
-      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+      await propose(ctx.applications, id);
 
       // A provider that never answers: only the stop signal ends the request.
       const create = vi.fn(
@@ -885,13 +886,9 @@ describe('Chat service', () => {
         payload: { rawJobText: JOB_TEXT }
       });
       const id = created.json().id as string;
-      await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/assess`, payload: {} });
-      const questions = await ctx.app.inject({
-        method: 'POST',
-        url: `/api/applications/${id}/evidence-questions`,
-        payload: {}
-      });
-      const questionId = questions.json().evidenceQuestions.questions[0].id as string;
+      await ctx.applications.assessFit(id, {});
+      const questions = await ctx.applications.generateEvidenceQuestions(id, {});
+      const questionId = questions.evidenceQuestions!.questions[0].id;
 
       const controller = new AbortController();
       const deepseek = {
@@ -945,7 +942,7 @@ describe('Chat service', () => {
     const payload = { rawJobText: JOB_TEXT };
     const created = await ctx.app.inject({ method: 'POST', url: '/api/applications', payload });
     const id = created.json().id as string;
-    await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+    await propose(ctx.applications, id);
     return id;
   }
 

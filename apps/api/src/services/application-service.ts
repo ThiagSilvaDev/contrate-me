@@ -17,20 +17,14 @@ import {
   type ApplicationTracking,
   type ApplicationTrackingStatus,
   type AddEvidenceAnswerInput,
-  type AssessFitInputSchema,
   type CreateApplicationInputSchema,
   type EvidenceAnswerAddedResult,
   type EvidenceQuestion,
   type EvidenceQuestionSet,
-  type GenerateEvidenceQuestionsInputSchema,
-  type PolishEvidenceAnswerInput,
   type ModelChoice,
   type FitAssessment,
-  type GenerateApplicationInputSchema,
   type GenerateProgressEvent,
   type JobAnalysis,
-  type ProposeTailoringInputSchema,
-  type RefineTailoringInputSchema,
   type RequirementFocus,
   type TailoringPlan,
   fitFromPlan,
@@ -66,17 +60,16 @@ import {
   type PromptInstructionSkill
 } from './ai/index.js';
 import { requestSignal } from './ai/request-signal.js';
-import { extractResumeDocxText, renderResumeDocx } from './documents/docx.js';
+import { renderResumeDocx } from './documents/docx.js';
 import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
 import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
 import { applicationAnalytics } from './application-analytics.js';
 
 export type CreateApplicationInput = z.infer<typeof CreateApplicationInputSchema>;
-export type ProposeTailoringInput = z.infer<typeof ProposeTailoringInputSchema>;
-export type AssessFitInput = z.infer<typeof AssessFitInputSchema>;
-export type RefineTailoringInput = z.infer<typeof RefineTailoringInputSchema>;
-export type GenerateApplicationInput = z.infer<typeof GenerateApplicationInputSchema>;
-export type GenerateEvidenceQuestionsInput = z.infer<typeof GenerateEvidenceQuestionsInputSchema>;
+export interface GenerateApplicationInput {
+  /** Omitted = Normal, switching to Compacto past one page. */
+  densityPreset?: DensityPreset;
+}
 
 export interface ApplicationServiceDeps {
   db: AppDatabase;
@@ -150,7 +143,7 @@ function chooseInstructionSkills(
   });
 }
 
-/** The writing preferences sent to the proposal and refinement steps. */
+/** The writing preferences sent to the proposal and chat edit steps. */
 export function rowInstructionSkills(row: ApplicationRow): PromptInstructionSkill[] {
   return applicationRepo
     .appliedInstructionSkillSnapshots(row)
@@ -440,7 +433,7 @@ export class ApplicationService {
     return applicationRepo.toDetail(updated);
   }
 
-  async assessFit(id: string, input: AssessFitInput): Promise<ApplicationDetail> {
+  async assessFit(id: string, input: Partial<ModelChoice>): Promise<ApplicationDetail> {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
@@ -478,7 +471,7 @@ export class ApplicationService {
 
   async generateEvidenceQuestions(
     id: string,
-    input: GenerateEvidenceQuestionsInput
+    input: Partial<ModelChoice>
   ): Promise<ApplicationDetail> {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
@@ -548,7 +541,7 @@ export class ApplicationService {
   async polishEvidenceAnswer(
     id: string,
     questionId: string,
-    input: PolishEvidenceAnswerInput
+    input: Partial<ModelChoice> & { answer: string }
   ): Promise<ApplicationDetail> {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
@@ -615,12 +608,8 @@ export class ApplicationService {
     return { application, profile: getFullProfile(db) };
   }
 
-  async proposeTailoring(id: string, input: ProposeTailoringInput): Promise<ApplicationDetail> {
-    return this.saveProposal(id, await this.draftProposal(id, input));
-  }
-
   /** Writes a proposal without storing it: the chat first checks that nothing changed meanwhile. */
-  async draftProposal(id: string, input: ProposeTailoringInput): Promise<TailoringProposal> {
+  async draftProposal(id: string, input: Partial<ModelChoice>): Promise<TailoringProposal> {
     const { db, deepseek } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
@@ -666,40 +655,6 @@ export class ApplicationService {
       ...applicationRepo.planColumns(plan, rowFit(row)),
       updatedAt: new Date().toISOString()
     })!;
-    return applicationRepo.toDetail(updated);
-  }
-
-  async refineTailoring(id: string, input: RefineTailoringInput): Promise<ApplicationDetail> {
-    const { db, deepseek } = this.deps;
-    const row = this.requireRow(id);
-
-    const jobAnalysis = applicationRepo.parseJobAnalysis(row.jobAnalysisJson);
-    const currentPlan = applicationRepo.parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
-    if (!jobAnalysis || !currentPlan) {
-      throw new HttpError(400, 'Gere primeiro a proposta de adaptação antes de refinar.');
-    }
-
-    const model = resolveModel(input, row);
-    const fullProfile = getFullProfile(db);
-    const storedFit = rowFit(row);
-    const refinedPlan = await deepseek.refineTailoring(
-      fullProfile,
-      jobAnalysis,
-      currentPlan,
-      input.instruction,
-      model,
-      storedFit ?? undefined,
-      input.requirementIds,
-      sizeTarget(db, row),
-      rowInstructionSkills(row)
-    );
-
-    const updated = applicationRepo.updateById(db, row.id, {
-      ...applicationRepo.planColumns(refinedPlan, storedFit),
-      ...modelColumns(model),
-      updatedAt: new Date().toISOString()
-    })!;
-
     return applicationRepo.toDetail(updated);
   }
 
@@ -814,11 +769,6 @@ export class ApplicationService {
     } catch {
       return { docx, pdf: null };
     }
-  }
-
-  async getDocxText(id: string): Promise<{ text: string }> {
-    const { buffer } = await this.getDocxDownload(id);
-    return { text: extractResumeDocxText(buffer) };
   }
 
   async getDocxDownload(id: string): Promise<ResumeDownload> {

@@ -5,7 +5,13 @@ import {
   type ResumeSectionKey,
   type TailoringPlan
 } from '@contrate-me/shared';
-import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
+import {
+  createTestApp,
+  idOf,
+  populateTestProfile,
+  propose,
+  type TestAppContext
+} from './test-helpers.js';
 
 describe('Applications routes', () => {
   let ctx: TestAppContext;
@@ -17,6 +23,13 @@ describe('Applications routes', () => {
   afterEach(async () => {
     await ctx.cleanup();
   });
+
+  const editInChat = (id: string, text: string) =>
+    ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat`,
+      payload: { text, intent: 'edit' }
+    });
 
   async function readWord(id: string) {
     const result = await ctx.app.inject({
@@ -48,29 +61,20 @@ describe('Applications routes', () => {
       });
       expect(created.statusCode).toBe(201);
       const path = `/api/applications/${created.json().id}`;
-      const proposed = await ctx.app.inject({
-        method: 'POST',
-        url: `${path}/propose`,
-        payload: {}
-      });
-      const plan = proposed.json().tailoringPlan as TailoringPlan;
+      const proposed = await propose(ctx.applications, idOf(path));
+      const plan = proposed.tailoringPlan as TailoringPlan;
       const assessment = {
         text: status === 'missing' ? 'Testes de integração' : 'testes de integracao',
         priority: 'required' as const,
         status,
         evidenceIds: status === 'partial' ? ['evidence-1'] : []
       };
-      const saved = await ctx.app.inject({
-        method: 'PATCH',
-        url: `${path}/plan`,
-        payload: {
-          ...plan,
-          matchScore: status === 'missing' ? 0 : 50,
-          requirementAssessments: [assessment, assessment]
-        }
+      const saved = ctx.applications.saveTailoringPlan(idOf(path), {
+        ...plan,
+        matchScore: status === 'missing' ? 0 : 50,
+        requirementAssessments: [assessment, assessment]
       });
-      expect(saved.statusCode).toBe(200);
-      responses.push({ path, application: saved.json() });
+      responses.push({ path, application: saved });
     }
 
     const target = responses[0];
@@ -83,13 +87,10 @@ describe('Applications routes', () => {
     expect((await setStatus('invalid')).statusCode).toBe(400);
     // A résumé must exist before the application can be registered as sent.
     expect((await setStatus('submitted')).statusCode).toBe(409);
-    const generated = await ctx.app.inject({
-      method: 'POST',
-      url: `${target.path}/generate`,
-      payload: { densityPreset: 'normal' }
+    const generated = await ctx.applications.generate(idOf(target.path), {
+      densityPreset: 'normal'
     });
-    expect(generated.statusCode).toBe(200);
-    target.application = generated.json().application;
+    target.application = generated.application;
     // Outcomes only make sense once the application was sent.
     expect((await setStatus('rejected')).statusCode).toBe(409);
 
@@ -150,7 +151,7 @@ describe('Applications routes', () => {
     expect((await setStatus('untracked')).json()).toEqual(empty);
   });
 
-  it('runs complete flow: populate profile -> create application -> propose -> refine -> generate -> download', async () => {
+  it('runs complete flow: populate profile -> create application -> propose -> generate -> download', async () => {
     const healthRes = await ctx.app.inject({ method: 'GET', url: '/api/health' });
     expect(healthRes.statusCode).toBe(200);
     expect(healthRes.json().ok).toBe(true);
@@ -173,15 +174,12 @@ describe('Applications routes', () => {
     // The dropped Pro model is accepted from old clients and runs on Flash.
     expect(createRes.json()).toMatchObject({ modelUsed: 'deepseek-flash', reasoningUsed: 'max' });
 
-    const proposeRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/propose`,
-      // A discontinued model ID from an old client maps to Flash with thinking on.
-      payload: { model: 'deepseek-reasoner' }
+    const proposeRes = await propose(ctx.applications, appId, {
+      model: 'deepseek-flash',
+      reasoning: 'high'
     });
-    expect(proposeRes.statusCode).toBe(200);
-    expect(proposeRes.json()).toMatchObject({ modelUsed: 'deepseek-flash', reasoningUsed: 'high' });
-    const proposedPlan = proposeRes.json().tailoringPlan as TailoringPlan;
+    expect(proposeRes).toMatchObject({ modelUsed: 'deepseek-flash', reasoningUsed: 'high' });
+    const proposedPlan = proposeRes.tailoringPlan as TailoringPlan;
     expect(proposedPlan.matchScore).toBe(91);
     expect(proposedPlan.projects.length).toBeGreaterThan(0);
     expect(proposedPlan.skillCategories.length).toBeGreaterThan(0);
@@ -201,37 +199,17 @@ describe('Applications routes', () => {
       }
     };
 
-    const patchPlanRes = await ctx.app.inject({
-      method: 'PATCH',
-      url: `/api/applications/${appId}/plan`,
-      payload: proposedPlan
-    });
-    expect(patchPlanRes.statusCode).toBe(200);
-    expect(patchPlanRes.json().tailoringPlan.projects).toHaveLength(proposedPlan.projects.length);
-    expect(patchPlanRes.json().tailoringPlan.skillCategories).toHaveLength(
+    const patchPlanRes = ctx.applications.saveTailoringPlan(appId, proposedPlan);
+    expect(patchPlanRes.tailoringPlan!.projects).toHaveLength(proposedPlan.projects.length);
+    expect(patchPlanRes.tailoringPlan!.skillCategories).toHaveLength(
       proposedPlan.skillCategories.length
     );
 
-    const refineRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/refine`,
-      payload: { instruction: 'Deixe o resumo mais direto.' }
-    });
-    expect(refineRes.statusCode).toBe(200);
-    expect(refineRes.json().tailoringPlan.refinementHistory).toHaveLength(1);
-    expect(refineRes.json().tailoringPlan.projects.length).toBeGreaterThan(0);
-    expect(refineRes.json().tailoringPlan.skillCategories.length).toBeGreaterThan(0);
-
-    const generateRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/generate`,
-      payload: { densityPreset: 'normal' }
-    });
-    expect(generateRes.statusCode).toBe(200);
-    expect(generateRes.json().application.status).toBe('generated');
-    expect(generateRes.json().application.pageCount).toBe(2);
-    expect(generateRes.json().application.tailoredData.projects.length).toBeGreaterThan(0);
-    expect(generateRes.json().application.tailoredData.skillCategories.length).toBeGreaterThan(0);
+    const generateRes = await ctx.applications.generate(appId, { densityPreset: 'normal' });
+    expect(generateRes.application.status).toBe('generated');
+    expect(generateRes.application.pageCount).toBe(2);
+    expect(generateRes.application.tailoredData!.projects.length).toBeGreaterThan(0);
+    expect(generateRes.application.tailoredData!.skillCategories.length).toBeGreaterThan(0);
 
     const detailRes = await ctx.app.inject({ method: 'GET', url: `/api/applications/${appId}` });
     expect(detailRes.json().tailoringPlan.summary.finalText).toBe(proposedPlan.summary.finalText);
@@ -250,12 +228,6 @@ describe('Applications routes', () => {
     expect(word.xml).toContain('Projetei APIs para serviços distribuídos.');
     expect(word.xml).not.toContain('https://marina.dev');
     expect(word.xml).toContain('<w:numPr>');
-    const extracted = await ctx.app.inject({
-      method: 'GET',
-      url: `/api/applications/${appId}/docx-text`
-    });
-    expect(extracted.json().text).toMatch(/^Marina Oliveira\nDesenvolvedora Backend\n/);
-    expect(extracted.json().text).toContain('Arquitetura de APIs & serviços <backend>.');
     expect(ctx.pdfExporter).toHaveBeenCalledWith(word.buffer);
 
     const unchangedProfile = await ctx.app.inject({ method: 'GET', url: '/api/profile' });
@@ -282,34 +254,19 @@ describe('Applications routes', () => {
       }
     });
     const id = created.json().id as string;
-    const proposed = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${id}/propose`,
-      payload: {}
-    });
-    const first = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${id}/generate`,
-      payload: {}
-    });
-    expect(first.json().application).toMatchObject({ docxMatchesPlan: true, pdfMatchesPlan: true });
+    const proposed = await propose(ctx.applications, id);
+    const first = await ctx.applications.generate(id, {});
+    expect(first.application).toMatchObject({ docxMatchesPlan: true, pdfMatchesPlan: true });
     const previousWord = await readWord(id);
-    const plan = proposed.json().tailoringPlan as TailoringPlan;
+    const plan = proposed.tailoringPlan as TailoringPlan;
     plan.summary.finalText += ' Atualizado.';
     plan.summary.decision = 'edited';
-    const saved = await ctx.app.inject({
-      method: 'PATCH',
-      url: `/api/applications/${id}/plan`,
-      payload: plan
-    });
-    expect(saved.json()).toMatchObject({ docxMatchesPlan: false, pdfMatchesPlan: false });
+    const saved = ctx.applications.saveTailoringPlan(id, plan);
+    expect(saved).toMatchObject({ docxMatchesPlan: false, pdfMatchesPlan: false });
 
     vi.mocked(ctx.pdfExporter).mockRejectedValueOnce(new Error('Conversor indisponível'));
-    const failed = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${id}/generate`
-    });
-    expect(failed.json().application).toMatchObject({
+    const failed = await ctx.applications.generate(id, {});
+    expect(failed.application).toMatchObject({
       status: 'generated',
       docxMatchesPlan: true,
       pdfMatchesPlan: false,
@@ -320,8 +277,8 @@ describe('Applications routes', () => {
     expect(updatedWord.xml).toContain('Atualizado.');
     expect(updatedWord.buffer.equals(previousWord.buffer)).toBe(false);
 
-    const retry = await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/generate` });
-    expect(retry.json().application).toMatchObject({
+    const retry = await ctx.applications.generate(id, {});
+    expect(retry.application).toMatchObject({
       docxMatchesPlan: true,
       pdfMatchesPlan: true,
       pdfExportError: null
@@ -339,7 +296,7 @@ describe('Applications routes', () => {
       }
     });
     const id = created.json().id as string;
-    await ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/propose`, payload: {} });
+    await propose(ctx.applications, id);
     let finish!: (value: { buffer: Buffer; pageCount: number }) => void;
     vi.mocked(ctx.pdfExporter).mockImplementationOnce(
       () =>
@@ -347,8 +304,7 @@ describe('Applications routes', () => {
           finish = resolve;
         })
     );
-    const generate = () =>
-      ctx.app.inject({ method: 'POST', url: `/api/applications/${id}/generate` });
+    const generate = () => ctx.applications.generate(id, {});
     const first = Promise.resolve(generate());
     await vi.waitFor(() => expect(ctx.pdfExporter).toHaveBeenCalledTimes(1));
     const second = Promise.resolve(generate());
@@ -356,8 +312,8 @@ describe('Applications routes', () => {
     expect(ctx.pdfExporter).toHaveBeenCalledTimes(1);
 
     finish({ buffer: Buffer.from('%PDF-1.4 first'), pageCount: 1 });
-    expect((await first).statusCode).toBe(200);
-    expect((await second).json().application).toMatchObject({
+    await first;
+    expect((await second).application).toMatchObject({
       hasDocx: true,
       hasPdf: true,
       pageCount: 2
@@ -381,29 +337,16 @@ describe('Applications routes', () => {
       }
     });
     const appId = createRes.json().id as string;
-    await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/propose`,
-      payload: {}
-    });
+    await propose(ctx.applications, appId);
 
-    const compactRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/generate`,
-      payload: { densityPreset: 'compact' }
-    });
-    expect(compactRes.json().application.densityPreset).toBe('compact');
+    const compactRes = await ctx.applications.generate(appId, { densityPreset: 'compact' });
+    expect(compactRes.application.densityPreset).toBe('compact');
 
-    const regenRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/generate`,
-      payload: {}
-    });
-    expect(regenRes.statusCode).toBe(200);
-    expect(regenRes.json().application.densityPreset).toBe('compact');
+    const regenRes = await ctx.applications.generate(appId, {});
+    expect(regenRes.application.densityPreset).toBe('compact');
   });
 
-  it('preserves plan.sectionOrder on refine and applies plan.sectionOrder or defaultSectionOrder on generate', async () => {
+  it('preserves plan.sectionOrder on a chat edit and applies plan.sectionOrder or defaultSectionOrder on generate', async () => {
     await populateTestProfile(ctx.app);
 
     await ctx.app.inject({
@@ -432,27 +375,17 @@ describe('Applications routes', () => {
     expect(createRes.statusCode).toBe(201);
     const appId = createRes.json().id as string;
 
-    const proposeRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/propose`,
-      payload: {}
-    });
-    expect(proposeRes.statusCode).toBe(200);
-    const proposedPlan = proposeRes.json().tailoringPlan as TailoringPlan;
+    const proposeRes = await propose(ctx.applications, appId);
+    const proposedPlan = proposeRes.tailoringPlan as TailoringPlan;
 
     // 1. Without plan.sectionOrder -> falls back to defaultSectionOrder (skills before experiences)
-    const fallbackGenRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/generate`,
-      payload: { densityPreset: 'normal' }
-    });
-    expect(fallbackGenRes.statusCode).toBe(200);
+    await ctx.applications.generate(appId, { densityPreset: 'normal' });
     const { xml: fallbackText } = await readWord(appId);
     expect(fallbackText.indexOf('>Habilidades Técnicas<')).toBeLessThan(
       fallbackText.indexOf('>Experiência Profissional<')
     );
 
-    // 2. Custom plan.sectionOrder survives refine and overrides defaultSectionOrder on generate
+    // 2. Custom plan.sectionOrder survives a chat edit and overrides defaultSectionOrder on generate
     const customOrder: ResumeSectionKey[] = [
       'summary',
       'educations',
@@ -461,28 +394,18 @@ describe('Applications routes', () => {
       'experiences',
       'certifications'
     ];
-    const patchRes = await ctx.app.inject({
-      method: 'PATCH',
-      url: `/api/applications/${appId}/plan`,
-      payload: { ...proposedPlan, sectionOrder: customOrder }
+    const patchRes = ctx.applications.saveTailoringPlan(appId, {
+      ...proposedPlan,
+      sectionOrder: customOrder
     });
-    expect(patchRes.statusCode).toBe(200);
-    expect(patchRes.json().tailoringPlan.sectionOrder).toEqual(customOrder);
+    expect(patchRes.tailoringPlan!.sectionOrder).toEqual(customOrder);
 
-    const refineRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/refine`,
-      payload: { instruction: 'Destaque formação e projetos.' }
-    });
-    expect(refineRes.statusCode).toBe(200);
-    expect(refineRes.json().tailoringPlan.sectionOrder).toEqual(customOrder);
+    await editInChat(appId, 'Encurte o resumo.');
+    const edited = ctx.applications.getById(appId).tailoringPlan!;
+    expect(edited.summary.finalText).toBe('Resumo encurtado.');
+    expect(edited.sectionOrder).toEqual(customOrder);
 
-    const customGenRes = await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${appId}/generate`,
-      payload: { densityPreset: 'normal' }
-    });
-    expect(customGenRes.statusCode).toBe(200);
+    await ctx.applications.generate(appId, { densityPreset: 'normal' });
     const { xml: customText } = await readWord(appId);
     expect(customText.indexOf('>Formação Acadêmica<')).toBeLessThan(
       customText.indexOf('>Projetos<')
@@ -490,6 +413,29 @@ describe('Applications routes', () => {
     expect(customText.indexOf('>Projetos<')).toBeLessThan(
       customText.indexOf('>Experiência Profissional<')
     );
+  });
+
+  it('has no route for the steps the chat runs, so every plan change is a checkpoint', () => {
+    for (const [method, step] of [
+      ['POST', 'assess'],
+      ['PATCH', 'fit'],
+      ['POST', 'evidence-questions'],
+      ['PATCH', 'evidence-questions/:questionId'],
+      ['POST', 'evidence-questions/:questionId/polish'],
+      ['POST', 'propose'],
+      ['PATCH', 'plan'],
+      ['POST', 'refine'],
+      ['POST', 'generate'],
+      ['GET', 'docx-text']
+    ] as const) {
+      expect(ctx.app.hasRoute({ method, url: `/api/applications/:id/${step}` })).toBe(false);
+    }
+  });
+
+  it('explains an invalid new application with flattened details', async () => {
+    const invalid = await ctx.app.inject({ method: 'POST', url: '/api/applications', payload: {} });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ error: 'Dados inválidos', details: expect.any(Object) });
   });
 
   it('stores the canonical LinkedIn job URL when created from a search-results link', async () => {
@@ -518,60 +464,47 @@ describe('Applications routes', () => {
           'Vaga para Engenheiro Full-Stack Sênior com experiência em TypeScript, Node.js e Docker.'
       }
     });
-    const path = `/api/applications/${created.json().id}`;
+    const id = created.json().id as string;
     expect(created.json().fitAssessment).toBeNull();
 
-    const focusBefore = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/fit`,
-      payload: { focus: { 'requirement-1': 'highlight' } }
-    });
-    expect(focusBefore.statusCode).toBe(400);
+    expect(() => ctx.applications.saveFitFocus(id, { 'requirement-1': 'highlight' })).toThrow(
+      expect.objectContaining({ statusCode: 400 })
+    );
 
-    const assessed = await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    expect(assessed.statusCode).toBe(200);
-    expect(assessed.json()).toMatchObject({
+    expect(await ctx.applications.assessFit(id, {})).toMatchObject({
       status: 'analyzed',
       matchScore: 83,
       tailoringPlan: null,
       fitAssessment: { matchScore: 83, strategySummary: 'Destacar TypeScript e Node.js.' }
     });
 
-    const invalid = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/fit`,
-      payload: { focus: { 'requirement-2': 'always' } }
+    const focused = ctx.applications.saveFitFocus(id, {
+      'requirement-2': 'ignore',
+      unknown: 'highlight'
     });
-    expect(invalid.statusCode).toBe(400);
-    const focused = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/fit`,
-      payload: { focus: { 'requirement-2': 'ignore', unknown: 'highlight' } }
-    });
-    expect(focused.statusCode).toBe(200);
-    expect(
-      focused.json().fitAssessment.requirements.map(({ focus }: { focus: string }) => focus)
-    ).toEqual(['normal', 'ignore']);
+    expect(focused.fitAssessment!.requirements.map(({ focus }) => focus)).toEqual([
+      'normal',
+      'ignore'
+    ]);
 
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    const reassessed = await ctx.app.inject({ method: 'GET', url: path });
+    await ctx.applications.assessFit(id, {});
+    const reassessed = await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}` });
     expect(
       reassessed.json().fitAssessment.requirements.map(({ focus }: { focus: string }) => focus)
     ).toEqual(['normal', 'ignore']);
 
-    const proposed = await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
-    expect(proposed.statusCode).toBe(200);
+    const proposed = await propose(ctx.applications, id);
     const proposeCall = vi.mocked(ctx.deepseek.proposeTailoring).mock.calls.at(-1)!;
     expect(proposeCall[3]?.requirements[1].focus).toBe('ignore');
     // The diagnosis owns the listed score even when the plan double reports another.
-    expect(proposed.json()).toMatchObject({ status: 'reviewing', matchScore: 83 });
+    expect(proposed).toMatchObject({ status: 'reviewing', matchScore: 83 });
   });
 
   it('stores a diagnosis derived from legacy proposals that assessed requirements themselves', async () => {
     await populateTestProfile(ctx.app);
-    const propose = vi.mocked(ctx.deepseek.proposeTailoring);
-    const defaultProposal = propose.getMockImplementation()!;
-    propose.mockImplementationOnce(async (...args) => ({
+    const proposal = vi.mocked(ctx.deepseek.proposeTailoring);
+    const defaultProposal = proposal.getMockImplementation()!;
+    proposal.mockImplementationOnce(async (...args) => ({
       ...(await defaultProposal(...args)),
       matchScore: 50,
       requirementAssessments: [
@@ -587,14 +520,14 @@ describe('Applications routes', () => {
       }
     });
     const path = `/api/applications/${created.json().id}`;
-    const proposed = await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
-    expect(proposed.json().fitAssessment).toMatchObject({
+    const proposed = await propose(ctx.applications, idOf(path));
+    expect(proposed.fitAssessment).toMatchObject({
       matchScore: 50,
       requirements: [{ id: 'requirement-1', text: 'Docker', focus: 'normal' }]
     });
   });
 
-  it('keeps the stored diagnosis and score when a refinement rewrites the plan', async () => {
+  it('keeps the stored diagnosis and score when a chat edit rewrites the plan', async () => {
     await populateTestProfile(ctx.app);
     const created = await ctx.app.inject({
       method: 'POST',
@@ -605,30 +538,13 @@ describe('Applications routes', () => {
       }
     });
     const path = `/api/applications/${created.json().id}`;
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    const proposed = await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
-    const { fitAssessment, matchScore } = proposed.json();
+    await ctx.applications.assessFit(idOf(path), {});
+    const proposed = await propose(ctx.applications, idOf(path));
+    const { fitAssessment, matchScore } = proposed;
 
-    vi.mocked(ctx.deepseek.refineTailoring).mockImplementationOnce(
-      async (_profile, _analysis, currentPlan, instruction) => ({
-        ...currentPlan,
-        refinementHistory: [
-          ...currentPlan.refinementHistory,
-          { instruction, appliedAt: new Date().toISOString(), note: 'Node.js destacado.' }
-        ]
-      })
-    );
-
-    const refined = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/refine`,
-      payload: {
-        instruction: 'Destaque Node.js nas experiências.',
-        requirementIds: ['requirement-1']
-      }
-    });
-    expect(refined.statusCode).toBe(200);
-    expect(vi.mocked(ctx.deepseek.refineTailoring).mock.lastCall?.[6]).toEqual(['requirement-1']);
-    expect(refined.json()).toMatchObject({ matchScore, fitAssessment });
+    await editInChat(idOf(path), 'Encurte o resumo.');
+    const edited = ctx.applications.getById(idOf(path));
+    expect(edited.tailoringPlan!.summary.finalText).toBe('Resumo encurtado.');
+    expect(edited).toMatchObject({ matchScore, fitAssessment });
   });
 });

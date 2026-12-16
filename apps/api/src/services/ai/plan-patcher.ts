@@ -52,8 +52,7 @@ export const planPatchSchema = z.object({
     .default([]),
   selectedEducationIds: z.array(z.string()).optional(),
   selectedCertificationIds: z.array(z.string()).optional(),
-  selectedLanguageIds: z.array(z.string()).optional(),
-  refinementNote: z.string().optional()
+  selectedLanguageIds: z.array(z.string()).optional()
 });
 
 const assessmentSchema = z.object({

@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import {
-  AssessFitInputSchema,
   AiModelSchema,
   applicationPhase,
   applicationStage,
@@ -570,11 +569,19 @@ describe('migrate_deepseek_models migration', () => {
   });
 
   it('coerces discontinued model IDs in request bodies', () => {
-    expect(AssessFitInputSchema.parse({ model: 'deepseek-reasoner' })).toEqual({
+    expect(
+      CreateApplicationInputSchema.parse({ rawJobText: 'Vaga', model: 'deepseek-reasoner' })
+    ).toMatchObject({
       model: 'deepseek-flash',
       reasoning: 'high'
     });
-    expect(AssessFitInputSchema.parse({ model: 'deepseek-chat', reasoning: 'low' })).toEqual({
+    expect(
+      CreateApplicationInputSchema.parse({
+        rawJobText: 'Vaga',
+        model: 'deepseek-chat',
+        reasoning: 'low'
+      })
+    ).toMatchObject({
       model: 'deepseek-flash',
       reasoning: 'low'
     });

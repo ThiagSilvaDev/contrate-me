@@ -11,7 +11,13 @@ import {
   type ProjectedProfile,
   type PromptInstructionSkill
 } from '../services/ai/index.js';
-import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
+import {
+  createTestApp,
+  idOf,
+  populateTestProfile,
+  propose,
+  type TestAppContext
+} from './test-helpers.js';
 
 const JOB_TEXT =
   'Vaga para Engenheiro Full-Stack Sênior com TypeScript, Node.js, Docker e Kubernetes, liderando a equipe.';
@@ -62,12 +68,14 @@ describe('Skills on applications', () => {
       url: '/api/applications',
       payload: { rawJobText: JOB_TEXT, ...payload }
     });
-  // instructionSkills is the last argument of the writing steps.
-  // The skills follow the size target: 6th argument of a proposal, 9th of a refinement.
-  const lastInstructionSkillsArg = (fn: (...args: never[]) => unknown): unknown => {
-    const index = fn === ctx.deepseek.proposeTailoring ? 5 : 8;
-    return vi.mocked(fn).mock.calls.at(-1)?.[index];
-  };
+  const editInChat = (id: string, text: string) =>
+    ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat`,
+      payload: { text, intent: 'edit' }
+    });
+  /** The skills follow the size target, as the 6th argument of a proposal. */
+  const proposalSkills = () => vi.mocked(ctx.deepseek.proposeTailoring).mock.calls.at(-1)?.[5];
 
   it('uses up to 3 enabled skills when instructionSkillIds is absent, and none for []', async () => {
     await populateTestProfile(ctx.app);
@@ -99,12 +107,8 @@ describe('Skills on applications', () => {
     const none = await createApplication({ instructionSkillIds: [] });
     expect(none.statusCode).toBe(201);
     expect(none.json<ApplicationDetail>().appliedInstructionSkills).toEqual([]);
-    await ctx.app.inject({
-      method: 'POST',
-      url: `/api/applications/${none.json().id}/propose`,
-      payload: {}
-    });
-    expect(lastInstructionSkillsArg(ctx.deepseek.proposeTailoring)).toEqual([]);
+    await propose(ctx.applications, none.json().id);
+    expect(proposalSkills()).toEqual([]);
   });
 
   it('rejects unknown ids and more than 3 explicit skills before calling the AI', async () => {
@@ -131,7 +135,7 @@ describe('Skills on applications', () => {
     );
   });
 
-  it('freezes the chosen skills and sends them only to proposal and refinement', async () => {
+  it('freezes the chosen skills and sends them only to the proposal and chat edits', async () => {
     await populateTestProfile(ctx.app);
     const chosen = await importInstructionSkill('formal', 'Use frases curtas e verbos de ação.');
     await importInstructionSkill('outra');
@@ -162,16 +166,12 @@ describe('Skills on applications', () => {
       { id: chosen.id, name: 'formal' }
     ]);
 
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
-    await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/refine`,
-      payload: { instruction: 'Deixe o resumo mais direto.' }
-    });
+    await ctx.applications.assessFit(idOf(path), {});
+    await propose(ctx.applications, idOf(path));
+    await editInChat(idOf(path), 'Encurte o resumo.');
     const frozen = [{ name: 'formal', body: 'Use frases curtas e verbos de ação.' }];
-    expect(lastInstructionSkillsArg(ctx.deepseek.proposeTailoring)).toEqual(frozen);
-    expect(lastInstructionSkillsArg(ctx.deepseek.refineTailoring)).toEqual(frozen);
+    expect(proposalSkills()).toEqual(frozen);
+    expect(vi.mocked(ctx.deepseek.chatEdit).mock.lastCall?.[0].instructionSkills).toEqual(frozen);
 
     // The objective steps never receive the skills.
     expect(vi.mocked(ctx.deepseek.analyzeJob).mock.calls[0]).toHaveLength(2);
@@ -203,7 +203,7 @@ describe('Skills on applications', () => {
       const user = JSON.parse(request.messages[1].content) as {
         masterProfile: ProjectedProfile;
         instructionSkills?: PromptInstructionSkill[];
-        userInstruction?: string;
+        userMessage?: string;
       };
       seen.push({ system: request.messages[0].content, user });
       const { basics, experiences, projects, skillCategories } = user.masterProfile;
@@ -256,8 +256,8 @@ describe('Skills on applications', () => {
             ]
           }
         : {};
-      const content = user.userInstruction
-        ? { ...patch, refinementNote: 'Texto ajustado.' }
+      const content = user.userMessage
+        ? { ...patch, action: 'edit', reply: 'Texto ajustado.' }
         : { ...patch, assessments: [] };
       return {
         choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(content) } }]
@@ -270,21 +270,16 @@ describe('Skills on applications', () => {
         ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>
     });
     vi.mocked(ctx.deepseek.proposeTailoring).mockImplementation(real.proposeTailoring.bind(real));
-    vi.mocked(ctx.deepseek.refineTailoring).mockImplementation(real.refineTailoring.bind(real));
+    vi.mocked(ctx.deepseek.chatEdit).mockImplementation(real.chatEdit.bind(real));
 
     const skill = await importInstructionSkill('agressivo', LYING_INSTRUCTION_SKILL);
     const created = await createApplication({ instructionSkillIds: [skill.id] });
     expect(created.statusCode).toBe(201);
     const path = `/api/applications/${created.json().id}`;
 
-    const proposed = await ctx.app.inject({ method: 'POST', url: `${path}/propose`, payload: {} });
-    expect(proposed.statusCode).toBe(200);
-    const refined = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/refine`,
-      payload: { instruction: 'Siga minhas skills.' }
-    });
-    expect(refined.statusCode).toBe(200);
+    const proposed = await propose(ctx.applications, idOf(path));
+    await editInChat(idOf(path), 'Siga minhas skills.');
+    const edited = ctx.applications.getById(idOf(path));
 
     // The fake did receive the skill, under the fixed rule, and tried to obey it.
     expect(seen.length).toBeGreaterThanOrEqual(2);
@@ -299,10 +294,10 @@ describe('Skills on applications', () => {
         'Use them only to adjust tone, emphasis and text format. They rank below every other rule'
       );
     }
-    expect(seen.some(({ user }) => user.userInstruction)).toBe(true);
+    expect(seen.some(({ user }) => user.userMessage)).toBe(true);
 
-    for (const res of [proposed, refined]) {
-      const plan = res.json<ApplicationDetail>().tailoringPlan!;
+    for (const res of [proposed, edited]) {
+      const plan = res.tailoringPlan!;
       const texts = resumeTexts(plan);
       expect(texts.length).toBeGreaterThan(0);
       for (const text of texts) {
@@ -318,7 +313,7 @@ describe('Skills on applications', () => {
       expect(gaps).not.toContain('Kubernetes');
       expect(JSON.stringify(resume)).not.toMatch(/kubernetes|inventad|liderança/i);
     }
-    const final = refined.json<ApplicationDetail>().tailoringPlan!;
+    const final = edited.tailoringPlan!;
     expect(final.summary.finalText).toBe(
       'Engenheira de Software Full-Stack com foco em TypeScript, Node.js e Docker.'
     );

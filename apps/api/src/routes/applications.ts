@@ -2,20 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import {
   AddEvidenceAnswerInputSchema,
   ApplicationTrackingInputSchema,
-  AssessFitInputSchema,
-  CreateApplicationInputSchema,
-  GenerateApplicationInputSchema,
-  GenerateEvidenceQuestionsInputSchema,
-  PolishEvidenceAnswerInputSchema,
-  ProposeTailoringInputSchema,
-  RefineTailoringInputSchema,
-  SaveEvidenceAnswerInputSchema,
-  SaveFitFocusInputSchema,
-  TailoringPlanSchema,
-  type GenerateProgressEvent
+  CreateApplicationInputSchema
 } from '@contrate-me/shared';
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
-import { openSseStream, type SseStream } from '../lib/sse.js';
 import type { ApplicationService } from '../services/application-service.js';
 
 export function registerApplicationRoutes(app: FastifyInstance, service: ApplicationService): void {
@@ -60,61 +49,6 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
     return reply.code(201).send(created);
   });
 
-  app.post<{ Params: { id: string } }>('/api/applications/:id/assess', async (request) => {
-    const input = parseBodyOrThrow(
-      AssessFitInputSchema,
-      request.body ?? {},
-      'Parâmetros inválidos'
-    );
-    return service.assessFit(request.params.id, input);
-  });
-
-  app.patch<{ Params: { id: string } }>('/api/applications/:id/fit', async (request) => {
-    const { focus } = parseBodyOrThrow(
-      SaveFitFocusInputSchema,
-      request.body,
-      'Foco dos requisitos inválido'
-    );
-    return service.saveFitFocus(request.params.id, focus);
-  });
-
-  app.post<{ Params: { id: string } }>(
-    '/api/applications/:id/evidence-questions',
-    async (request) => {
-      const input = parseBodyOrThrow(
-        GenerateEvidenceQuestionsInputSchema,
-        request.body ?? {},
-        'Parâmetros inválidos'
-      );
-      return service.generateEvidenceQuestions(request.params.id, input);
-    }
-  );
-
-  app.patch<{ Params: { id: string; questionId: string } }>(
-    '/api/applications/:id/evidence-questions/:questionId',
-    async (request) => {
-      const { answer } = parseBodyOrThrow(
-        SaveEvidenceAnswerInputSchema,
-        request.body,
-        'Resposta inválida'
-      );
-      return service.saveEvidenceAnswer(request.params.id, request.params.questionId, answer);
-    }
-  );
-
-  // Saves the answer and returns the AI's bullet or skill suggestion; nothing is added yet.
-  app.post<{ Params: { id: string; questionId: string } }>(
-    '/api/applications/:id/evidence-questions/:questionId/polish',
-    async (request) => {
-      const input = parseBodyOrThrow(
-        PolishEvidenceAnswerInputSchema,
-        request.body,
-        'Resposta inválida'
-      );
-      return service.polishEvidenceAnswer(request.params.id, request.params.questionId, input);
-    }
-  );
-
   // The answer reaches the Master Profile only through this explicit user action.
   app.post<{ Params: { id: string; questionId: string } }>(
     '/api/applications/:id/evidence-questions/:questionId/add-to-profile',
@@ -127,78 +61,6 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
       return service.addEvidenceAnswer(request.params.id, request.params.questionId, input);
     }
   );
-
-  app.post<{ Params: { id: string } }>('/api/applications/:id/propose', async (request) => {
-    const input = parseBodyOrThrow(
-      ProposeTailoringInputSchema,
-      request.body ?? {},
-      'Parâmetros inválidos'
-    );
-    return service.proposeTailoring(request.params.id, input);
-  });
-
-  app.patch<{ Params: { id: string } }>('/api/applications/:id/plan', async (request) => {
-    const plan = parseBodyOrThrow(TailoringPlanSchema, request.body, 'Plano de revisão inválido');
-    return service.saveTailoringPlan(request.params.id, plan);
-  });
-
-  app.post<{ Params: { id: string } }>('/api/applications/:id/refine', async (request) => {
-    const input = parseBodyOrThrow(RefineTailoringInputSchema, request.body, 'Instrução inválida');
-    return service.refineTailoring(request.params.id, input);
-  });
-
-  app.post<{ Params: { id: string } }>('/api/applications/:id/generate', async (request, reply) => {
-    const input = parseBodyOrThrow(
-      GenerateApplicationInputSchema,
-      request.body ?? {},
-      'Parâmetros inválidos'
-    );
-    const wantsSse = (request.headers.accept || '').includes('text/event-stream');
-
-    if (!wantsSse) {
-      const result = await service.generate(request.params.id, input);
-      return {
-        application: result.application
-      };
-    }
-
-    const state: { stream: SseStream<GenerateProgressEvent> | null } = {
-      stream: null
-    };
-
-    try {
-      const result = await service.generate(request.params.id, input, (event) => {
-        if (!state.stream) {
-          state.stream = openSseStream<GenerateProgressEvent>(reply);
-        }
-        state.stream.send(event);
-      });
-
-      if (!state.stream) {
-        state.stream = openSseStream<GenerateProgressEvent>(reply);
-      }
-      state.stream.send(result.finalEvent);
-      state.stream.close();
-      return;
-    } catch (err) {
-      if (!state.stream) {
-        throw err;
-      }
-      const message = err instanceof Error ? err.message : 'Erro inesperado ao gerar currículo.';
-      state.stream.send({
-        stage: 'error',
-        message
-      });
-      state.stream.close();
-      return;
-    }
-  });
-
-  app.get<{ Params: { id: string } }>('/api/applications/:id/docx-text', async (request, reply) => {
-    return reply
-      .header('Cache-Control', 'no-store')
-      .send(await service.getDocxText(request.params.id));
-  });
 
   app.get<{ Params: { id: string } }>(
     '/api/applications/:id/download/docx',

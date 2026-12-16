@@ -49,8 +49,6 @@ export {
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
-  noRefinementChangesFeedback,
-  refineTailoringPrompt,
   rejectedRewritesFeedback
 } from './prompts.js';
 export {

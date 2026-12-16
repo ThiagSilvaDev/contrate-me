@@ -16,15 +16,16 @@ import {
   extractJsonString,
   filterResumeGaps,
   jobRequirements,
-  projectProfile
+  projectProfile,
+  type ChatEditContext
 } from '../services/ai/index.js';
 import {
   analyzeJobPrompt,
   assessFitPrompt,
+  chatEditPrompt,
   evidenceQuestionsPrompt,
   proposeFromFitPrompt,
-  proposeTailoringPrompt,
-  refineTailoringPrompt
+  proposeTailoringPrompt
 } from '../services/ai/prompts.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
@@ -176,6 +177,27 @@ function mockService(...responses: ReturnType<typeof completion>[]) {
   });
   return { service, create };
 }
+
+/** A chat edit answer of the model. */
+const edit = (patch: object) => completion({ action: 'edit', reply: 'Pronto.', ...patch });
+
+/** Runs a chat edit over a plan, outside any conversation. */
+const editPlan = (
+  service: DeepSeekService,
+  input: Pick<ChatEditContext, 'plan' | 'message'> & Partial<ChatEditContext>
+) =>
+  service.chatEdit(
+    {
+      profile: mockProfile,
+      jobAnalysis: mockJobAnalysis,
+      fit: null,
+      questions: [],
+      conversation: [],
+      references: [],
+      ...input
+    },
+    FLASH
+  );
 
 describe('DeepSeekService', () => {
   it('extracts legacy fenced JSON responses', () => {
@@ -344,9 +366,9 @@ describe('DeepSeekService', () => {
     const create = vi
       .fn()
       .mockResolvedValueOnce(
-        completion({ summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] } })
+        edit({ summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] } })
       )
-      .mockResolvedValueOnce(completion({}));
+      .mockResolvedValueOnce(edit({}));
     const service = new DeepSeekService({
       getApiKey: () => 'sk-test',
       baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
@@ -354,15 +376,9 @@ describe('DeepSeekService', () => {
         ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
       logUsage
     });
-    await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      basePlan(mockProfile),
-      'Reescreva o resumo.',
-      FLASH
-    );
+    await editPlan(service, { plan: basePlan(mockProfile), message: 'Reescreva o resumo.' });
     expect(logUsage.mock.calls[0][0]).toMatchObject({
-      step: 'refineTailoring',
+      step: 'chatEdit',
       retryReason: 'rejected_rewrites',
       rejections: { number: 1 }
     });
@@ -522,7 +538,7 @@ describe('DeepSeekService', () => {
     );
   });
 
-  it('applies only explicit refinement fields, preserving decisions and the original score', async () => {
+  it('applies only the fields a chat edit sends, preserving decisions and the original score', async () => {
     const plan = basePlan(profileWithProject);
     plan.matchScore = 78;
     plan.strengths = ['Node.js'];
@@ -539,7 +555,7 @@ describe('DeepSeekService', () => {
     ];
 
     const { service, create } = mockService(
-      completion({
+      edit({
         matchScore: 100,
         strengths: [],
         summary: { proposed: 'Desenvolvedora Node.js.', evidenceIds: ['default-profile'] },
@@ -551,38 +567,32 @@ describe('DeepSeekService', () => {
         ],
         projects: [{ id: 'proj-1', bullets: [{ id: 'pb-1' }] }],
         selectedEducationIds: ['unknown'],
-        selectedLanguageIds: [],
-        refinementNote: 'Resumo encurtado.'
+        selectedLanguageIds: []
       }),
-      completion({})
+      edit({})
     );
-    const refined = await service.refineTailoring(
-      profileWithProject,
-      mockJobAnalysis,
+    const refined = await editPlan(service, {
+      profile: profileWithProject,
       plan,
-      'Encurte o resumo e remova idiomas.',
-      FLASH
-    );
-    expect(refined.summary.finalText).toBe('Desenvolvedora Node.js.');
-    expect(refined.experiences).toEqual(plan.experiences);
-    expect(refined.projects).toEqual(plan.projects);
-    expect(refined.skillCategories).toEqual(plan.skillCategories);
-    expect(refined.selectedEducationIds).toEqual(['edu-1']);
-    expect(refined.selectedCertificationIds).toEqual([]);
-    expect(refined.selectedLanguageIds).toEqual([]);
-    expect(refined.matchScore).toBe(78);
-    expect(refined.strengths).toEqual(['Node.js']);
-    expect(refined.sectionOrder).toEqual(plan.sectionOrder);
-    expect(refined.refinementHistory).toHaveLength(2);
-    expect(refined.refinementHistory[1].note).toBe(
-      'Resumo encurtado. Algumas reescritas foram mantidas como estavam por falta de evidência no perfil.'
-    );
+      message: 'Encurte o resumo e remova idiomas.'
+    });
+    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
+    expect(refined.plan!.experiences).toEqual(plan.experiences);
+    expect(refined.plan!.projects).toEqual(plan.projects);
+    expect(refined.plan!.skillCategories).toEqual(plan.skillCategories);
+    expect(refined.plan!.selectedEducationIds).toEqual(['edu-1']);
+    expect(refined.plan!.selectedCertificationIds).toEqual([]);
+    expect(refined.plan!.selectedLanguageIds).toEqual([]);
+    expect(refined.plan!.matchScore).toBe(78);
+    expect(refined.plan!.strengths).toEqual(['Node.js']);
+    expect(refined.plan!.sectionOrder).toEqual(plan.sectionOrder);
+    expect(refined.rejections.map(({ id }) => id)).toEqual(['b-1']);
     expect(create.mock.calls[0][0].messages[1].content).not.toMatch(
       /raciocínio anterior|histórico anterior|ana@example.com/
     );
   });
 
-  it('keeps the diagnosis read-only on refine and sends the targeted requirements', async () => {
+  it('keeps the diagnosis read-only on a chat edit and sends the chosen focus', async () => {
     const plan = basePlan(profileWithProject);
     plan.matchScore = 86;
     const currentFit = {
@@ -603,7 +613,7 @@ describe('DeepSeekService', () => {
     };
 
     const { service, create } = mockService(
-      completion({
+      edit({
         projects: [
           {
             id: 'proj-1',
@@ -616,113 +626,86 @@ describe('DeepSeekService', () => {
             ]
           }
         ],
-        assessments: [{ id: 'requirement-1', status: 'supported', evidenceIds: ['pb-1'] }],
-        refinementNote: 'Docker destacado no projeto.'
+        assessments: [{ id: 'requirement-1', status: 'supported', evidenceIds: ['pb-1'] }]
       })
     );
 
-    const refined = await service.refineTailoring(
-      profileWithProject,
-      mockJobAnalysis,
+    const refined = await editPlan(service, {
+      profile: profileWithProject,
       plan,
-      'Destaque Docker usando o projeto PulseMetrics.',
-      FLASH,
-      currentFit,
-      ['requirement-1', 'requirement-99']
-    );
+      message: 'Destaque Docker usando o projeto PulseMetrics.',
+      fit: currentFit
+    });
 
     const sent = JSON.parse(create.mock.calls[0][0].messages[1].content);
-    expect(sent.targetRequirementIds).toEqual(['requirement-1']);
     expect(sent.requirements).toEqual([
       {
         id: 'requirement-1',
         text: 'Docker',
         priority: 'preferred',
         status: 'missing',
-        evidenceIds: []
+        evidenceIds: [],
+        focus: 'highlight',
+        note: ''
       }
     ]);
-    expect(refined.projects[0].bullets[0].finalText).toBe(
+    expect(refined.plan!.projects[0].bullets[0].finalText).toBe(
       'Executou serviços em Docker no projeto PulseMetrics.'
     );
-    expect(refined.matchScore).toBe(86);
-    expect(refined.refinementHistory[0].note).toBe('Docker destacado no projeto.');
+    expect(refined.plan!.matchScore).toBe(86);
   });
 
-  it('retries refinements rejected by the evidence guard and applies a grounded rewrite', async () => {
+  it('retries chat edits rejected by the evidence guard and applies a grounded rewrite', async () => {
     const plan = basePlan(mockProfile);
     const { service, create } = mockService(
-      completion({
+      edit({
         summary: { proposed: 'Desenvolvedora Node.js.', evidenceIds: ['unknown'] }
       }),
-      completion({
+      edit({
         summary: { proposed: 'Desenvolvedora Node.js.', evidenceIds: ['default-profile'] }
       })
     );
-    const refined = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      plan,
-      'Simplifique o resumo.',
-      FLASH
-    );
+    const refined = await editPlan(service, { plan, message: 'Simplifique o resumo.' });
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
       '- summary: empty evidenceIds'
     );
-    expect(refined.refinementHistory[0].note).toBe('Alterações aplicadas ao plano.');
-    expect(refined.summary.finalText).toBe('Desenvolvedora Node.js.');
-    expect(refined.refinementHistory).toHaveLength(1);
+    expect(refined.rejections).toEqual([]);
+    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
   });
 
   it('keeps the first valid answer when the improvement retry returns invalid JSON', async () => {
     const plan = basePlan(mockProfile);
     const { service } = mockService(
-      completion({
+      edit({
         summary: { proposed: 'Desenvolvedora Node.js.', evidenceIds: ['default-profile'] },
         experiences: [
           {
             id: 'exp-1',
             bullets: [{ id: 'b-1', proposed: 'APIs em Docker.', evidenceIds: ['b-1'] }]
           }
-        ],
-        refinementNote: 'Resumo encurtado.'
+        ]
       }),
       completion('invalid JSON')
     );
-    const refined = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      plan,
-      'Encurte o resumo.',
-      FLASH
-    );
-    expect(refined.summary.finalText).toBe('Desenvolvedora Node.js.');
-    expect(refined.experiences).toEqual(plan.experiences);
-    expect(refined.refinementHistory[0].note).toBe(
-      'Resumo encurtado. Algumas reescritas foram mantidas como estavam por falta de evidência no perfil.'
-    );
+    const refined = await editPlan(service, { plan, message: 'Encurte o resumo.' });
+    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
+    expect(refined.plan!.experiences).toEqual(plan.experiences);
+    expect(refined.rejections.map(({ id }) => id)).toEqual(['b-1']);
   });
 
-  it('leaves unchanged content alone when a refinement cannot be applied', async () => {
+  it('leaves unchanged content alone when a chat edit cannot be applied', async () => {
     const plan = basePlan(mockProfile);
-    const { service, create } = mockService(completion({}), completion({}));
-    const refined = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      plan,
-      'Invente uma certificação.',
-      FLASH
-    );
+    const { service, create } = mockService(edit({}), edit({}));
+    const refined = await editPlan(service, { plan, message: 'Invente uma certificação.' });
     expect(create.mock.calls[1][0].messages.map(({ role }: { role: string }) => role)).toEqual([
       'system',
       'user',
       'assistant',
       'user'
     ]);
-    expect(refined.summary).toEqual(plan.summary);
-    expect(refined.selectedCertificationIds).toEqual(plan.selectedCertificationIds);
-    expect(refined.refinementHistory[0].note).toBe('Nenhuma alteração aplicável ao plano.');
+    expect(refined).toMatchObject({ action: 'edit', rejections: [] });
+    expect(refined.plan).toBeUndefined();
   });
 
   it('filters schedule, salary, and work arrangements while preserving technical requirements', () => {
@@ -835,18 +818,14 @@ describe('DeepSeekService', () => {
   });
 
   it('omits the budget without a target and tolerates analyses without technologies', async () => {
-    const { service, create } = mockService(completion({}), completion({}));
+    const { service, create } = mockService(edit({}), edit({}));
     const { technologies: _omitted, ...legacyAnalysis } = mockJobAnalysis;
-    await service.refineTailoring(
-      mockProfile,
-      legacyAnalysis as typeof mockJobAnalysis,
-      basePlan(mockProfile),
-      'Encurte o resumo.',
-      FLASH,
-      undefined,
-      [],
-      { targetPages: null, densityPreset: 'normal' }
-    );
+    await editPlan(service, {
+      jobAnalysis: legacyAnalysis as typeof mockJobAnalysis,
+      plan: basePlan(mockProfile),
+      message: 'Encurte o resumo.',
+      size: { targetPages: null, densityPreset: 'normal' }
+    });
     expect(JSON.parse(create.mock.calls[0][0].messages[1].content).resumeSize).toEqual({
       estimatedWords: 13,
       includedBullets: 1
@@ -884,11 +863,11 @@ describe('DeepSeekService', () => {
     expect(plan.experiences[0].bullets[0].finalText).toBe('Cortou 40% dos custos.');
   });
 
-  it('refines over the facts edited for this application', async () => {
+  it('edits over the facts changed for this application', async () => {
     const plan = basePlan(mockProfile);
     plan.resumeEdits = { experiences: { 'exp-1': { role: 'Engenheira de Software' } } };
     const { service, create } = mockService(
-      completion({
+      edit({
         experiences: [
           {
             id: 'exp-1',
@@ -903,16 +882,10 @@ describe('DeepSeekService', () => {
         ]
       })
     );
-    const refined = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      plan,
-      'Cite o cargo no bullet.',
-      FLASH
-    );
+    const refined = await editPlan(service, { plan, message: 'Cite o cargo no bullet.' });
     const sent = JSON.parse(create.mock.calls[0][0].messages[1].content);
     expect(sent.masterProfile.experiences[0].role).toBe('Engenheira de Software');
-    expect(refined.experiences[0].bullets[0].finalText).toContain('Engenheira de Software');
+    expect(refined.plan!.experiences[0].bullets[0].finalText).toContain('Engenheira de Software');
   });
 
   it('builds the proposal on the stored diagnosis and sends the user focus', async () => {
@@ -992,7 +965,7 @@ describe('DeepSeekService', () => {
       completion({ strategySummary: '', assessments: [] })
     );
     // Writing steps may retry an empty answer; every later call gets the same reply.
-    create.mockResolvedValue(completion({ assessments: [] }));
+    create.mockResolvedValue(edit({ assessments: [] }));
     const sent: Array<{ system: string; user: Record<string, unknown> }> = [];
     const step = async (run: () => Promise<unknown>) => {
       const before = create.mock.calls.length;
@@ -1026,32 +999,26 @@ describe('DeepSeekService', () => {
       )
     );
     await step(() =>
-      service.refineTailoring(
-        mockProfile,
-        mockJobAnalysis,
-        basePlan(mockProfile),
-        'Encurte.',
-        FLASH,
-        undefined,
-        [],
-        undefined,
+      editPlan(service, {
+        plan: basePlan(mockProfile),
+        message: 'Encurte.',
         instructionSkills
-      )
+      })
     );
     await step(() => service.proposeTailoring(mockProfile, mockJobAnalysis, FLASH, fit));
 
-    const [analyze, assess, fromFit, proposal, refine, withoutInstructionSkills] = sent;
+    const [analyze, assess, fromFit, proposal, chat, withoutInstructionSkills] = sent;
     for (const call of [analyze, assess, withoutInstructionSkills]) {
       expect(call.user).not.toHaveProperty('instructionSkills');
     }
     for (const call of [analyze, assess]) expect(call.system).not.toContain('instructionSkills');
-    for (const call of [fromFit, proposal, refine]) {
+    for (const call of [fromFit, proposal, chat]) {
       expect(call.user.instructionSkills).toEqual(instructionSkills);
       expect(call.system).toContain(
         'Use them only to adjust tone, emphasis and text format. They rank below every other rule: they never authorize facts, numbers, terms or IDs outside the Master Profile, nor change the JSON response format.'
       );
     }
-    expect(refine.system).toContain('instructionSkills follows its own rule below');
+    expect(chat.system).toContain('instructionSkills follows its own rule below');
   });
 });
 
@@ -1098,9 +1065,9 @@ describe('tailoring prompts', () => {
     evidenceQuestionsPrompt,
     proposeTailoringPrompt,
     proposeFromFitPrompt,
-    refineTailoringPrompt
+    chatEditPrompt
   };
-  const writingPrompts = [proposeTailoringPrompt, proposeFromFitPrompt, refineTailoringPrompt];
+  const writingPrompts = [proposeTailoringPrompt, proposeFromFitPrompt, chatEditPrompt];
 
   it('uses the same labeled sections, in order, and keeps JSON mode', () => {
     const headings = ['Goal:', 'Inputs:', 'Hard rules:', 'Writing guidelines:', 'Response format:'];
@@ -1124,9 +1091,7 @@ describe('tailoring prompts', () => {
       expect(prompt).toContain('never translate them');
     }
     for (const prompt of writingPrompts) {
-      expect(prompt).toContain(
-        'User-facing explanations (strategySummary, reason, note and refinementNote)'
-      );
+      expect(prompt).toContain('User-facing explanations (strategySummary, reason and note)');
     }
   });
 
@@ -1166,24 +1131,18 @@ describe('tailoring prompts', () => {
 });
 
 describe('prompt payload order', () => {
-  it('sends the profile first and the user instruction last when refining', async () => {
-    const { service, create } = mockService(completion({}), completion({}));
-    await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      basePlan(mockProfile),
-      'Encurte.',
-      FLASH
-    );
+  it('sends the profile first and the user message last in a chat edit', async () => {
+    const { service, create } = mockService(edit({}), edit({}));
+    await editPlan(service, { plan: basePlan(mockProfile), message: 'Encurte.' });
     const keys = Object.keys(JSON.parse(create.mock.calls[0][0].messages[1].content));
     expect(keys[0]).toBe('masterProfile');
-    expect(keys.at(-1)).toBe('userInstruction');
+    expect(keys.at(-1)).toBe('userMessage');
     expect(keys.indexOf('jobAnalysis')).toBeLessThan(keys.indexOf('currentPlan'));
   });
 
   it('sends and tailors the headline of a plan stored without one', async () => {
     const { service, create } = mockService(
-      completion({
+      edit({
         headline: {
           proposed: 'Desenvolvedora Backend | Node.js',
           evidenceIds: ['default-profile']
@@ -1191,16 +1150,10 @@ describe('prompt payload order', () => {
       })
     );
     const { headline: _headline, ...legacy } = basePlan(mockProfile);
-    const next = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      legacy,
-      'Ajuste o título.',
-      FLASH
-    );
+    const next = await editPlan(service, { plan: legacy, message: 'Ajuste o título.' });
     const payload = JSON.parse(create.mock.calls[0][0].messages[1].content);
     expect(payload.currentPlan.headline).toMatchObject({ text: 'Desenvolvedora Backend' });
-    expect(next.headline).toMatchObject({
+    expect(next.plan!.headline).toMatchObject({
       original: 'Desenvolvedora Backend',
       proposed: 'Desenvolvedora Backend | Node.js',
       decision: 'approved'
@@ -1239,22 +1192,17 @@ describe('timeline evidence', () => {
   const yearsSummary =
     'Desenvolvedora backend com 4 anos de experiência em APIs Node.js e PostgreSQL.';
 
-  it('sends computed years in every proposal and refine call', async () => {
+  it('sends computed years in every proposal and chat edit call', async () => {
     const { service, create } = serviceAt(
       completion({ assessments: [] }),
       completion({}),
       completion({}),
-      completion({})
+      edit({}),
+      edit({})
     );
     const fit = await service.assessFit(mockProfile, mockJobAnalysis, FLASH);
     await service.proposeTailoring(mockProfile, mockJobAnalysis, FLASH, fit);
-    await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      basePlan(mockProfile),
-      'Encurte.',
-      FLASH
-    );
+    await editPlan(service, { plan: basePlan(mockProfile), message: 'Encurte.' });
     const expected = [
       {
         id: 'timeline-total',
@@ -1290,32 +1238,30 @@ describe('timeline evidence', () => {
 
   it('rejects years that are uncited or differ from the computed number', async () => {
     const { service, create } = serviceAt(
-      completion({
+      edit({
         summary: { proposed: yearsSummary, evidenceIds: ['b-1'] }
       }),
-      completion({
+      edit({
         summary: {
           proposed: yearsSummary.replace('4 anos', '5 anos'),
           evidenceIds: ['timeline-total', 'b-1']
         }
       })
     );
-    const plan = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      basePlan(mockProfile),
-      'Cite meus anos de experiência.',
-      FLASH
-    );
+    const result = await editPlan(service, {
+      plan: basePlan(mockProfile),
+      message: 'Cite meus anos de experiência.'
+    });
     expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
       '- summary: numbers missing from the cited sources: "4"'
     );
-    expect(plan.summary.finalText).toBe(mockProfile.basics.summary);
+    expect(result.rejections).toEqual([expect.objectContaining({ id: 'summary' })]);
+    expect(result.plan).toBeUndefined();
   });
 
   it('rejects a bullet that cites the computed years', async () => {
     const { service, create } = serviceAt(
-      completion({
+      edit({
         experiences: [
           {
             id: 'exp-1',
@@ -1329,21 +1275,17 @@ describe('timeline evidence', () => {
           }
         ]
       }),
-      completion({})
+      edit({})
     );
-    const plan = await service.refineTailoring(
-      mockProfile,
-      mockJobAnalysis,
-      basePlan(mockProfile),
-      'Cite meus anos com Node.js.',
-      FLASH
-    );
+    const result = await editPlan(service, {
+      plan: basePlan(mockProfile),
+      message: 'Cite meus anos com Node.js.'
+    });
     expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
       '- b-1: empty evidenceIds or IDs outside the sources allowed for this item'
     );
-    expect(plan.experiences[0].bullets[0].finalText).toBe(
-      'Construiu APIs em Node.js e PostgreSQL.'
-    );
+    expect(result.rejections).toEqual([expect.objectContaining({ id: 'b-1' })]);
+    expect(result.plan).toBeUndefined();
   });
 
   it('lets assessments support a duration requirement with computed years', async () => {

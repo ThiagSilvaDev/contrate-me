@@ -3,10 +3,16 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { vi } from 'vitest';
-import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
+import type {
+  ApplicationDetail,
+  FullProfile,
+  ModelChoice,
+  TailoringPlan
+} from '@contrate-me/shared';
 import { buildApp } from '../app.js';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
+import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
 import type {
   ChatEditContext,
@@ -23,6 +29,8 @@ export interface TestAppContext {
   pdfExporter: PdfExporter;
   deepseek: DeepSeekClientInterface;
   scraper: JobScraperService;
+  /** The steps the chat runs, for tests that need one of them alone. */
+  applications: ApplicationService;
   cleanup: () => Promise<void>;
 }
 
@@ -199,21 +207,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     chatQuestion: vi.fn(async ({ plan, message }: ChatTurnContext) => ({
       reply: 'Resposta da IA.',
       ...(plan && /encurt/i.test(message) ? { suggestedEdit: 'Encurte o resumo.' } : {})
-    })),
-    refineTailoring: vi.fn(
-      async (
-        _profile: FullProfile,
-        _analysis,
-        currentPlan: TailoringPlan,
-        instruction: string
-      ) => ({
-        ...currentPlan,
-        refinementHistory: [
-          ...currentPlan.refinementHistory,
-          { instruction, appliedAt: new Date().toISOString(), note: 'Ajustado com sucesso' }
-        ]
-      })
-    )
+    }))
   };
 
   const scraper = new JobScraperService();
@@ -223,6 +217,13 @@ export async function createTestApp(): Promise<TestAppContext> {
   }));
   const { app, dbHandle } = buildApp({ config, deepseek, scraper, pdfExporter });
   await app.ready();
+  const applications = new ApplicationService({
+    db: dbHandle.db,
+    config,
+    scraper,
+    deepseek,
+    pdfExporter
+  });
 
   const cleanup = async (): Promise<void> => {
     await app.close();
@@ -237,8 +238,21 @@ export async function createTestApp(): Promise<TestAppContext> {
     pdfExporter,
     deepseek,
     scraper,
+    applications,
     cleanup
   };
+}
+
+/** The id at the end of an `/api/applications/:id` path. */
+export const idOf = (path: string): string => path.split('/').at(-1)!;
+
+/** Stores a first draft without the chat, as applications from before it have. */
+export async function propose(
+  applications: ApplicationService,
+  id: string,
+  input: Partial<ModelChoice> = {}
+): Promise<ApplicationDetail> {
+  return applications.saveProposal(id, await applications.draftProposal(id, input));
 }
 
 export async function populateTestProfile(app: FastifyInstance): Promise<FullProfile> {

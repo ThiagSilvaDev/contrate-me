@@ -54,8 +54,7 @@ export type AiStep =
   | 'polishEvidenceAnswer'
   | 'proposeTailoring'
   | 'chatEdit'
-  | 'chatQuestion'
-  | 'refineTailoring';
+  | 'chatQuestion';
 
 /**
  * The `auto` option: Sol only where judgment decides the result and the step runs
@@ -69,8 +68,7 @@ export const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
   polishEvidenceAnswer: { model: 'deepseek-flash', reasoning: 'low' },
   proposeTailoring: { model: 'gpt-6.2-sol', reasoning: 'high' },
   chatEdit: { model: 'deepseek-flash', reasoning: 'high' },
-  chatQuestion: { model: 'deepseek-flash', reasoning: 'high' },
-  refineTailoring: { model: 'deepseek-flash', reasoning: 'high' }
+  chatQuestion: { model: 'deepseek-flash', reasoning: 'high' }
 };
 
 /** The model a step runs with under the user's choice. */

@@ -1,11 +1,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
-import { buildApp } from '../app.js';
-import type { AppConfig } from '../config.js';
 import { createDatabase, type DatabaseHandle } from '../db/client.js';
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import {
@@ -22,8 +19,6 @@ import {
   sanitizeFilename
 } from '../services/artifact-storage.js';
 import { parseJobAnalysis } from '../repositories/application-repository.js';
-import type { DeepSeekClientInterface } from '../services/ai/index.js';
-import { JobScraperService } from '../services/scraper/index.js';
 
 describe('repositories and helpers', () => {
   let dbHandle: DatabaseHandle;
@@ -205,160 +200,6 @@ describe('repositories and helpers', () => {
       expect(httpErr.statusCode).toBe(400);
       expect(httpErr.message).toBe('Payload inválido');
       expect(httpErr.details).toBeDefined();
-    }
-  });
-
-  it('streams SSE events on generate and preserves JSON 404/400 error contracts', async () => {
-    const config: AppConfig = {
-      port: 0,
-      host: '127.0.0.1',
-      databasePath: ':memory:',
-      artifactsDir: tempDir,
-      deepseekApiKey: 'sk-test',
-      deepseekBaseUrl: 'https://api.deepseek.com',
-      openaiApiKey: '',
-      openaiBaseUrl: 'https://api.openai.com/v1',
-      deepseekDefaultModel: 'deepseek-flash',
-      deepseekDefaultReasoning: 'off'
-    };
-
-    const deepseek: DeepSeekClientInterface = {
-      analyzeJob: vi.fn(async () => ({
-        title: 'Dev',
-        company: 'Acme',
-        location: 'Remoto',
-        seniority: 'Pleno',
-        summary: 'API em Node.js e TypeScript.',
-        mustHaveRequirements: [{ text: 'TypeScript' }],
-        niceToHaveRequirements: [],
-        eligibility: [],
-        keywords: ['TypeScript'],
-        technologies: ['TypeScript', 'Node.js'],
-        responsibilities: ['Desenvolver APIs']
-      })),
-      assessFit: vi.fn(async (profile: FullProfile) => ({
-        matchScore: 83,
-        strategySummary: 'Destacar TypeScript e Node.js.',
-        assessedAt: new Date().toISOString(),
-        requirements: [
-          {
-            id: 'requirement-1',
-            text: 'TypeScript',
-            priority: 'required' as const,
-            status: 'supported' as const,
-            evidenceIds: profile.experiences.slice(0, 1).map(({ id }) => id),
-            focus: 'normal' as const,
-            note: 'TypeScript na experiência atual.'
-          },
-          {
-            id: 'requirement-2',
-            text: 'Docker',
-            priority: 'preferred' as const,
-            status: 'missing' as const,
-            evidenceIds: [],
-            focus: 'normal' as const,
-            note: ''
-          }
-        ]
-      })),
-      proposeTailoring: vi.fn(
-        async (profile: FullProfile): Promise<TailoringPlan> => ({
-          matchScore: 88,
-          strengths: ['TypeScript'],
-          gaps: [],
-          strategySummary: 'Resumo',
-          summary: {
-            included: true,
-            original: profile.basics.summary,
-            proposed: 'Resumo adaptado',
-            reason: 'Foco',
-            decision: 'approved',
-            finalText: 'Resumo adaptado'
-          },
-          experiences: [],
-          projects: [],
-          skillCategories: [],
-          selectedEducationIds: [],
-          selectedCertificationIds: [],
-          selectedLanguageIds: [],
-          refinementHistory: []
-        })
-      ),
-      askEvidenceQuestions: vi.fn(async () => []),
-      polishEvidenceAnswer: vi.fn(async () => ({
-        kind: 'none' as const,
-        text: '',
-        note: '',
-        createdAt: ''
-      })),
-      chatEdit: vi.fn(),
-      chatQuestion: vi.fn(),
-      refineTailoring: vi.fn(async (_p, _a, plan: TailoringPlan) => plan)
-    };
-
-    const built = buildApp({
-      config,
-      deepseek,
-      scraper: new JobScraperService(),
-      pdfExporter: async () => ({ buffer: Buffer.from('%PDF-1.4 sse'), pageCount: 1 })
-    });
-    await built.app.ready();
-
-    try {
-      // Validation error includes flattened details
-      const invalidRes = await built.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: {}
-      });
-      expect(invalidRes.statusCode).toBe(400);
-      expect(invalidRes.json().error).toBe('Dados inválidos');
-      expect(invalidRes.json().details).toBeDefined();
-
-      // Missing application returns JSON 404 even when Accept requests SSE
-      const missingRes = await built.app.inject({
-        method: 'POST',
-        url: '/api/applications/missing-id/generate',
-        headers: { accept: 'text/event-stream' },
-        payload: {}
-      });
-      expect(missingRes.statusCode).toBe(404);
-      expect(missingRes.json()).toEqual({ error: 'Candidatura não encontrada' });
-
-      // Valid SSE stream emits preparing -> rendering -> compiling -> completed
-      const created = await built.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: {
-          rawJobText:
-            'Vaga para pessoa desenvolvedora TypeScript e Node.js com foco em APIs escaláveis e testes automatizados.'
-        }
-      });
-      const appId = created.json().id as string;
-      await built.app.inject({
-        method: 'POST',
-        url: `/api/applications/${appId}/propose`,
-        payload: {}
-      });
-
-      const sseRes = await built.app.inject({
-        method: 'POST',
-        url: `/api/applications/${appId}/generate`,
-        headers: { accept: 'text/event-stream' },
-        payload: { densityPreset: 'normal' }
-      });
-      expect(sseRes.statusCode).toBe(200);
-      expect(sseRes.headers['content-type']).toContain('text/event-stream');
-
-      const events = sseRes.body
-        .split('\n\n')
-        .filter((chunk) => chunk.startsWith('data: '))
-        .map((chunk) => JSON.parse(chunk.slice('data: '.length)));
-      expect(events[0].stage).toBe('preparing');
-      expect(events.at(-1).stage).toBe('completed');
-      expect(events.at(-1).application.status).toBe('generated');
-    } finally {
-      await built.app.close();
     }
   });
 });

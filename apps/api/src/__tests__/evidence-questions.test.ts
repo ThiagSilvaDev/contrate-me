@@ -11,7 +11,7 @@ import {
   validateEvidenceSuggestion,
   type RawEvidenceQuestion
 } from '../services/ai/index.js';
-import { createTestApp, populateTestProfile, type TestAppContext } from './test-helpers.js';
+import { createTestApp, idOf, populateTestProfile, type TestAppContext } from './test-helpers.js';
 
 const profile: FullProfile = {
   basics: {
@@ -255,34 +255,29 @@ describe('evidence questions routes', () => {
     const category = profile.skillCategories[0]!;
     const path = await createApplication();
 
-    const early = await ctx.app.inject({ method: 'POST', url: `${path}/evidence-questions` });
-    expect(early.statusCode).toBe(400);
+    await expect(ctx.applications.generateEvidenceQuestions(idOf(path), {})).rejects.toMatchObject({
+      statusCode: 400
+    });
     expect(ctx.deepseek.askEvidenceQuestions).not.toHaveBeenCalled();
 
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    const generated = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/evidence-questions`,
-      payload: { model: 'deepseek-flash', reasoning: 'high' }
+    await ctx.applications.assessFit(idOf(path), {});
+    const generated = await ctx.applications.generateEvidenceQuestions(idOf(path), {
+      model: 'deepseek-flash',
+      reasoning: 'high'
     });
-    expect(generated.statusCode).toBe(200);
-    expect(generated.json().evidenceQuestions.questions).toHaveLength(2);
+    expect(generated.evidenceQuestions!.questions).toHaveLength(2);
     const call = vi.mocked(ctx.deepseek.askEvidenceQuestions).mock.calls[0]!;
     expect(call[2].requirements.map(({ id }) => id)).toEqual(['requirement-1', 'requirement-2']);
     expect(call[3]).toEqual({ model: 'deepseek-flash', reasoning: 'high' });
 
-    const answered = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/evidence-questions/question-1`,
-      payload: { answer: 'Sim, na Acme para empacotar as APIs.' }
-    });
-    expect(answered.statusCode).toBe(200);
-    const missing = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/evidence-questions/question-9`,
-      payload: { answer: 'x' }
-    });
-    expect(missing.statusCode).toBe(404);
+    ctx.applications.saveEvidenceAnswer(
+      idOf(path),
+      'question-1',
+      'Sim, na Acme para empacotar as APIs.'
+    );
+    expect(() => ctx.applications.saveEvidenceAnswer(idOf(path), 'question-9', 'x')).toThrow(
+      expect.objectContaining({ statusCode: 404 })
+    );
 
     const reloaded = await ctx.app.inject({ method: 'GET', url: path });
     expect(reloaded.json().evidenceQuestions.questions[0]).toMatchObject({
@@ -339,7 +334,7 @@ describe('evidence questions routes', () => {
     expect(after.json().skillCategories[0].skills).toEqual([...category.skills, 'Kubernetes']);
 
     // Regenerating keeps the answers given to the same questions.
-    await ctx.app.inject({ method: 'POST', url: `${path}/evidence-questions`, payload: {} });
+    await ctx.applications.generateEvidenceQuestions(idOf(path), {});
     const regenerated = await ctx.app.inject({ method: 'GET', url: path });
     expect(regenerated.json().evidenceQuestions.questions[0]).toMatchObject({
       answer: 'Sim, na Acme para empacotar as APIs.',
@@ -351,11 +346,10 @@ describe('evidence questions routes', () => {
   it('keeps the id of a repeated question and never reuses an id for a new one', async () => {
     await populateTestProfile(ctx.app);
     const path = await createApplication();
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
+    await ctx.applications.assessFit(idOf(path), {});
     const generate = async () => {
-      const url = `${path}/evidence-questions`;
-      const res = await ctx.app.inject({ method: 'POST', url, payload: {} });
-      return res.json().evidenceQuestions.questions as { id: string; question: string }[];
+      const detail = await ctx.applications.generateEvidenceQuestions(idOf(path), {});
+      return detail.evidenceQuestions!.questions;
     };
     const first = await generate();
     expect(first.map(({ id }) => id)).toEqual(['question-1', 'question-2']);
@@ -372,23 +366,14 @@ describe('evidence questions routes', () => {
   it('polishes an answer into a suggestion without touching the profile', async () => {
     const profile = await populateTestProfile(ctx.app);
     const path = await createApplication();
-    await ctx.app.inject({ method: 'POST', url: `${path}/assess`, payload: {} });
-    await ctx.app.inject({ method: 'POST', url: `${path}/evidence-questions`, payload: {} });
+    await ctx.applications.assessFit(idOf(path), {});
+    await ctx.applications.generateEvidenceQuestions(idOf(path), {});
 
-    const empty = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/evidence-questions/question-2/polish`,
-      payload: { answer: '   ' }
+    const polished = await ctx.applications.polishEvidenceAnswer(idOf(path), 'question-2', {
+      answer: 'Cerca de 10 mil usuários por dia.',
+      model: 'deepseek-flash'
     });
-    expect(empty.statusCode).toBe(400);
-
-    const polished = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/evidence-questions/question-2/polish`,
-      payload: { answer: 'Cerca de 10 mil usuários por dia.', model: 'deepseek-flash' }
-    });
-    expect(polished.statusCode).toBe(200);
-    const question = polished.json().evidenceQuestions.questions[1];
+    const question = polished.evidenceQuestions!.questions[1];
     expect(question).toMatchObject({
       answer: 'Cerca de 10 mil usuários por dia.',
       suggestion: { kind: 'bullet', recordId: profile.experiences[0]!.id }
@@ -402,19 +387,16 @@ describe('evidence questions routes', () => {
     );
 
     // Changing the answer drops the suggestion made from the old one.
-    const edited = await ctx.app.inject({
-      method: 'PATCH',
-      url: `${path}/evidence-questions/question-2`,
-      payload: { answer: 'Cerca de 20 mil usuários por dia.' }
-    });
-    expect(edited.json().evidenceQuestions.questions[1].suggestion).toBeUndefined();
+    const edited = ctx.applications.saveEvidenceAnswer(
+      idOf(path),
+      'question-2',
+      'Cerca de 20 mil usuários por dia.'
+    );
+    expect(edited.evidenceQuestions!.questions[1].suggestion).toBeUndefined();
 
-    const missing = await ctx.app.inject({
-      method: 'POST',
-      url: `${path}/evidence-questions/question-9/polish`,
-      payload: { answer: 'x' }
-    });
-    expect(missing.statusCode).toBe(404);
+    await expect(
+      ctx.applications.polishEvidenceAnswer(idOf(path), 'question-9', { answer: 'x' })
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 

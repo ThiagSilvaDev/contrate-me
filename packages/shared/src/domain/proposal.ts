@@ -1,7 +1,5 @@
 import type { ProposalDecision, SkillCategoryProposal } from '../schemas/application.js';
 
-export const NO_REFINEMENT_CHANGES_NOTE = 'Nenhuma alteração aplicável ao plano.';
-
 export interface ProposalTextItem {
   original: string;
   proposed?: string;

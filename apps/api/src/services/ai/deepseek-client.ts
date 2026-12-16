@@ -4,12 +4,10 @@ import {
   JobAnalysisSchema,
   MAX_JOB_TEXT_LENGTH,
   MODEL_INFO,
-  NO_REFINEMENT_CHANGES_NOTE,
   PROVIDER_LABELS,
   applyResumeEdits,
   stepModel,
   normalizeLookupKey,
-  fitFromPlan,
   planContentSize,
   planFitFields,
   planHeadline,
@@ -73,11 +71,9 @@ import {
   assessFitPrompt,
   noChatChangesFeedback,
   evidenceQuestionsPrompt,
-  noRefinementChangesFeedback,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,
-  refineTailoringPrompt,
   rejectedRewritesFeedback
 } from './prompts.js';
 import {
@@ -87,9 +83,6 @@ import {
   splitJobConditions
 } from './requirement-scoring.js';
 import { profileTimeline, timelineEvidence } from './timeline.js';
-
-const DISCARDED_REWRITES_NOTE =
-  'Algumas reescritas foram mantidas como estavam por falta de evidência no perfil.';
 
 /**
  * Job terms a rewrite may use only when its cited evidence already has them.
@@ -333,17 +326,6 @@ export interface DeepSeekClientInterface {
   chatEdit(input: ChatEditContext, model: ModelChoice): Promise<ChatEditResult>;
   /** Answers a question in the chat; it never changes anything. */
   chatQuestion(input: ChatTurnContext, model: ModelChoice): Promise<ChatQuestionResult>;
-  refineTailoring(
-    profile: FullProfile,
-    jobAnalysis: JobAnalysis,
-    currentPlan: TailoringPlan,
-    userInstruction: string,
-    model: ModelChoice,
-    fit?: FitAssessment,
-    requirementIds?: string[],
-    size?: ResumeSizeTarget,
-    instructionSkills?: PromptInstructionSkill[]
-  ): Promise<TailoringPlan>;
 }
 
 export function extractJsonString(raw: string): string {
@@ -978,104 +960,6 @@ export class DeepSeekService implements DeepSeekClientInterface {
       reply: data.reply,
       // Before the first draft there is nothing to edit.
       ...(data.suggestedEdit && input.plan ? { suggestedEdit: data.suggestedEdit } : {})
-    };
-  }
-
-  /**
-   * Patches the current plan from a user instruction. The diagnosis is read-only
-   * context here: rewording the resume never changes what the profile proves.
-   */
-  async refineTailoring(
-    profile: FullProfile,
-    jobAnalysis: JobAnalysis,
-    storedPlan: TailoringPlan,
-    userInstruction: string,
-    model: ModelChoice,
-    fit?: FitAssessment,
-    requirementIds: string[] = [],
-    size?: ResumeSizeTarget,
-    instructionSkills: PromptInstructionSkill[] = []
-  ): Promise<TailoringPlan> {
-    // Plans stored before the headline proposal get their headline item first.
-    const currentPlan = withPlanHeadline(storedPlan, profile.basics);
-    // Edits made for this application (role, company, dates…) are the facts this résumé states.
-    const masterProfile = projectProfile(applyResumeEdits(profile, currentPlan.resumeEdits));
-    const requirements = (
-      fit?.requirements ??
-      fitFromPlan(currentPlan)?.requirements ??
-      jobRequirements(jobAnalysis).map((req) => ({
-        ...req,
-        status: 'missing' as const,
-        evidenceIds: []
-      }))
-    ).map(({ id, text, priority, status, evidenceIds }) => ({
-      id,
-      text,
-      priority,
-      status,
-      evidenceIds
-    }));
-    const targetRequirementIds = requirements
-      .filter(({ id }) => requirementIds.includes(id))
-      .map(({ id }) => id);
-    const timeline = this.timelineEvidence(masterProfile, jobAnalysis);
-    const applyPatch = (plan: TailoringPlan, patch: PlanPatch, rejections?: RewriteRejection[]) =>
-      applyPlanPatch(plan, patch, masterProfile, jobTerms(jobAnalysis), rejections, timeline);
-    const original = comparable(currentPlan);
-
-    const { data, reasoningContent, previous } = await this.completeJson(
-      'refineTailoring',
-      model,
-      refineTailoringPrompt,
-      JSON.stringify({
-        masterProfile,
-        jobAnalysis,
-        timelineEvidence: timeline,
-        requirements,
-        ...(targetRequirementIds.length ? { targetRequirementIds } : {}),
-        currentPlan: currentPlanPayload(currentPlan, masterProfile),
-        resumeSize: resumeSize(currentPlan, size),
-        ...instructionSkillsField(instructionSkills),
-        userInstruction
-      }),
-      planPatchSchema,
-      (patch) => {
-        const rejections: RewriteRejection[] = [];
-        const changed = comparable(applyPatch(currentPlan, patch, rejections)) !== original;
-        if (rejections.length) return rejectedRewrites(rejections);
-        return changed ? undefined : { reason: 'no_changes', message: noRefinementChangesFeedback };
-      }
-    );
-
-    // A corrected answer applies over the first one, keeping its accepted changes.
-    const firstRejections: RewriteRejection[] = [];
-    const start = previous ? applyPatch(currentPlan, previous, firstRejections) : currentPlan;
-    const rejections: RewriteRejection[] = [];
-    const next = applyPatch(start, data, rejections);
-    const retried = proposedIds(data);
-    const discarded = new Set(
-      [...firstRejections.filter(({ id }) => !retried.has(id)), ...rejections].map(({ id }) => id)
-    );
-    const changed = comparable(next) !== original;
-    const note =
-      data.refinementNote?.trim() ||
-      previous?.refinementNote?.trim() ||
-      'Alterações aplicadas ao plano.';
-    return {
-      ...(changed ? next : currentPlan),
-      reasoningContent: changed ? reasoningContent : currentPlan.reasoningContent,
-      refinementHistory: [
-        ...currentPlan.refinementHistory,
-        {
-          instruction: userInstruction,
-          appliedAt: new Date().toISOString(),
-          note: changed
-            ? discarded.size
-              ? `${note} ${DISCARDED_REWRITES_NOTE}`
-              : note
-            : NO_REFINEMENT_CHANGES_NOTE
-        }
-      ]
     };
   }
 }

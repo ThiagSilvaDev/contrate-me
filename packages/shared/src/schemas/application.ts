@@ -300,23 +300,6 @@ export const CreateApplicationInputSchema = z.preprocess(
     })
 );
 
-/** Optional per-request model choice; omitted fields fall back to the application's. */
-const ModelChoiceInputSchema = z.object({
-  model: AiModelSchema.optional(),
-  reasoning: ReasoningEffortSchema.optional()
-});
-
-export const ProposeTailoringInputSchema = z.preprocess(
-  withLegacyReasoning,
-  ModelChoiceInputSchema
-);
-
-export const AssessFitInputSchema = z.preprocess(withLegacyReasoning, ModelChoiceInputSchema);
-
-export const SaveFitFocusInputSchema = z.object({
-  focus: z.record(z.string(), RequirementFocusSchema)
-});
-
 /** Upper bound of evidence questions kept per generation. */
 export const MAX_EVIDENCE_QUESTIONS = 8;
 export const MAX_EVIDENCE_ANSWER_LENGTH = 2000;
@@ -376,27 +359,6 @@ export const EvidenceQuestionSetSchema = z.object({
   generatedAt: z.string()
 });
 
-export const GenerateEvidenceQuestionsInputSchema = z.preprocess(
-  withLegacyReasoning,
-  ModelChoiceInputSchema
-);
-
-export const SaveEvidenceAnswerInputSchema = z.object({
-  answer: z.string().max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
-});
-
-/** Saves the answer and asks the AI to polish it into a bullet or a skill. */
-export const PolishEvidenceAnswerInputSchema = z.preprocess(
-  withLegacyReasoning,
-  ModelChoiceInputSchema.extend({
-    answer: z
-      .string()
-      .trim()
-      .min(1, 'Escreva sua resposta antes de enviar.')
-      .max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
-  })
-);
-
 /**
  * Adds the user's (edited) answer to the Master Profile: as a new bullet of an
  * experience or project, or as a skill of an existing category.
@@ -417,20 +379,6 @@ export const AddEvidenceAnswerInputSchema = z.discriminatedUnion('target', [
       .max(MAX_SKILL_LENGTH, `A habilidade deve ter no máximo ${MAX_SKILL_LENGTH} caracteres.`)
   })
 ]);
-
-export const RefineTailoringInputSchema = z.preprocess(
-  withLegacyReasoning,
-  ModelChoiceInputSchema.extend({
-    instruction: z.string().trim().min(3, 'Descreva a instrução de ajuste').max(1500),
-    /** Diagnosis requirements the instruction asks to highlight. */
-    requirementIds: z.array(z.string()).max(100).optional()
-  })
-);
-
-export const GenerateApplicationInputSchema = z.preprocess(
-  withLegacyReasoning,
-  ModelChoiceInputSchema.extend({ densityPreset: DensityPresetSchema.optional() })
-);
 
 export const ApplicationOutcomeSchema = z.enum(['rejected', 'no_response', 'withdrawn']);
 export const ApplicationTrackingStatusSchema = z.enum([
@@ -540,7 +488,6 @@ export type GenerateProgressEvent = z.infer<typeof GenerateProgressEventSchema>;
 export type EvidenceQuestion = z.infer<typeof EvidenceQuestionSchema>;
 export type EvidenceQuestionSet = z.infer<typeof EvidenceQuestionSetSchema>;
 export type EvidenceSuggestion = z.infer<typeof EvidenceSuggestionSchema>;
-export type PolishEvidenceAnswerInput = z.infer<typeof PolishEvidenceAnswerInputSchema>;
 export type AddEvidenceAnswerInput = z.infer<typeof AddEvidenceAnswerInputSchema>;
 
 /** Response of adding an answer: the updated application and Master Profile. */
