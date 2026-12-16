@@ -45,7 +45,7 @@ interface Payload {
   jobAnalysis: JobAnalysis;
   masterProfile: ProjectedProfile;
   requirements?: Requirement[];
-  evidenceQuestions?: { id: string; answer: string }[];
+  evidenceQuestions?: { id: string; question: string; answer: string }[];
   currentPlan?: { summary: { text: string }; experiences: PlanRecord[]; projects: PlanRecord[] };
   references?: { itemId: string }[];
   question: { recordId?: string };
@@ -79,7 +79,7 @@ const KNOWN_TECHNOLOGIES = [
 ];
 
 const HELP =
-  'Modo de teste: nenhuma IA foi chamada. Experimente "encurte o resumo", "oculte um item", "pode seguir", "refaça o rascunho", "reavalie", "faça mais perguntas" ou "gere o pdf". Para simular problemas, use /erro, /invalido ou /lento.';
+  'Modo de teste: nenhuma IA foi chamada. Experimente "encurte o resumo", "oculte um item", "deixe mais impressionante" (parte é recusada), "pode seguir", "refaça o rascunho", "reavalie", "faça mais perguntas" ou "gere o pdf". Para simular problemas, use /erro, /invalido ou /lento.';
 
 function analyzeJob({ jobDescription }: Payload) {
   const lines = jobDescription
@@ -91,7 +91,7 @@ function analyzeJob({ jobDescription }: Payload) {
   const required = Math.max(1, Math.ceil(technologies.length * 0.7));
   return {
     title: (lines[0] ?? 'Vaga de teste').slice(0, 80),
-    company: 'Empresa de Teste',
+    company: /^Empresa:\s*(.+)$/m.exec(jobDescription)?.[1]?.trim() ?? 'Empresa de Teste',
     location: 'Remoto',
     seniority: 'Pleno',
     summary: 'Análise simulada pelo modo de teste.',
@@ -177,7 +177,22 @@ function shorten(text: string): string | undefined {
   const words = text.trim().split(/\s+/);
   if (words.length < 4) return undefined;
   const half = words.slice(0, Math.ceil(words.length / 2)).join(' ');
-  return `${half.replace(/[.,;:]+$/, '')}.`;
+  // Do not end on a dangling connector ("interfaces web e").
+  return `${half.replace(/(?:[\s.,;:]+(?:e|ou|de|da|do|em|com|para))*[\s.,;:]*$/i, '')}.`;
+}
+
+/** Answers written after the prefix that "Responder" puts in the message box. */
+function quotedAnswers(message: string, questions: { id: string; question: string }[]) {
+  const parts = message.split(/Sobre a pergunta \d+ \(“(.*?)”\):/);
+  const answers: { questionId: string; answer: string }[] = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    // By text: the number is the position in the card, which may list only some questions.
+    const quoted = parts[i]!.replace(/…$/, '');
+    const question = questions.find((item) => item.question.startsWith(quoted));
+    const answer = parts[i + 1]?.trim();
+    if (question && answer) answers.push({ questionId: question.id, answer });
+  }
+  return answers;
 }
 
 function edit({ currentPlan, masterProfile, references = [] }: Payload, message: string) {
@@ -196,6 +211,22 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
     [group]: [{ id: recordId, bullets: [{ id, ...change }] }]
   });
 
+  const { basics, skillCategories, experiences } = masterProfile;
+  const summaryEvidence = [basics, ...skillCategories, ...experiences].map(({ id }) => id);
+
+  if (/impressionante/i.test(message)) {
+    // One change the evidence guard accepts and one it refuses.
+    const inflated = target ?? bullets[0];
+    const proposed = shorten(currentPlan.summary.text);
+    if (!inflated || !proposed) return undefined;
+    return {
+      summary: { proposed, evidenceIds: summaryEvidence },
+      ...patchBullet(inflated, {
+        proposed: `${inflated.text} Reduziu os custos em 80% com Kubernetes.`,
+        evidenceIds: [inflated.id]
+      })
+    };
+  }
   if (/ocult|remov|tir[ea]/i.test(message)) {
     const hidden = target ?? bullets.at(-1);
     return hidden && patchBullet(hidden, { included: false, reason: 'Ocultado a pedido.' });
@@ -204,9 +235,8 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
     const proposed = shorten(target?.text ?? currentPlan.summary.text);
     if (!proposed) return undefined;
     if (target) return patchBullet(target, { proposed, evidenceIds: [target.id] });
-    const { basics, skillCategories } = masterProfile;
     return {
-      summary: { proposed, evidenceIds: [basics.id, ...skillCategories.map(({ id }) => id)] }
+      summary: { proposed, evidenceIds: summaryEvidence }
     };
   }
   return undefined;
@@ -215,6 +245,12 @@ function edit({ currentPlan, masterProfile, references = [] }: Payload, message:
 function chatTurn(payload: Payload) {
   const message = payload.userMessage ?? '';
   const act = (action: string, reply: string, extra: object = {}) => ({ action, reply, ...extra });
+  const answers = quotedAnswers(message, payload.evidenceQuestions ?? []);
+  if (answers.length) {
+    return act('answer', 'Anotei as suas respostas. Diga "pode seguir" para o rascunho.', {
+      answers
+    });
+  }
   if (/pode seguir|rascunho/i.test(message)) return act('draft', 'Vou escrever o rascunho.');
   if (/\b(pdf|word|docx)\b/i.test(message)) return act('generate', 'Vou gerar os arquivos.');
   if (/reavali/i.test(message)) return act('reassess', 'Vou reavaliar o seu perfil.');

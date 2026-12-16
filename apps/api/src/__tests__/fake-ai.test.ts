@@ -94,6 +94,26 @@ describe('Fake AI server', () => {
     ]);
   });
 
+  it('stores the answers written with "Responder" instead of asking again', async () => {
+    const chat = await start();
+    const text = [
+      'Sobre a pergunta 1 (“Você já usou Docker?”): Usei Docker na Empresa Alfa.',
+      'Sobre a pergunta 2 (“Você já usou Go?”): '
+    ].join('\n');
+    const answered = await send(chat, { text });
+    expect(cards(answered, 'questions')).toEqual([]);
+    expect(cards(answered, 'profile_suggestion')).toHaveLength(1);
+  });
+
+  it('shows applied and refused changes of the same edit', async () => {
+    const chat = await start();
+    await send(chat, { command: 'proceed' });
+    const messages = await send(chat, { text: 'Deixe mais impressionante.' });
+    const edited = cards(messages, 'changes')[0]!;
+    expect(edited.changes).toHaveLength(1);
+    expect(edited.rejected).toHaveLength(1);
+  });
+
   it('fails once with /erro, so a retry works, and always with /invalido', async () => {
     const chat = await start();
     expect(cards(await send(chat, { text: '/erro' }), 'error')).toHaveLength(1);
