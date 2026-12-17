@@ -6,11 +6,11 @@ import {
   type FullProfile,
   type TailoringPlan
 } from '@contrate-me/shared';
+import { buildPlan, buildProfile } from './fixtures.js';
 
 function createFullProfile(): FullProfile {
-  return {
+  return buildProfile({
     basics: {
-      id: 'default-profile',
       fullName: 'Marina Silva',
       headline: 'Engenheira de Software Full-Stack',
       email: 'marina@example.com',
@@ -19,8 +19,7 @@ function createFullProfile(): FullProfile {
       linkedinUrl: 'https://linkedin.com/in/marina',
       githubUrl: 'https://github.com/marina',
       portfolioUrl: 'https://marina.dev',
-      summary: 'Engenheira com 6 anos construindo sistemas web escaláveis.',
-      updatedAt: '2026-01-01T00:00:00.000Z'
+      summary: 'Engenheira com 6 anos construindo sistemas web escaláveis.'
     },
     experiences: [
       {
@@ -157,15 +156,12 @@ function createFullProfile(): FullProfile {
         sortOrder: 1
       }
     ]
-  };
+  });
 }
 
 function createPlan(): TailoringPlan {
-  return {
+  return buildPlan({
     matchScore: 84,
-    strengths: [],
-    gaps: [],
-    strategySummary: '',
     headline: {
       included: true,
       original: 'Engenheira de Software Full-Stack',
@@ -290,9 +286,8 @@ function createPlan(): TailoringPlan {
       experiences: {
         'exp-1': { subtitle: 'Plataforma Financeira' }
       }
-    },
-    refinementHistory: []
-  };
+    }
+  });
 }
 
 describe('buildResumeDataFromProfile', () => {
@@ -369,27 +364,7 @@ describe('buildResumeDataFromPlan', () => {
 
 describe('estimateResumePages', () => {
   it('returns 0 for an empty résumé', () => {
-    const empty = buildResumeDataFromProfile({
-      basics: {
-        id: 'default-profile',
-        fullName: '',
-        headline: '',
-        email: '',
-        phone: '',
-        location: '',
-        linkedinUrl: '',
-        githubUrl: '',
-        portfolioUrl: '',
-        summary: '',
-        updatedAt: ''
-      },
-      experiences: [],
-      projects: [],
-      educations: [],
-      skillCategories: [],
-      certifications: [],
-      languages: []
-    });
+    const empty = buildResumeDataFromProfile(buildProfile());
     expect(estimateResumePages(empty)).toBe(0);
   });
 

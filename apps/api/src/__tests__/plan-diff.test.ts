@@ -6,21 +6,9 @@ import {
   type FullProfile,
   type TailoringPlan
 } from '@contrate-me/shared';
+import { buildPlan, planText as text } from './fixtures.js';
 
-const text = (value: string, included = true) => ({
-  included,
-  original: value,
-  proposed: value,
-  finalText: value,
-  decision: 'approved' as const,
-  reason: ''
-});
-
-const plan: TailoringPlan = {
-  matchScore: 80,
-  strengths: [],
-  gaps: [],
-  strategySummary: '',
+const plan = buildPlan({
   summary: text('Resumo original.'),
   headline: { ...text('Dev'), included: true },
   experiences: [
@@ -37,7 +25,6 @@ const plan: TailoringPlan = {
       ]
     }
   ],
-  projects: [],
   skillCategories: [
     {
       id: 'sk-1',
@@ -49,11 +36,8 @@ const plan: TailoringPlan = {
       reason: ''
     }
   ],
-  selectedEducationIds: ['edu-1'],
-  selectedCertificationIds: [],
-  selectedLanguageIds: [],
-  refinementHistory: []
-};
+  selectedEducationIds: ['edu-1']
+});
 
 const profile = {
   educations: [{ id: 'edu-1', degree: 'Bacharelado', fieldOfStudy: 'Computação' }],

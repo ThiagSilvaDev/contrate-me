@@ -20,6 +20,7 @@ import type {
   DeepSeekClientInterface
 } from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
+import { buildPlan, FIXED_TIMESTAMP } from './fixtures.js';
 
 export interface TestAppContext {
   app: FastifyInstance;
@@ -67,7 +68,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     assessFit: vi.fn(async (profile: FullProfile) => ({
       matchScore: 83,
       strategySummary: 'Destacar TypeScript e Node.js.',
-      assessedAt: new Date().toISOString(),
+      assessedAt: FIXED_TIMESTAMP,
       requirements: [
         {
           id: 'requirement-1',
@@ -113,71 +114,70 @@ export async function createTestApp(): Promise<TestAppContext> {
         text: 'Conteinerizou a API com Docker para padronizar o deploy.',
         recordId: question.recordId ?? profile.experiences[0]?.id,
         note: 'Virou bullet na experiência citada.',
-        createdAt: '2026-01-01T00:00:00.000Z'
+        createdAt: FIXED_TIMESTAMP
       })
     ),
     proposeTailoring: vi.fn(
-      async (profile: FullProfile): Promise<TailoringPlan> => ({
-        matchScore: 91,
-        strengths: ['Experiência sólida em TypeScript e Node.js'],
-        gaps: [],
-        strategySummary: 'Focar nos resultados de performance e Docker.',
-        summary: {
-          included: true,
-          original: profile.basics.summary,
-          proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
-          reason: 'Alinhado à vaga',
-          decision: 'approved',
-          finalText: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.'
-        },
-        experiences: profile.experiences.map((exp) => ({
-          id: exp.id,
-          company: exp.company,
-          role: exp.role,
-          period: `${exp.startDate} – ${exp.isCurrent ? 'Atual' : exp.endDate}`,
-          included: true,
-          reason: 'Experiência relevante',
-          bullets: exp.bullets.map((b) => ({
-            id: b.id,
-            original: b.content,
-            proposed: `${b.content} (adaptado)`,
-            reason: 'Destaque ATS',
+      async (profile: FullProfile): Promise<TailoringPlan> =>
+        buildPlan({
+          matchScore: 91,
+          strengths: ['Experiência sólida em TypeScript e Node.js'],
+          strategySummary: 'Focar nos resultados de performance e Docker.',
+          summary: {
             included: true,
-            decision: 'approved' as const,
-            finalText: `${b.content} (adaptado)`
-          }))
-        })),
-        projects: profile.projects.map((proj) => ({
-          id: proj.id,
-          name: proj.name,
-          techStack: proj.techStack,
-          period: `${proj.startDate} – ${proj.isCurrent ? 'Atual' : proj.endDate}`,
-          included: true,
-          reason: 'Projeto relevante',
-          bullets: proj.bullets.map((b) => ({
-            id: b.id,
-            original: b.content,
-            proposed: `${b.content} (adaptado)`,
-            reason: 'Destaque projeto',
+            original: profile.basics.summary,
+            proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
+            reason: 'Alinhado à vaga',
+            decision: 'approved',
+            finalText: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.'
+          },
+          experiences: profile.experiences.map((exp) => ({
+            id: exp.id,
+            company: exp.company,
+            role: exp.role,
+            period: `${exp.startDate} – ${exp.isCurrent ? 'Atual' : exp.endDate}`,
             included: true,
-            decision: 'approved' as const,
-            finalText: `${b.content} (adaptado)`
-          }))
-        })),
-        skillCategories: profile.skillCategories.map((c) => ({
-          id: c.id,
-          name: c.name,
-          originalSkills: c.skills,
-          proposedSkills: c.skills,
-          finalSkills: c.skills,
-          included: true,
-          reason: 'Relevante'
-        })),
-        selectedEducationIds: profile.educations.map((e) => e.id),
-        selectedCertificationIds: profile.certifications.map((c) => c.id),
-        selectedLanguageIds: profile.languages.map((l) => l.id),
-        refinementHistory: []
-      })
+            reason: 'Experiência relevante',
+            bullets: exp.bullets.map((b) => ({
+              id: b.id,
+              original: b.content,
+              proposed: `${b.content} (adaptado)`,
+              reason: 'Destaque ATS',
+              included: true,
+              decision: 'approved' as const,
+              finalText: `${b.content} (adaptado)`
+            }))
+          })),
+          projects: profile.projects.map((proj) => ({
+            id: proj.id,
+            name: proj.name,
+            techStack: proj.techStack,
+            period: `${proj.startDate} – ${proj.isCurrent ? 'Atual' : proj.endDate}`,
+            included: true,
+            reason: 'Projeto relevante',
+            bullets: proj.bullets.map((b) => ({
+              id: b.id,
+              original: b.content,
+              proposed: `${b.content} (adaptado)`,
+              reason: 'Destaque projeto',
+              included: true,
+              decision: 'approved' as const,
+              finalText: `${b.content} (adaptado)`
+            }))
+          })),
+          skillCategories: profile.skillCategories.map((c) => ({
+            id: c.id,
+            name: c.name,
+            originalSkills: c.skills,
+            proposedSkills: c.skills,
+            finalSkills: c.skills,
+            included: true,
+            reason: 'Relevante'
+          })),
+          selectedEducationIds: profile.educations.map((e) => e.id),
+          selectedCertificationIds: profile.certifications.map((c) => c.id),
+          selectedLanguageIds: profile.languages.map((l) => l.id)
+        })
     ),
     // Edits shorten the summary; any other request is answered without a change.
     chatEdit: vi.fn(async ({ plan, message, questions }: ChatEditContext) => {

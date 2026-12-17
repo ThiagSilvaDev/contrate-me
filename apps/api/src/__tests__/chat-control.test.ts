@@ -47,8 +47,10 @@ const post = (path: string, payload: object = {}) =>
   ctx.app.inject({ method: 'POST', url: path, payload });
 
 describe('Turns that outlive their request', () => {
-  /** Starts an edit that waits until `release` is called. */
-  async function slowEdit() {
+  const EDIT = { text: 'encurte o resumo', intent: 'edit', turnId: TURN_ID };
+
+  /** Makes the next edit wait until `release` is called. */
+  async function gateEdit(): Promise<() => void> {
     await propose(ctx.applications, id);
     const answer = vi.mocked(ctx.deepseek.chatEdit).getMockImplementation()!;
     let release!: () => void;
@@ -57,23 +59,57 @@ describe('Turns that outlive their request', () => {
       await gate;
       return answer(...args);
     });
-    const leave = new AbortController();
-    const request = ctx.app
-      .inject({
-        method: 'POST',
-        url: `/api/applications/${id}/chat`,
-        payload: { text: 'encurte o resumo', intent: 'edit', turnId: TURN_ID },
-        signal: leave.signal
-      })
-      .catch(() => null);
+    return release;
+  }
+
+  /** Starts an edit that waits until `release` is called. */
+  async function slowEdit() {
+    const release = await gateEdit();
+    const request = ctx.app.inject({
+      method: 'POST',
+      url: `/api/applications/${id}/chat`,
+      payload: EDIT
+    });
     await vi.waitFor(() => expect(ctx.deepseek.chatEdit).toHaveBeenCalled());
-    return { release, leave, request };
+    return { release, request };
+  }
+
+  /**
+   * Starts the same edit over a real socket. An injected request with a body ignores its
+   * abort signal, so only closing a real connection is what a page leaving does.
+   */
+  async function slowEditOverSocket() {
+    const release = await gateEdit();
+    const address = await ctx.app.listen({ port: 0, host: '127.0.0.1' });
+    // Holds a function, not the promise itself, which `resolve` would wait for.
+    const opened = new Promise<() => Promise<void>>((resolve) =>
+      ctx.app.server.once('request', (_req, res) => {
+        const closed = new Promise<void>((done) => res.once('close', () => done()));
+        resolve(() => closed);
+      })
+    );
+    const page = new AbortController();
+    void fetch(`${address}/api/applications/${id}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(EDIT),
+      signal: page.signal
+    })
+      .then((response) => response.text())
+      .catch(() => undefined);
+    const responseClosed = await opened;
+    await vi.waitFor(() => expect(ctx.deepseek.chatEdit).toHaveBeenCalled());
+    /** Closes the connection and waits until the server has seen it close. */
+    const leave = async () => {
+      page.abort();
+      await responseClosed();
+    };
+    return { release, leave };
   }
 
   it('goes on after the page leaves, and can be followed again from the start', async () => {
-    const { release, leave } = await slowEdit();
-    leave.abort();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const { release, leave } = await slowEditOverSocket();
+    await leave();
 
     const during = await thread();
     expect(during.activeTurnId).toBe(TURN_ID);

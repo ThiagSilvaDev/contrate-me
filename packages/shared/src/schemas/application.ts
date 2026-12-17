@@ -130,12 +130,6 @@ export const HeadlineProposalSchema = SummaryProposalSchema.extend({
   included: z.literal(true).catch(true)
 });
 
-export const RefinementEntrySchema = z.object({
-  instruction: z.string(),
-  appliedAt: z.string(),
-  note: z.string().default('')
-});
-
 const RequirementAssessmentSchema = z.object({
   text: z.string(),
   priority: z.enum(['required', 'preferred']),
@@ -199,8 +193,7 @@ export const TailoringPlanSchema = z.object({
   selectedCertificationIds: z.array(z.string()).default([]),
   selectedLanguageIds: z.array(z.string()).default([]),
   sectionOrder: z.array(ResumeSectionKeySchema).optional(),
-  resumeEdits: ResumeEditsSchema.optional(),
-  refinementHistory: z.array(RefinementEntrySchema).default([])
+  resumeEdits: ResumeEditsSchema.optional()
 });
 
 export const TailoredResumeDataSchema = z.object({

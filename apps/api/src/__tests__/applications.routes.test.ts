@@ -297,19 +297,27 @@ describe('Applications routes', () => {
     });
     const id = created.json().id as string;
     await propose(ctx.applications, id);
+    // Records when each export starts and ends, so the order shows they never overlap.
+    const exports: string[] = [];
     let finish!: (value: { buffer: Buffer; pageCount: number }) => void;
-    vi.mocked(ctx.pdfExporter).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        })
-    );
+    vi.mocked(ctx.pdfExporter)
+      .mockImplementationOnce(() => {
+        exports.push('first starts');
+        return new Promise((resolve) => {
+          finish = (value) => {
+            exports.push('first ends');
+            resolve(value);
+          };
+        });
+      })
+      .mockImplementationOnce(async () => {
+        exports.push('second starts');
+        return { buffer: Buffer.from('%PDF-1.4 test'), pageCount: 2 };
+      });
     const generate = () => ctx.applications.generate(id, {});
     const first = Promise.resolve(generate());
     await vi.waitFor(() => expect(ctx.pdfExporter).toHaveBeenCalledTimes(1));
     const second = Promise.resolve(generate());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(ctx.pdfExporter).toHaveBeenCalledTimes(1);
 
     finish({ buffer: Buffer.from('%PDF-1.4 first'), pageCount: 1 });
     await first;
@@ -318,6 +326,7 @@ describe('Applications routes', () => {
       hasPdf: true,
       pageCount: 2
     });
+    expect(exports).toEqual(['first starts', 'first ends', 'second starts']);
     const { readdir } = await import('node:fs/promises');
     expect((await readdir(ctx.tempArtifactsDir)).sort()).toEqual([
       expect.stringMatching(/\.docx$/),
@@ -415,20 +424,33 @@ describe('Applications routes', () => {
     );
   });
 
-  it('has no route for the steps the chat runs, so every plan change is a checkpoint', () => {
+  it('has no route for the steps the chat runs, so every plan change is a checkpoint', async () => {
+    // A real application, so a 404 can only mean the route itself is missing.
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/applications',
+      payload: {
+        rawJobText:
+          'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js, Fastify, PostgreSQL e Docker com foco em confiabilidade e escala.'
+      }
+    });
+    const appId = created.json().id as string;
     for (const [method, step] of [
       ['POST', 'assess'],
       ['PATCH', 'fit'],
       ['POST', 'evidence-questions'],
-      ['PATCH', 'evidence-questions/:questionId'],
-      ['POST', 'evidence-questions/:questionId/polish'],
+      ['PATCH', 'evidence-questions/q1'],
+      ['POST', 'evidence-questions/q1/polish'],
       ['POST', 'propose'],
       ['PATCH', 'plan'],
       ['POST', 'refine'],
       ['POST', 'generate'],
       ['GET', 'docx-text']
     ] as const) {
-      expect(ctx.app.hasRoute({ method, url: `/api/applications/:id/${step}` })).toBe(false);
+      const url = `/api/applications/${appId}/${step}`;
+      const response = await ctx.app.inject({ method, url, payload: {} });
+      expect(response.statusCode, `${method} ${step}`).toBe(404);
+      expect(response.json().message, `${method} ${step}`).toBe(`Route ${method}:${url} not found`);
     }
   });
 

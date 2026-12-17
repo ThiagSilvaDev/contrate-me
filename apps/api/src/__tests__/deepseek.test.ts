@@ -27,23 +27,18 @@ import {
   proposeFromFitPrompt,
   proposeTailoringPrompt
 } from '../services/ai/prompts.js';
+import { buildProfile } from './fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
 const FLASH_THINKING: ModelChoice = { model: 'deepseek-flash', reasoning: 'high' };
 
-const mockProfile: FullProfile = {
+const mockProfile = buildProfile({
   basics: {
-    id: 'default-profile',
     fullName: 'Ana Costa',
     headline: 'Desenvolvedora Backend',
     email: 'ana@example.com',
-    phone: '',
     location: 'SP',
-    linkedinUrl: '',
-    githubUrl: '',
-    portfolioUrl: '',
-    summary: 'Desenvolvedora Node.js com 4 anos de experiência.',
-    updatedAt: new Date().toISOString()
+    summary: 'Desenvolvedora Node.js com 4 anos de experiência.'
   },
   experiences: [
     {
@@ -66,7 +61,6 @@ const mockProfile: FullProfile = {
       ]
     }
   ],
-  projects: [],
   educations: [
     {
       id: 'edu-1',
@@ -87,10 +81,8 @@ const mockProfile: FullProfile = {
       skills: ['Node.js', 'PostgreSQL', 'Docker'],
       sortOrder: 0
     }
-  ],
-  certifications: [],
-  languages: []
-};
+  ]
+});
 
 const mockJobAnalysis: JobAnalysis = {
   title: 'Backend Engineer',
@@ -550,9 +542,6 @@ describe('DeepSeekService', () => {
     plan.sectionOrder = ['summary', 'projects'];
     plan.selectedCertificationIds = [];
     plan.reasoningContent = 'raciocínio anterior';
-    plan.refinementHistory = [
-      { instruction: 'histórico anterior', appliedAt: '2025-01-01', note: '' }
-    ];
 
     const { service, create } = mockService(
       edit({
@@ -571,22 +560,22 @@ describe('DeepSeekService', () => {
       }),
       edit({})
     );
-    const refined = await editPlan(service, {
+    const edited = await editPlan(service, {
       profile: profileWithProject,
       plan,
       message: 'Encurte o resumo e remova idiomas.'
     });
-    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
-    expect(refined.plan!.experiences).toEqual(plan.experiences);
-    expect(refined.plan!.projects).toEqual(plan.projects);
-    expect(refined.plan!.skillCategories).toEqual(plan.skillCategories);
-    expect(refined.plan!.selectedEducationIds).toEqual(['edu-1']);
-    expect(refined.plan!.selectedCertificationIds).toEqual([]);
-    expect(refined.plan!.selectedLanguageIds).toEqual([]);
-    expect(refined.plan!.matchScore).toBe(78);
-    expect(refined.plan!.strengths).toEqual(['Node.js']);
-    expect(refined.plan!.sectionOrder).toEqual(plan.sectionOrder);
-    expect(refined.rejections.map(({ id }) => id)).toEqual(['b-1']);
+    expect(edited.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
+    expect(edited.plan!.experiences).toEqual(plan.experiences);
+    expect(edited.plan!.projects).toEqual(plan.projects);
+    expect(edited.plan!.skillCategories).toEqual(plan.skillCategories);
+    expect(edited.plan!.selectedEducationIds).toEqual(['edu-1']);
+    expect(edited.plan!.selectedCertificationIds).toEqual([]);
+    expect(edited.plan!.selectedLanguageIds).toEqual([]);
+    expect(edited.plan!.matchScore).toBe(78);
+    expect(edited.plan!.strengths).toEqual(['Node.js']);
+    expect(edited.plan!.sectionOrder).toEqual(plan.sectionOrder);
+    expect(edited.rejections.map(({ id }) => id)).toEqual(['b-1']);
     expect(create.mock.calls[0][0].messages[1].content).not.toMatch(
       /raciocínio anterior|histórico anterior|ana@example.com/
     );
@@ -630,7 +619,7 @@ describe('DeepSeekService', () => {
       })
     );
 
-    const refined = await editPlan(service, {
+    const edited = await editPlan(service, {
       profile: profileWithProject,
       plan,
       message: 'Destaque Docker usando o projeto PulseMetrics.',
@@ -649,10 +638,10 @@ describe('DeepSeekService', () => {
         note: ''
       }
     ]);
-    expect(refined.plan!.projects[0].bullets[0].finalText).toBe(
+    expect(edited.plan!.projects[0].bullets[0].finalText).toBe(
       'Executou serviços em Docker no projeto PulseMetrics.'
     );
-    expect(refined.plan!.matchScore).toBe(86);
+    expect(edited.plan!.matchScore).toBe(86);
   });
 
   it('retries chat edits rejected by the evidence guard and applies a grounded rewrite', async () => {
@@ -665,13 +654,13 @@ describe('DeepSeekService', () => {
         summary: { proposed: 'Desenvolvedora Node.js.', evidenceIds: ['default-profile'] }
       })
     );
-    const refined = await editPlan(service, { plan, message: 'Simplifique o resumo.' });
+    const edited = await editPlan(service, { plan, message: 'Simplifique o resumo.' });
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][0].messages.at(-1).content).toContain(
       '- summary: empty evidenceIds'
     );
-    expect(refined.rejections).toEqual([]);
-    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
+    expect(edited.rejections).toEqual([]);
+    expect(edited.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
   });
 
   it('keeps the first valid answer when the improvement retry returns invalid JSON', async () => {
@@ -688,24 +677,24 @@ describe('DeepSeekService', () => {
       }),
       completion('invalid JSON')
     );
-    const refined = await editPlan(service, { plan, message: 'Encurte o resumo.' });
-    expect(refined.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
-    expect(refined.plan!.experiences).toEqual(plan.experiences);
-    expect(refined.rejections.map(({ id }) => id)).toEqual(['b-1']);
+    const edited = await editPlan(service, { plan, message: 'Encurte o resumo.' });
+    expect(edited.plan!.summary.finalText).toBe('Desenvolvedora Node.js.');
+    expect(edited.plan!.experiences).toEqual(plan.experiences);
+    expect(edited.rejections.map(({ id }) => id)).toEqual(['b-1']);
   });
 
   it('leaves unchanged content alone when a chat edit cannot be applied', async () => {
     const plan = basePlan(mockProfile);
     const { service, create } = mockService(edit({}), edit({}));
-    const refined = await editPlan(service, { plan, message: 'Invente uma certificação.' });
+    const edited = await editPlan(service, { plan, message: 'Invente uma certificação.' });
     expect(create.mock.calls[1][0].messages.map(({ role }: { role: string }) => role)).toEqual([
       'system',
       'user',
       'assistant',
       'user'
     ]);
-    expect(refined).toMatchObject({ action: 'edit', rejections: [] });
-    expect(refined.plan).toBeUndefined();
+    expect(edited).toMatchObject({ action: 'edit', rejections: [] });
+    expect(edited.plan).toBeUndefined();
   });
 
   it('filters schedule, salary, and work arrangements while preserving technical requirements', () => {
@@ -882,10 +871,10 @@ describe('DeepSeekService', () => {
         ]
       })
     );
-    const refined = await editPlan(service, { plan, message: 'Cite o cargo no bullet.' });
+    const edited = await editPlan(service, { plan, message: 'Cite o cargo no bullet.' });
     const sent = JSON.parse(create.mock.calls[0][0].messages[1].content);
     expect(sent.masterProfile.experiences[0].role).toBe('Engenheira de Software');
-    expect(refined.plan!.experiences[0].bullets[0].finalText).toContain('Engenheira de Software');
+    expect(edited.plan!.experiences[0].bullets[0].finalText).toContain('Engenheira de Software');
   });
 
   it('builds the proposal on the stored diagnosis and sends the user focus', async () => {

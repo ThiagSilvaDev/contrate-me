@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { undoneChanges } from '@contrate-me/shared';
-import type {
-  ApplicationDetail,
-  ChatMessage,
-  FullProfile,
-  TailoringPlan
-} from '@contrate-me/shared';
+import type { ApplicationDetail, ChatMessage, FullProfile } from '@contrate-me/shared';
 import {
   changedItemIdsOf,
   chatActions,
@@ -23,6 +18,7 @@ import {
 } from '../features/chat/chat-model.js';
 import { buildPreviewMarks } from '../features/chat/preview-marks.js';
 import { previewSelector } from '../features/chat/preview-reveal.js';
+import { buildPlan, planText as text } from './fixtures.js';
 
 function message(id: string, overrides: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -54,20 +50,7 @@ const changes = (checkpointId: string, itemIds: string[]) => ({
   rejected: []
 });
 
-const text = (value: string, included = true) => ({
-  included,
-  original: value,
-  proposed: value,
-  finalText: value,
-  decision: 'approved' as const,
-  reason: ''
-});
-
-const plan: TailoringPlan = {
-  matchScore: 80,
-  strengths: [],
-  gaps: [],
-  strategySummary: '',
+const plan = buildPlan({
   summary: text('Resumo.'),
   headline: { ...text('Dev'), included: true },
   experiences: [
@@ -85,7 +68,6 @@ const plan: TailoringPlan = {
       ]
     }
   ],
-  projects: [],
   skillCategories: [
     {
       id: 'sk-1',
@@ -96,12 +78,8 @@ const plan: TailoringPlan = {
       included: true,
       reason: ''
     }
-  ],
-  selectedEducationIds: [],
-  selectedCertificationIds: [],
-  selectedLanguageIds: [],
-  refinementHistory: []
-};
+  ]
+});
 
 describe('chat model', () => {
   it('appends new messages and replaces a message streamed again', () => {

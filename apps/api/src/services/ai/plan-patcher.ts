@@ -134,8 +134,7 @@ export function basePlan(profile: FullProfile): TailoringPlan {
     })),
     selectedEducationIds: profile.educations.map(({ id }) => id),
     selectedCertificationIds: profile.certifications.map(({ id }) => id),
-    selectedLanguageIds: profile.languages.map(({ id }) => id),
-    refinementHistory: []
+    selectedLanguageIds: profile.languages.map(({ id }) => id)
   };
 }
 
