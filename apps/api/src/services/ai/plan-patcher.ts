@@ -128,7 +128,7 @@ export function basePlan(profile: FullProfile): TailoringPlan {
       name,
       included: true,
       reason: '',
-      originalSkills: skills,
+      originalSkills: [...skills],
       proposedSkills: [...skills],
       finalSkills: [...skills]
     })),
