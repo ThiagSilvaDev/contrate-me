@@ -9,7 +9,7 @@
     type TailoredResumeData
   } from '@contrate-me/shared';
   import { Pencil } from '@lucide/svelte';
-  import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
+  import type { PreviewItem, PreviewMarks } from '../../chat/panel/preview-marks.js';
 
   interface Props {
     data: TailoredResumeData;

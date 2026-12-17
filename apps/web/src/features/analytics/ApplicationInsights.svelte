@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareText, formatDayMonth, formatDayShortMonth } from '$lib/format.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
   import { getMatchPresentation } from '../applications/presentation.js';
   import type { ApplicationAnalytics } from '@contrate-me/shared';
@@ -19,11 +20,9 @@
     const step = Math.max(1, Math.ceil(max / 4));
     return { top: step * 4, ticks: [0, 1, 2, 3, 4].map((n) => n * step) };
   });
-  const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
-  const longDateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
   function weekRange(start: Date) {
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-    return `${longDateFormat.format(start)} – ${longDateFormat.format(end)}`;
+    return `${formatDayShortMonth(start)} – ${formatDayShortMonth(end)}`;
   }
 
   const weeklyChartConfig = {
@@ -33,7 +32,7 @@
   /** One row per week; `label` is the x category and `range` feeds the tooltip header. */
   const weeklyChartData = $derived(
     weeks.map((week, index) => ({
-      label: index === weeks.length - 1 ? 'Atual' : dateFormat.format(week.start),
+      label: index === weeks.length - 1 ? 'Atual' : formatDayMonth(week.start),
       range:
         index === weeks.length - 1
           ? `Esta semana · ${weekRange(week.start)}`
@@ -58,7 +57,7 @@
       ...group,
       rows: data.requirements
         .filter((row) => row[group.id] > 0 && (showOneOffRequirements || row.evaluated >= 2))
-        .sort((a, b) => b[group.id] - a[group.id] || a.label.localeCompare(b.label, 'pt-BR'))
+        .sort((a, b) => b[group.id] - a[group.id] || compareText(a.label, b.label))
     }))
   );
   let requirementTab = $state<'missing' | 'partial'>('missing');

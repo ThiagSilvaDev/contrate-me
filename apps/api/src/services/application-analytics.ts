@@ -7,12 +7,9 @@ import {
   type ApplicationAnalytics,
   type RequirementAssessment
 } from '@contrate-me/shared';
-import {
-  listAssessmentArtifacts,
-  listSummaries,
-  parseJsonOrNull
-} from '../repositories/application-repository.js';
+import { listAssessmentArtifacts, listSummaries } from '../repositories/application-repository.js';
 import type { AppDatabase } from '../db/client.js';
+import { parseJsonOrNull } from '../lib/json.js';
 
 const SenioritySchema = JobAnalysisSchema.pick({ seniority: true });
 const AssessmentsSchema = TailoringPlanSchema.pick({ requirementAssessments: true });

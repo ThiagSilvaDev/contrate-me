@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FilePlusCorner } from '@lucide/svelte';
-  import PageHeader from '../components/layout/PageHeader.svelte';
+  import PageHeader from '../layout/PageHeader.svelte';
   import HistorySection from '../features/applications/history/HistorySection.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { router, type HistoryTab } from '$lib/router.svelte.js';

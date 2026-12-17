@@ -450,7 +450,10 @@ describe('Applications routes', () => {
       const url = `/api/applications/${appId}/${step}`;
       const response = await ctx.app.inject({ method, url, payload: {} });
       expect(response.statusCode, `${method} ${step}`).toBe(404);
-      expect(response.json().message, `${method} ${step}`).toBe(`Route ${method}:${url} not found`);
+      expect(response.json(), `${method} ${step}`).toEqual({
+        error: `Rota não encontrada: ${method} ${url}`,
+        code: 'ROUTE_NOT_FOUND'
+      });
     }
   });
 

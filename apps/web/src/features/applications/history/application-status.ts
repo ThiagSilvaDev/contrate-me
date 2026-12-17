@@ -9,6 +9,7 @@ import {
   type ApplicationTrackingStatus
 } from '@contrate-me/shared';
 import { getMatchPresentation, STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
+import { formatRelative } from '$lib/format.js';
 
 /** One tab per list: three phases plus failures, which sit inside preparation. */
 export type ApplicationFilterTab = HistoryTab;
@@ -114,9 +115,8 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 export function formatRelativeTime(iso: string, now: number = Date.now()): string {
   const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
   if (Number.isNaN(seconds)) return '';
-  const rtf = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
   for (const [unit, size] of RELATIVE_UNITS) {
-    if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
+    if (Math.abs(seconds) >= size) return formatRelative(Math.round(seconds / size), unit);
   }
   return 'agora';
 }

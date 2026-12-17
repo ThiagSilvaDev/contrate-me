@@ -1,0 +1,56 @@
+import { sql } from 'drizzle-orm';
+import type { SettingsResponse, UpdateSettingsInput } from '@contrate-me/shared';
+import type { AppConfig } from '../config.js';
+import type { AppDatabase } from '../db/client.js';
+import { getSettingsResponse, updateSettings } from '../repositories/settings-repository.js';
+import {
+  cachedHealthCheck,
+  pdfExportHealth,
+  type PdfExportHealth
+} from './documents/pdf-export.js';
+
+export interface HealthReport {
+  ok: boolean;
+  database: { ok: boolean };
+  pdfExport: PdfExportHealth;
+}
+
+export interface SettingsServiceDeps {
+  db: AppDatabase;
+  config: AppConfig;
+  /** Checks the PDF converter; answers are cached, since each check starts LibreOffice. */
+  pdfHealth?: () => Promise<PdfExportHealth>;
+}
+
+export class SettingsService {
+  private readonly pdfHealth: () => Promise<PdfExportHealth>;
+
+  constructor(private readonly deps: SettingsServiceDeps) {
+    this.pdfHealth = cachedHealthCheck(deps.pdfHealth ?? (() => pdfExportHealth()));
+  }
+
+  get(): SettingsResponse {
+    return getSettingsResponse(this.deps.db, this.deps.config);
+  }
+
+  update(input: UpdateSettingsInput): SettingsResponse {
+    return updateSettings(this.deps.db, this.deps.config, input);
+  }
+
+  /** The API answers while running; the database and the PDF converter are checked for real. */
+  async health(): Promise<HealthReport> {
+    return {
+      ok: true,
+      database: { ok: this.databaseResponds() },
+      pdfExport: await this.pdfHealth()
+    };
+  }
+
+  private databaseResponds(): boolean {
+    try {
+      return this.deps.db.get<{ ok: number }>(sql`SELECT 1 AS ok`)?.ok === 1;
+    } catch {
+      return false;
+    }
+  }
+}

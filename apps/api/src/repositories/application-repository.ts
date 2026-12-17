@@ -28,19 +28,14 @@ import type {
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
 import { applications } from '../db/schema.js';
+import { parseJsonOrNull } from '../lib/json.js';
 
 export type ApplicationRow = typeof applications.$inferSelect;
 export type NewApplicationRow = typeof applications.$inferInsert;
 export type UpdateApplicationRow = Partial<NewApplicationRow>;
 
-export function parseJsonOrNull<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
+// Re-exported for callers that read stored JSON through this module.
+export { parseJsonOrNull };
 
 /**
  * Reads a stored analysis through the current schema, so analyses saved before a
@@ -121,7 +116,34 @@ function parseOutcome(value: string | null): ApplicationOutcome | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function toSummary(row: ApplicationRow): ApplicationSummary {
+/** The columns a summary is built from, so the list query skips the large JSON ones. */
+const summaryColumns = {
+  id: applications.id,
+  jobUrl: applications.jobUrl,
+  jobTitle: applications.jobTitle,
+  companyName: applications.companyName,
+  matchScore: applications.matchScore,
+  pageCount: applications.pageCount,
+  densityPreset: applications.densityPreset,
+  modelUsed: applications.modelUsed,
+  reasoningUsed: applications.reasoningUsed,
+  status: applications.status,
+  pdfPath: applications.pdfPath,
+  docxPath: applications.docxPath,
+  submittedAt: applications.submittedAt,
+  respondedAt: applications.respondedAt,
+  interviewAt: applications.interviewAt,
+  offerAt: applications.offerAt,
+  outcome: applications.outcome,
+  outcomeAt: applications.outcomeAt,
+  createdAt: applications.createdAt,
+  updatedAt: applications.updatedAt
+} as const;
+
+type SummaryRow = Pick<ApplicationRow, keyof typeof summaryColumns>;
+
+export function toSummary(row: SummaryRow): ApplicationSummary {
+  const model = rowModelChoice(row);
   return {
     id: row.id,
     jobUrl: row.jobUrl,
@@ -130,8 +152,8 @@ export function toSummary(row: ApplicationRow): ApplicationSummary {
     matchScore: row.matchScore,
     pageCount: row.pageCount,
     densityPreset: (row.densityPreset as DensityPreset) || 'normal',
-    modelUsed: rowModelChoice(row).model,
-    reasoningUsed: rowModelChoice(row).reasoning,
+    modelUsed: model.model,
+    reasoningUsed: model.reasoning,
     status: (row.status as ApplicationStatus) || 'draft',
     hasPdf: Boolean(row.pdfPath),
     hasDocx: Boolean(row.docxPath),
@@ -168,7 +190,11 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
 }
 
 export function listSummaries(db: AppDatabase): ApplicationSummary[] {
-  const rows = db.select().from(applications).orderBy(desc(applications.updatedAt)).all();
+  const rows = db
+    .select(summaryColumns)
+    .from(applications)
+    .orderBy(desc(applications.updatedAt))
+    .all();
   return rows.map(toSummary);
 }
 
@@ -182,6 +208,20 @@ export function listAssessmentArtifacts(db: AppDatabase) {
     })
     .from(applications)
     .all();
+}
+
+/** Every generated file an application points to. */
+export function hasAny(db: AppDatabase): boolean {
+  return db.select({ id: applications.id }).from(applications).limit(1).get() !== undefined;
+}
+
+export function listArtifactPaths(db: AppDatabase): string[] {
+  return db
+    .select({ pdfPath: applications.pdfPath, docxPath: applications.docxPath })
+    .from(applications)
+    .all()
+    .flatMap(({ pdfPath, docxPath }) => [pdfPath, docxPath])
+    .filter((filePath): filePath is string => Boolean(filePath));
 }
 
 export function findById(db: AppDatabase, id: string): ApplicationRow | undefined {

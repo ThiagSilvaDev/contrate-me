@@ -6,11 +6,6 @@
   "permissions": ["activeTab", "scripting", "contextMenus", "storage", "notifications"],
   "host_permissions": ["http://127.0.0.1:3001/*", "http://localhost:3001/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "background": {
-    "service_worker": "background.js",
-    "scripts": ["background.js"],
-    "type": "module"
-  },
   "browser_specific_settings": {
     "gecko": {
       "id": "contrate-me@local.dev",

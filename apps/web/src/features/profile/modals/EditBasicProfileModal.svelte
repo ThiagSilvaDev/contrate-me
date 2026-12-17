@@ -13,7 +13,7 @@
     X
   } from '@lucide/svelte';
   import { MAX_PROFILE_SUMMARY_LENGTH, type ProfileInput } from '@contrate-me/shared';
-  import Modal from '../../../components/ui/Modal.svelte';
+  import Modal from '$lib/components/composed/Modal.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';

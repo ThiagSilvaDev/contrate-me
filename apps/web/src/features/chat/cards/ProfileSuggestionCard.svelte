@@ -8,7 +8,7 @@
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
 
-  import { sameQuestion } from '../chat-model.js';
+  import { sameQuestion } from '../state/chat-model.js';
 
   interface Props {
     card: Extract<ChatCard, { kind: 'profile_suggestion' }>;

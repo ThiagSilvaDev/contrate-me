@@ -1,16 +1,20 @@
-import type {
-  ApplicationDetail,
-  ChatCompareResult,
-  ChatManualEditInput,
-  ChatManualItemsInput,
-  ChatMutationResult,
-  ChatThread,
-  ChatTurnEvent,
-  ChatTurnInput,
-  ChatUndoInput,
-  RequirementFocusInput
+import {
+  ChatCompareResultSchema,
+  ChatMutationResultSchema,
+  ChatThreadSchema,
+  OkResponseSchema,
+  type ApplicationDetail,
+  type ChatCompareResult,
+  type ChatManualEditInput,
+  type ChatManualItemsInput,
+  type ChatMutationResult,
+  type ChatThread,
+  type ChatTurnEvent,
+  type ChatTurnInput,
+  type ChatUndoInput,
+  type RequirementFocusInput
 } from '@contrate-me/shared';
-import { parseJsonOrNull, patchJson, postJson, reachServer, request, toApiError } from './http.js';
+import { openStream, patchJson, postJson, reachServer, request } from './http.js';
 import { readSseStream } from './sse.js';
 
 /** Fields a turn request may send; the server fills the defaults. */
@@ -27,22 +31,12 @@ async function streamTurn(
   onEvent: (event: ChatTurnEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  // A drop while reading is reported like a drop while connecting.
   await reachServer(async () => {
-    const accept = { Accept: 'text/event-stream' };
-    const res = await fetch(
+    const res = await openStream(
       url,
-      payload
-        ? {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...accept },
-            body: JSON.stringify(payload),
-            signal
-          }
-        : { headers: accept, signal }
+      payload ? { method: 'POST', body: JSON.stringify(payload), signal } : { signal }
     );
-    if (!res.ok || !res.body) {
-      throw toApiError(res.status, parseJsonOrNull(await res.text()));
-    }
     await readSseStream<ChatTurnEvent>(res, onEvent);
   }, signal);
 }
@@ -51,7 +45,7 @@ const turnUrl = (turnId: string) => `/api/chat/turns/${encodeURIComponent(turnId
 const chatUrl = (id: string) => `/api/applications/${encodeURIComponent(id)}/chat`;
 
 export const chatApi = {
-  getChat: (id: string) => request<ChatThread>(chatUrl(id)),
+  getChat: (id: string) => request<ChatThread>(chatUrl(id), undefined, ChatThreadSchema),
 
   /** The first message of a new application: a job URL or the posting text. */
   startChat: (
@@ -71,7 +65,7 @@ export const chatApi = {
   followTurn: (turnId: string, onEvent: (event: ChatTurnEvent) => void, signal?: AbortSignal) =>
     streamTurn(`${turnUrl(turnId)}/events`, null, onEvent, signal),
 
-  stopTurn: (turnId: string) => postJson<{ ok: true }>(`${turnUrl(turnId)}/stop`),
+  stopTurn: (turnId: string) => postJson(`${turnUrl(turnId)}/stop`, undefined, OkResponseSchema),
 
   /** How the next draft or edit treats a requirement. */
   setRequirementFocus: (id: string, input: RequirementFocusInput) =>
@@ -79,19 +73,27 @@ export const chatApi = {
 
   /** Shows, hides or moves résumé items without the AI. */
   manualItems: (id: string, input: ChatManualItemsInput) =>
-    postJson<ChatMutationResult>(`${chatUrl(id)}/manual-items`, input),
+    postJson<ChatMutationResult>(`${chatUrl(id)}/manual-items`, input, ChatMutationResultSchema),
 
   restoreCheckpoint: (id: string, checkpointId: string) =>
-    postJson<ChatMutationResult>(`${chatUrl(id)}/restore`, { checkpointId }),
+    postJson<ChatMutationResult>(
+      `${chatUrl(id)}/restore`,
+      { checkpointId },
+      ChatMutationResultSchema
+    ),
 
   /** Undoes changes of one message; whatever changed after it stays. */
   undoChanges: (id: string, input: ChatUndoInput) =>
-    postJson<ChatMutationResult>(`${chatUrl(id)}/undo`, input),
+    postJson<ChatMutationResult>(`${chatUrl(id)}/undo`, input, ChatMutationResultSchema),
 
   /** What changed from one stored version to another. */
   compareVersions: (id: string, from: string, to: string) =>
-    request<ChatCompareResult>(`${chatUrl(id)}/compare?${new URLSearchParams({ from, to })}`),
+    request<ChatCompareResult>(
+      `${chatUrl(id)}/compare?${new URLSearchParams({ from, to })}`,
+      undefined,
+      ChatCompareResultSchema
+    ),
 
   manualEdit: (id: string, input: ChatManualEditInput) =>
-    postJson<ChatMutationResult>(`${chatUrl(id)}/manual-edit`, input)
+    postJson<ChatMutationResult>(`${chatUrl(id)}/manual-edit`, input, ChatMutationResultSchema)
 };

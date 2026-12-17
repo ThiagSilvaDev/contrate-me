@@ -1,5 +1,8 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildResumeDataFromPlan,
   buildResumeDataFromProfile,
@@ -7,7 +10,11 @@ import {
 } from '@contrate-me/shared';
 import { basePlan } from '../services/ai/plan-patcher.js';
 import { renderResumeDocx } from '../services/documents/docx.js';
-import { exportResumePdf } from '../services/documents/pdf-export.js';
+import {
+  cachedHealthCheck,
+  createPdfExporter,
+  runInProcessGroup
+} from '../services/documents/pdf-export.js';
 import { buildProfile } from './fixtures.js';
 
 const profile: FullProfile = buildProfile({
@@ -202,11 +209,77 @@ describe('renderResumeDocx', () => {
   });
 });
 
-describe('exportResumePdf', () => {
-  it('converts the Word file to a one-page PDF with LibreOffice', { timeout: 60_000 }, async () => {
-    const docx = renderResumeDocx(buildResumeDataFromProfile(profile), 'normal', []);
-    const { buffer, pageCount } = await exportResumePdf(docx);
-    expect(buffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    expect(pageCount).toBe(1);
+describe('createPdfExporter', () => {
+  it(
+    'converts Word files to one-page PDFs, one at a time on a reused profile',
+    { timeout: 90_000 },
+    async () => {
+      const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-soffice-'));
+      try {
+        const exportPdf = createPdfExporter({ profileDir });
+        const docx = renderResumeDocx(buildResumeDataFromProfile(profile), 'normal', []);
+        // Two conversions at once would fight over the profile without the queue.
+        const results = await Promise.all([exportPdf(docx), exportPdf(docx)]);
+        for (const { buffer, pageCount } of results) {
+          expect(buffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+          expect(pageCount).toBe(1);
+        }
+        expect((await fs.readdir(profileDir)).length).toBeGreaterThan(0);
+      } finally {
+        await fs.rm(profileDir, { recursive: true, force: true });
+      }
+    }
+  );
+});
+
+describe('runInProcessGroup', () => {
+  const isAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('kills the whole process group on timeout, not only the wrapper', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-group-'));
+    const pidFile = path.join(dir, 'child.pid');
+    try {
+      // Like soffice: a wrapper that starts a long-running child and waits.
+      const script = `sleep 30 & echo $! > '${pidFile}'; wait`;
+      await expect(runInProcessGroup('sh', ['-c', script], 300)).rejects.toThrow(/timed out/);
+      const childPid = Number(await fs.readFile(pidFile, 'utf8'));
+      await vi.waitFor(() => expect(isAlive(childPid)).toBe(false), { timeout: 2000 });
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves on success and reports a failing exit', async () => {
+    await expect(runInProcessGroup('sh', ['-c', 'exit 0'], 5000)).resolves.toBeUndefined();
+    await expect(runInProcessGroup('sh', ['-c', 'echo boom >&2; exit 3'], 5000)).rejects.toThrow(
+      /code 3: boom/
+    );
+  });
+});
+
+describe('cachedHealthCheck', () => {
+  it('reuses an answer until it expires and forgets failures', async () => {
+    let clock = 0;
+    const check = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(new Error('falhou'))
+      .mockResolvedValue({ ok: true });
+    const cached = cachedHealthCheck(check, 60_000, () => clock);
+
+    await expect(cached()).rejects.toThrow('falhou');
+    expect(await cached()).toEqual({ ok: true });
+    clock = 59_999;
+    expect(await cached()).toEqual({ ok: true });
+    expect(check).toHaveBeenCalledTimes(2);
+    clock = 60_001;
+    await cached();
+    expect(check).toHaveBeenCalledTimes(3);
   });
 });

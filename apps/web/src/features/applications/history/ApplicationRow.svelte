@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatShortDate } from '$lib/format.js';
   import { Ellipsis } from '@lucide/svelte';
   import {
     applicationStage,
@@ -113,7 +114,7 @@
   </Table.Cell>
   <Table.Cell class="text-muted-foreground whitespace-nowrap">
     {#if dateLabel}
-      <time datetime={dateLabel} title={new Date(dateLabel).toLocaleDateString('pt-BR')}>
+      <time datetime={dateLabel} title={formatShortDate(dateLabel)}>
         {formatRelativeTime(dateLabel)}
       </time>
     {:else}

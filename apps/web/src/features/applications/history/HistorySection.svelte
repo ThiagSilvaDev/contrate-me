@@ -4,7 +4,7 @@
   import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
-  import ErrorAlert from '../../../components/ui/ErrorAlert.svelte';
+  import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import SetupChecklist from './SetupChecklist.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';

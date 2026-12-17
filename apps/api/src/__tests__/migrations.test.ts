@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DB_MIGRATIONS, getSchemaVersion, hasColumn, runMigrations } from '../db/migrations.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DB_MIGRATIONS,
+  KEPT_MIGRATION_BACKUPS,
+  getSchemaVersion,
+  hasColumn,
+  runMigrations
+} from '../db/migrations.js';
 
 // Each test gets its own empty in-memory database.
 let sqlite: Database.Database;
@@ -308,5 +317,143 @@ describe('rename_stored_json_fields migration', () => {
     sqlite.pragma('user_version = 13');
     runMigrations(sqlite);
     expect(read()).toEqual(migrated);
+  });
+});
+
+describe('add_lookup_indexes migration', () => {
+  it('indexes the application list order and the profile child tables', () => {
+    runMigrations(sqlite);
+    const indexes = sqlite
+      .prepare("SELECT tbl_name AS tableName, name FROM sqlite_master WHERE type = 'index'")
+      .all() as Array<{ tableName: string; name: string }>;
+    const names = new Set(indexes.map(({ name }) => name));
+    for (const name of [
+      'applications_updated_at',
+      'experiences_profile_id',
+      'experience_bullets_experience_id',
+      'projects_profile_id',
+      'project_bullets_project_id',
+      'educations_profile_id',
+      'skill_categories_profile_id',
+      'certifications_profile_id',
+      'languages_profile_id'
+    ]) {
+      expect(names.has(name), name).toBe(true);
+    }
+    const plan = sqlite
+      .prepare('EXPLAIN QUERY PLAN SELECT * FROM project_bullets WHERE project_id = ?')
+      .all('x') as Array<{ detail: string }>;
+    expect(plan.map(({ detail }) => detail).join(' ')).toContain('project_bullets_project_id');
+  });
+});
+
+describe('migration runner safety', () => {
+  it('refuses a database migrated by a newer version of the app', () => {
+    const latest = DB_MIGRATIONS.at(-1)!.version;
+    sqlite.pragma(`user_version = ${latest + 1}`);
+    expect(() => runMigrations(sqlite)).toThrow(/newer than the latest version/);
+    expect(getSchemaVersion(sqlite)).toBe(latest + 1);
+  });
+
+  it('backs up a file database before applying pending migrations', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrate-me-migrate-'));
+    const file = path.join(dir, 'app.db');
+    try {
+      const older = DB_MIGRATIONS.slice(0, -1);
+      const fileDb = new Database(file);
+      runMigrations(fileDb, older);
+      fileDb
+        .prepare("INSERT INTO profiles (id, full_name, updated_at) VALUES ('p', 'Ana', 'now')")
+        .run();
+      // Nothing pending: no backup.
+      runMigrations(fileDb, older);
+      expect(fs.readdirSync(dir).filter((name) => name.includes('.bak-'))).toEqual([]);
+
+      runMigrations(fileDb);
+      fileDb.close();
+      const backups = fs.readdirSync(dir).filter((name) => name.includes('.bak-'));
+      const fromVersion = older.at(-1)!.version;
+      expect(backups).toEqual([
+        expect.stringMatching(new RegExp(`^app\\.db\\.bak-v${fromVersion}-`))
+      ]);
+
+      const backup = new Database(path.join(dir, backups[0]!), { readonly: true });
+      expect(getSchemaVersion(backup)).toBe(fromVersion);
+      expect(backup.prepare('SELECT full_name FROM profiles').get()).toEqual({ full_name: 'Ana' });
+      backup.close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates anyway and warns when the backup fails', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrate-me-migrate-'));
+    const file = path.join(dir, 'app.db');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const older = DB_MIGRATIONS.slice(0, -1);
+      const fileDb = new Database(file);
+      runMigrations(fileDb, older);
+      const now = new Date('2026-01-02T03:04:05.678Z');
+      vi.setSystemTime(now);
+      // A folder where the backup goes makes VACUUM INTO fail.
+      const stamp = now.toISOString().replace(/[:.]/g, '-');
+      fs.mkdirSync(`${file}.bak-v${older.at(-1)!.version}-${stamp}`);
+
+      const warn = vi.fn();
+      runMigrations(fileDb, DB_MIGRATIONS, { warn });
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/back up/), expect.any(Error));
+      expect(getSchemaVersion(fileDb)).toBe(DB_MIGRATIONS.at(-1)!.version);
+      fileDb.close();
+    } finally {
+      vi.useRealTimers();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(`keeps only the ${KEPT_MIGRATION_BACKUPS} most recent backups`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrate-me-migrate-'));
+    const file = path.join(dir, 'app.db');
+    try {
+      const older = DB_MIGRATIONS.slice(0, -1);
+      const fileDb = new Database(file);
+      runMigrations(fileDb, older);
+      const stale = ['app.db.bak-v1-a', 'app.db.bak-v2-b', 'app.db.bak-v3-c', 'app.db.bak-v4-d'];
+      stale.forEach((name, index) => {
+        const filePath = path.join(dir, name);
+        fs.writeFileSync(filePath, 'old');
+        const time = new Date(Date.UTC(2020, 0, index + 1));
+        fs.utimesSync(filePath, time, time);
+      });
+      fs.writeFileSync(path.join(dir, 'other.db.bak-v1-x'), 'unrelated');
+
+      runMigrations(fileDb);
+      fileDb.close();
+      const backups = fs
+        .readdirSync(dir)
+        .filter((name) => name.includes('.bak-'))
+        .sort();
+      expect(backups).toHaveLength(KEPT_MIGRATION_BACKUPS + 1);
+      expect(backups).toContain('other.db.bak-v1-x');
+      expect(backups).toContain('app.db.bak-v3-c');
+      expect(backups).toContain('app.db.bak-v4-d');
+      expect(backups).toContainEqual(
+        expect.stringMatching(new RegExp(`^app\\.db\\.bak-v${older.at(-1)!.version}-\\d`))
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not back up a brand-new file database', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrate-me-migrate-'));
+    try {
+      const fileDb = new Database(path.join(dir, 'new.db'));
+      runMigrations(fileDb);
+      fileDb.close();
+      expect(fs.readdirSync(dir).filter((name) => name.includes('.bak-'))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

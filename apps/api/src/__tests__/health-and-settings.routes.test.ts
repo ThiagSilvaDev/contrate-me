@@ -16,7 +16,18 @@ describe('Health and settings routes', () => {
   it('reports healthy status via GET /api/health', async () => {
     const healthRes = await ctx.app.inject({ method: 'GET', url: '/api/health' });
     expect(healthRes.statusCode).toBe(200);
-    expect(healthRes.json().ok).toBe(true);
+    expect(healthRes.json()).toMatchObject({ ok: true, database: { ok: true } });
+  });
+
+  it('answers an unreadable JSON body with the error shape', async () => {
+    const res = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"defaultModel":'
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'Requisição inválida.', code: expect.any(String) });
   });
 
   it('updates defaultModel and defaultReasoning via PUT /api/settings', async () => {

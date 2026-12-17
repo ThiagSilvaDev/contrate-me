@@ -3,8 +3,8 @@
   import type { ApplicationDetail, ChatAnswer, ChatCard, FullProfile } from '@contrate-me/shared';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { api } from '../../../lib/api/index.js';
-  import type { SideTab } from '../ChatSidePanel.svelte';
-  import { documentsStale, plural, storedAnswers } from '../chat-model.js';
+  import type { SideTab } from '../panel/ChatSidePanel.svelte';
+  import { documentsStale, plural, storedAnswers } from '../state/chat-model.js';
   import ChangesCard from './ChangesCard.svelte';
   import EditSuggestionCard from './EditSuggestionCard.svelte';
   import ProfileSuggestionCard from './ProfileSuggestionCard.svelte';

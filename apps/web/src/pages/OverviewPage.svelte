@@ -2,9 +2,9 @@
   import { onMount } from 'svelte';
   import { ArrowRight, CircleCheck } from '@lucide/svelte';
   import type { ApplicationSummary } from '@contrate-me/shared';
-  import PageHeader from '../components/layout/PageHeader.svelte';
-  import ErrorAlert from '../components/ui/ErrorAlert.svelte';
-  import { setPendingChatStart } from '../features/chat/chat-launch.js';
+  import PageHeader from '../layout/PageHeader.svelte';
+  import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
+  import { setPendingChatStart } from '../features/chat/state/chat-launch.js';
   import { formatRelativeTime } from '../features/applications/history/application-status.js';
   import { monthlyOutcomes, nextActions } from '../features/applications/history/next-actions.js';
   import { appState } from '$lib/app-state.svelte.js';

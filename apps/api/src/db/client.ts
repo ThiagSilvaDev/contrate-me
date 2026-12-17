@@ -21,8 +21,12 @@ export function createDatabase(dbPath: string): DatabaseHandle {
 
   const sqlite = new Database(dbPath);
   sqlite.pragma('foreign_keys = ON');
+  // Waits for a lock held by another connection (a migration script, a backup) instead of failing.
+  sqlite.pragma('busy_timeout = 5000');
   if (dbPath !== ':memory:') {
     sqlite.pragma('journal_mode = WAL');
+    // Safe with WAL: a power loss may drop the last commits but never corrupts the file.
+    sqlite.pragma('synchronous = NORMAL');
   }
 
   runMigrations(sqlite);
@@ -33,6 +37,11 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   return {
     sqlite,
     db,
-    close: () => sqlite.close()
+    close: () => {
+      if (!sqlite.open) return;
+      // Folds the WAL back into the main file, so a closed database is one self-contained file.
+      if (dbPath !== ':memory:') sqlite.pragma('wal_checkpoint(TRUNCATE)');
+      sqlite.close();
+    }
   };
 }

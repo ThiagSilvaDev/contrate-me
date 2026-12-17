@@ -1,5 +1,5 @@
 <script lang="ts">
-  import PageHeader from '../components/layout/PageHeader.svelte';
+  import PageHeader from '../layout/PageHeader.svelte';
   import GeneralSettings from '../features/settings/GeneralSettings.svelte';
   import SectionOrderSettings from '../features/settings/SectionOrderSettings.svelte';
   import InstructionSkillsSettings from '../features/settings/InstructionSkillsSettings.svelte';

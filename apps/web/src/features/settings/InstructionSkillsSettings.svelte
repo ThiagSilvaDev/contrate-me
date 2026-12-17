@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatNumber } from '$lib/format.js';
   import { onMount } from 'svelte';
   import { FileUp, Eye, Trash2, TriangleAlert } from '@lucide/svelte';
   import {
@@ -8,7 +9,7 @@
     type ImportInstructionSkillInput,
     type InstructionSkill
   } from '@contrate-me/shared';
-  import ErrorAlert from '../../components/ui/ErrorAlert.svelte';
+  import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import {
     readInstructionSkillFile,
     instructionSkillErrorMessage,
@@ -190,9 +191,7 @@
         />
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-muted-foreground text-xs">
-            {pasted.length.toLocaleString('pt-BR')} / {MAX_INSTRUCTION_SKILL_CONTENT_LENGTH.toLocaleString(
-              'pt-BR'
-            )} caracteres
+            {formatNumber(pasted.length)} / {formatNumber(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH)} caracteres
           </span>
           <Button
             size="sm"

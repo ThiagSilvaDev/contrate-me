@@ -1,60 +1,55 @@
-import type {
-  CertificationInput,
-  EducationInput,
-  ExperienceInput,
-  FullProfile,
-  LanguageInput,
-  ProfileInput,
-  ProjectInput,
-  SkillCategoryInput,
-  SkillCategoryReorderInput
+import {
+  FullProfileSchema,
+  type CertificationInput,
+  type EducationInput,
+  type ExperienceInput,
+  type LanguageInput,
+  type ProfileInput,
+  type ProjectInput,
+  type SkillCategoryInput,
+  type SkillCategoryReorderInput
 } from '@contrate-me/shared';
 import { postJson, putJson, request } from './http.js';
 
+const profileRequest = (path: string, init?: RequestInit) => request(path, init, FullProfileSchema);
+const postProfile = (path: string, body: unknown) => postJson(path, body, FullProfileSchema);
+const putProfile = (path: string, body: unknown) => putJson(path, body, FullProfileSchema);
+const deleteProfileItem = (path: string) => profileRequest(path, { method: 'DELETE' });
+
 export const profileApi = {
-  getProfile: () => request<FullProfile>('/api/profile'),
-  updateProfile: (payload: ProfileInput) => putJson<FullProfile>('/api/profile', payload),
+  getProfile: () => profileRequest('/api/profile'),
+  updateProfile: (payload: ProfileInput) => putProfile('/api/profile', payload),
 
-  createExperience: (payload: ExperienceInput) =>
-    postJson<FullProfile>('/api/profile/experiences', payload),
+  createExperience: (payload: ExperienceInput) => postProfile('/api/profile/experiences', payload),
   updateExperience: (id: string, payload: ExperienceInput) =>
-    putJson<FullProfile>(`/api/profile/experiences/${id}`, payload),
-  deleteExperience: (id: string) =>
-    request<FullProfile>(`/api/profile/experiences/${id}`, { method: 'DELETE' }),
+    putProfile(`/api/profile/experiences/${id}`, payload),
+  deleteExperience: (id: string) => deleteProfileItem(`/api/profile/experiences/${id}`),
 
-  createProject: (payload: ProjectInput) => postJson<FullProfile>('/api/profile/projects', payload),
+  createProject: (payload: ProjectInput) => postProfile('/api/profile/projects', payload),
   updateProject: (id: string, payload: ProjectInput) =>
-    putJson<FullProfile>(`/api/profile/projects/${id}`, payload),
-  deleteProject: (id: string) =>
-    request<FullProfile>(`/api/profile/projects/${id}`, { method: 'DELETE' }),
+    putProfile(`/api/profile/projects/${id}`, payload),
+  deleteProject: (id: string) => deleteProfileItem(`/api/profile/projects/${id}`),
 
-  createEducation: (payload: EducationInput) =>
-    postJson<FullProfile>('/api/profile/educations', payload),
+  createEducation: (payload: EducationInput) => postProfile('/api/profile/educations', payload),
   updateEducation: (id: string, payload: EducationInput) =>
-    putJson<FullProfile>(`/api/profile/educations/${id}`, payload),
-  deleteEducation: (id: string) =>
-    request<FullProfile>(`/api/profile/educations/${id}`, { method: 'DELETE' }),
+    putProfile(`/api/profile/educations/${id}`, payload),
+  deleteEducation: (id: string) => deleteProfileItem(`/api/profile/educations/${id}`),
 
-  createSkillCategory: (payload: SkillCategoryInput) =>
-    postJson<FullProfile>('/api/profile/skills', payload),
+  createSkillCategory: (payload: SkillCategoryInput) => postProfile('/api/profile/skills', payload),
   updateSkillCategory: (id: string, payload: SkillCategoryInput) =>
-    putJson<FullProfile>(`/api/profile/skills/${id}`, payload),
+    putProfile(`/api/profile/skills/${id}`, payload),
   reorderSkillCategories: (payload: SkillCategoryReorderInput) =>
-    putJson<FullProfile>('/api/profile/skills/reorder', payload),
-  deleteSkillCategory: (id: string) =>
-    request<FullProfile>(`/api/profile/skills/${id}`, { method: 'DELETE' }),
+    putProfile('/api/profile/skills/reorder', payload),
+  deleteSkillCategory: (id: string) => deleteProfileItem(`/api/profile/skills/${id}`),
 
   createCertification: (payload: CertificationInput) =>
-    postJson<FullProfile>('/api/profile/certifications', payload),
+    postProfile('/api/profile/certifications', payload),
   updateCertification: (id: string, payload: CertificationInput) =>
-    putJson<FullProfile>(`/api/profile/certifications/${id}`, payload),
-  deleteCertification: (id: string) =>
-    request<FullProfile>(`/api/profile/certifications/${id}`, { method: 'DELETE' }),
+    putProfile(`/api/profile/certifications/${id}`, payload),
+  deleteCertification: (id: string) => deleteProfileItem(`/api/profile/certifications/${id}`),
 
-  createLanguage: (payload: LanguageInput) =>
-    postJson<FullProfile>('/api/profile/languages', payload),
+  createLanguage: (payload: LanguageInput) => postProfile('/api/profile/languages', payload),
   updateLanguage: (id: string, payload: LanguageInput) =>
-    putJson<FullProfile>(`/api/profile/languages/${id}`, payload),
-  deleteLanguage: (id: string) =>
-    request<FullProfile>(`/api/profile/languages/${id}`, { method: 'DELETE' })
+    putProfile(`/api/profile/languages/${id}`, payload),
+  deleteLanguage: (id: string) => deleteProfileItem(`/api/profile/languages/${id}`)
 };

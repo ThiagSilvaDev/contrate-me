@@ -1,5 +1,5 @@
 <script lang="ts">
-  import PageHeader from '../components/layout/PageHeader.svelte';
+  import PageHeader from '../layout/PageHeader.svelte';
   import { onMount } from 'svelte';
   import { normalizeLookupKey, type FullProfile } from '@contrate-me/shared';
   import AddProfileItemModal from '../features/profile/modals/AddProfileItemModal.svelte';

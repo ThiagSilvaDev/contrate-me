@@ -4,12 +4,6 @@ import {
   normalizeModelChoice,
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MIN_JOB_TEXT_LENGTH,
-  buildResumeDataFromPlan,
-  canBeSubmitted,
-  estimateResumePages,
-  type DensityPreset,
-  type ResumeSectionKey,
-  type TailoredResumeData,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
   type ApplicationStatus,
@@ -33,8 +27,10 @@ import {
 } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
-import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
+import { DEFAULT_PROFILE_ID } from '../db/seed.js';
 import { HttpError } from '../lib/http-error.js';
+import { parseJsonOrNull } from '../lib/json.js';
+import { KeyedMutex } from '../lib/keyed-mutex.js';
 import * as applicationRepo from '../repositories/application-repository.js';
 import type { ApplicationRow } from '../repositories/application-repository.js';
 import {
@@ -42,18 +38,10 @@ import {
   appendSkill,
   getFullProfile
 } from '../repositories/profile-repository.js';
-import {
-  getDefaultSectionOrder,
-  getEffectiveDefaultModel,
-  getTargetPages
-} from '../repositories/settings-repository.js';
+import { getEffectiveDefaultModel, getTargetPages } from '../repositories/settings-repository.js';
 import { listInstructionSkills } from '../repositories/instruction-skill-repository.js';
-import {
-  deleteArtifact,
-  persistResumeArtifact,
-  readArtifact,
-  sanitizeFilename
-} from './artifact-storage.js';
+import { APPLICATION_NOT_FOUND_MESSAGE, requireApplicationRow } from './application-lookup.js';
+import { deleteArtifact, type SweepResult } from './artifact-storage.js';
 import {
   candidateAnswers,
   type DeepSeekClientInterface,
@@ -61,33 +49,27 @@ import {
   type PromptInstructionSkill
 } from './ai/index.js';
 import { requestSignal } from './ai/request-signal.js';
-import { renderResumeDocx } from './documents/docx.js';
-import { exportResumePdf, type PdfExporter } from './documents/pdf-export.js';
+import type { PdfExporter } from './documents/pdf-export.js';
+import {
+  DocumentService,
+  type GenerateApplicationInput,
+  type GenerateApplicationResult,
+  type ResumeDownload
+} from './document-service.js';
 import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
 import { applicationAnalytics } from './application-analytics.js';
+import { nextTracking } from './tracking.js';
 
+export type { GenerateApplicationInput, GenerateApplicationResult, ResumeDownload };
 export type CreateApplicationInput = z.infer<typeof CreateApplicationInputSchema>;
-export interface GenerateApplicationInput {
-  /** Omitted = Normal, switching to Compacto past one page. */
-  densityPreset?: DensityPreset;
-}
 
 export interface ApplicationServiceDeps {
   db: AppDatabase;
   config: AppConfig;
   scraper: JobScraperService;
   deepseek: DeepSeekClientInterface;
+  /** Without one, generated résumés are Word only. */
   pdfExporter?: PdfExporter;
-}
-
-export interface GenerateApplicationResult {
-  application: ApplicationDetail;
-  finalEvent: GenerateProgressEvent;
-}
-
-export interface ResumeDownload {
-  fileName: string;
-  buffer: Buffer;
 }
 
 /**
@@ -152,7 +134,7 @@ export function rowInstructionSkills(row: ApplicationRow): PromptInstructionSkil
 }
 
 export function rowFit(row: ApplicationRow): FitAssessment | null {
-  return applicationRepo.parseJsonOrNull<FitAssessment>(row.fitAssessmentJson);
+  return parseJsonOrNull<FitAssessment>(row.fitAssessmentJson);
 }
 
 export function requireJobAnalysis(row: ApplicationRow): JobAnalysis {
@@ -236,41 +218,22 @@ export interface TailoringProposal {
   model: ModelChoice;
 }
 
-const TRACKING_MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;
-const MILESTONE_COLUMNS = {
-  submitted: 'submittedAt',
-  responded: 'respondedAt',
-  interview: 'interviewAt',
-  offer: 'offerAt'
-} as const;
-
 export class ApplicationService {
-  private readonly artifactQueues = new Map<string, Promise<void>>();
+  /** Serializes the writes and deletions of one application's generated files. */
+  private readonly artifactLocks = new KeyedMutex<string>();
+  private readonly documents: DocumentService;
 
-  private async withArtifactLock<T>(id: string, operation: () => Promise<T>): Promise<T> {
-    const previous = this.artifactQueues.get(id) ?? Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
+  constructor(private readonly deps: ApplicationServiceDeps) {
+    this.documents = new DocumentService({
+      db: deps.db,
+      config: deps.config,
+      pdfExporter: deps.pdfExporter,
+      artifactLocks: this.artifactLocks
     });
-    this.artifactQueues.set(id, current);
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      if (this.artifactQueues.get(id) === current) this.artifactQueues.delete(id);
-      release();
-    }
   }
 
-  constructor(private readonly deps: ApplicationServiceDeps) {}
-
   private requireRow(id: string): ApplicationRow {
-    const row = applicationRepo.findById(this.deps.db, id);
-    if (!row) {
-      throw new HttpError(404, 'Candidatura não encontrada');
-    }
-    return row;
+    return requireApplicationRow(this.deps.db, id);
   }
 
   list(): ApplicationSummary[] {
@@ -283,63 +246,23 @@ export class ApplicationService {
 
   updateTracking(id: string, status: ApplicationTrackingStatus): ApplicationTracking {
     const row = this.requireRow(id);
-    const now = new Date().toISOString();
-    const empty: ApplicationTracking = {
-      submittedAt: null,
-      respondedAt: null,
-      interviewAt: null,
-      offerAt: null,
-      outcome: null,
-      outcomeAt: null
-    };
-
-    if (status === 'untracked') {
-      return this.saveTracking(id, empty);
-    }
-
-    if (
-      !row.submittedAt &&
-      !canBeSubmitted({
+    const tracking = nextTracking(
+      {
         status: row.status as ApplicationStatus,
         hasPdf: Boolean(row.pdfPath),
-        hasDocx: Boolean(row.docxPath)
-      })
-    ) {
-      throw new HttpError(409, 'Gere o currículo antes de registrar o envio da candidatura.');
-    }
-
-    const current: ApplicationTracking = {
-      submittedAt: row.submittedAt,
-      respondedAt: row.respondedAt,
-      interviewAt: row.interviewAt,
-      offerAt: row.offerAt,
-      outcome: (row.outcome as ApplicationTracking['outcome']) ?? null,
-      outcomeAt: row.outcomeAt
-    };
-
-    // Outcomes close the application and keep the milestones reached so far.
-    if (status === 'rejected' || status === 'no_response' || status === 'withdrawn') {
-      if (!current.submittedAt) {
-        throw new HttpError(409, 'Registre o envio da candidatura antes de informar um desfecho.');
-      }
-      return this.saveTracking(id, {
-        ...current,
-        outcome: status,
-        outcomeAt: current.outcome === status ? (current.outcomeAt ?? now) : now
-      });
-    }
-
-    // Moving to a milestone fills the earlier ones, clears the later ones and reopens it.
-    const reached = TRACKING_MILESTONES.indexOf(status);
-    const next = { ...empty };
-    TRACKING_MILESTONES.forEach((milestone, index) => {
-      const column = MILESTONE_COLUMNS[milestone];
-      next[column] = index <= reached ? (current[column] ?? now) : null;
-    });
-    return this.saveTracking(id, next);
-  }
-
-  private saveTracking(id: string, tracking: ApplicationTracking): ApplicationTracking {
+        hasDocx: Boolean(row.docxPath),
+        tracking: {
+          submittedAt: row.submittedAt,
+          respondedAt: row.respondedAt,
+          interviewAt: row.interviewAt,
+          offerAt: row.offerAt,
+          outcome: (row.outcome as ApplicationTracking['outcome']) ?? null,
+          outcomeAt: row.outcomeAt
+        }
+      },
+      status,
+      new Date().toISOString()
+    );
     applicationRepo.updateById(this.deps.db, id, tracking);
     return tracking;
   }
@@ -347,13 +270,13 @@ export class ApplicationService {
   getById(id: string): ApplicationDetail {
     const detail = applicationRepo.findDetailById(this.deps.db, id);
     if (!detail) {
-      throw new HttpError(404, 'Candidatura não encontrada');
+      throw new HttpError(404, APPLICATION_NOT_FOUND_MESSAGE);
     }
     return detail;
   }
 
   async deleteById(id: string): Promise<void> {
-    await this.withArtifactLock(id, async () => {
+    await this.artifactLocks.run(id, async () => {
       const row = this.requireRow(id);
       applicationRepo.deleteById(this.deps.db, id);
       await Promise.all([deleteArtifact(row.pdfPath), deleteArtifact(row.docxPath)]);
@@ -362,7 +285,6 @@ export class ApplicationService {
 
   async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
     const { db, config, scraper, deepseek } = this.deps;
-    ensureDefaultRecords(db);
     // Resolved before any network call, so an invalid choice fails fast.
     const skills = chooseInstructionSkills(db, input.instructionSkillIds);
 
@@ -702,141 +624,23 @@ export class ApplicationService {
     return applicationRepo.toDetail(updated);
   }
 
-  async generate(
+  generate(
     id: string,
     input: GenerateApplicationInput,
     onProgress?: (event: GenerateProgressEvent) => void
   ): Promise<GenerateApplicationResult> {
-    return this.withArtifactLock(id, () => this.generateLocked(id, input, onProgress));
+    return this.documents.generate(id, input, onProgress);
   }
 
-  private async generateLocked(
-    id: string,
-    input: GenerateApplicationInput,
-    onProgress?: (event: GenerateProgressEvent) => void
-  ): Promise<GenerateApplicationResult> {
-    const { db, config } = this.deps;
-    const row = this.requireRow(id);
-    const plan = applicationRepo.parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
-    if (!plan) {
-      throw new HttpError(400, 'Aprove um plano de revisão antes de gerar o currículo.');
-    }
-
-    const sectionOrder = plan.sectionOrder?.length ? plan.sectionOrder : getDefaultSectionOrder(db);
-    const tailoredData = buildResumeDataFromPlan(getFullProfile(db), plan);
-    const planHash = applicationRepo.planHash(row.tailoringPlanJson);
-    // An explicit layout wins; otherwise Normal, switching to Compacto past one page.
-    const fixed = input.densityPreset;
-    let densityPreset: DensityPreset = fixed ?? 'normal';
-    onProgress?.({ stage: 'preparing', densityPreset, message: 'Preparando a revisão aprovada…' });
-
-    let rendered = await this.renderDocuments(
-      tailoredData,
-      densityPreset,
-      sectionOrder,
-      onProgress
-    );
-    // The real PDF page count decides; without one (no PDF exporter), the estimate does.
-    const pages = rendered.pdf?.pageCount ?? estimateResumePages(tailoredData, densityPreset);
-    if (!fixed && pages > 1) {
-      densityPreset = 'compact';
-      onProgress?.({
-        stage: 'rendering',
-        densityPreset,
-        message: 'Passou de 1 página: gerando no layout compacto…'
-      });
-      rendered = await this.renderDocuments(tailoredData, densityPreset, sectionOrder, onProgress);
-    }
-
-    const { docx, pdf } = rendered;
-    const exportId = crypto.randomUUID();
-    const docxPath = await persistResumeArtifact(config.artifactsDir, exportId, 'docx', docx);
-    let pdfPath: string | null = null;
-    const pageCount = pdf?.pageCount ?? null;
-    const pdfExportError = pdf
-      ? null
-      : 'O PDF desta revisão ficou indisponível. Você pode baixar o Word ou tentar gerar novamente.';
-    if (pdf) {
-      try {
-        pdfPath = await persistResumeArtifact(config.artifactsDir, exportId, 'pdf', pdf.buffer);
-      } catch (error) {
-        await deleteArtifact(docxPath);
-        throw error;
-      }
-    }
-
-    let application: ApplicationDetail;
-    try {
-      const updated = applicationRepo.updateById(db, id, {
-        tailoredDataJson: JSON.stringify(tailoredData),
-        docxPath,
-        docxPlanHash: planHash,
-        pdfExportError,
-        ...(pdfPath ? { pdfPath, pdfPlanHash: planHash, pageCount } : {}),
-        densityPreset,
-        status: 'generated',
-        updatedAt: new Date().toISOString()
-      });
-      if (!updated) throw new HttpError(404, 'Candidatura não encontrada');
-      application = applicationRepo.toDetail(updated);
-    } catch (error) {
-      await Promise.all([deleteArtifact(docxPath), deleteArtifact(pdfPath)]);
-      throw error;
-    }
-
-    await Promise.all([deleteArtifact(row.docxPath), pdfPath ? deleteArtifact(row.pdfPath) : null]);
-    return {
-      application,
-      finalEvent: {
-        stage: 'completed',
-        densityPreset,
-        pageCount: pageCount ?? undefined,
-        message: pdfPath ? 'Currículo Word e PDF prontos.' : 'Currículo Word pronto.',
-        application
-      }
-    };
+  getDocxDownload(id: string): Promise<ResumeDownload> {
+    return this.documents.getDocxDownload(id);
   }
 
-  /** Renders the Word file in one layout and converts it to PDF; a failed PDF is null. */
-  private async renderDocuments(
-    data: TailoredResumeData,
-    densityPreset: DensityPreset,
-    sectionOrder: ResumeSectionKey[],
-    onProgress?: (event: GenerateProgressEvent) => void
-  ): Promise<{ docx: Buffer; pdf: { buffer: Buffer; pageCount: number | null } | null }> {
-    onProgress?.({ stage: 'rendering', densityPreset, message: 'Gerando o documento Word…' });
-    const docx = renderResumeDocx(data, densityPreset, sectionOrder);
-    try {
-      onProgress?.({ stage: 'compiling', densityPreset, message: 'Exportando a prévia em PDF…' });
-      const pdf = await (this.deps.pdfExporter ?? exportResumePdf)(docx);
-      return { docx, pdf: { buffer: pdf.buffer, pageCount: pdf.pageCount } };
-    } catch {
-      return { docx, pdf: null };
-    }
+  getPdfDownload(id: string): Promise<ResumeDownload> {
+    return this.documents.getPdfDownload(id);
   }
 
-  async getDocxDownload(id: string): Promise<ResumeDownload> {
-    const row = this.requireRow(id);
-    const buffer = row.docxPath ? await readArtifact(row.docxPath) : null;
-    if (!buffer) {
-      throw new HttpError(404, 'Documento Word ainda não foi gerado.');
-    }
-    const fileName = `${sanitizeFilename(`${row.companyName || 'vaga'}-${row.jobTitle}`)}.docx`;
-    return { fileName, buffer };
-  }
-
-  async getPdfDownload(id: string): Promise<ResumeDownload> {
-    const row = applicationRepo.findById(this.deps.db, id);
-    if (!row || !row.pdfPath) {
-      throw new HttpError(404, 'PDF ainda não foi gerado.');
-    }
-
-    const buffer = await readArtifact(row.pdfPath);
-    if (!buffer) {
-      throw new HttpError(404, 'Arquivo PDF não encontrado em disco.');
-    }
-
-    const fileName = `${sanitizeFilename(`${row.companyName || 'vaga'}-${row.jobTitle}`)}.pdf`;
-    return { fileName, buffer };
+  sweepOrphanArtifacts(): Promise<SweepResult> {
+    return this.documents.sweepOrphans();
   }
 }

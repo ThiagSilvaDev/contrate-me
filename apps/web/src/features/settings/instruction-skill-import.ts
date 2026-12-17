@@ -3,11 +3,12 @@ import {
   type ImportInstructionSkillInput
 } from '@contrate-me/shared';
 import { ApiError } from '$lib/api/index.js';
+import { formatNumber } from '$lib/format.js';
 
 // UTF-8 uses at most 4 bytes per character, so anything larger can never fit the limit.
 const MAX_INSTRUCTION_SKILL_FILE_BYTES = MAX_INSTRUCTION_SKILL_CONTENT_LENGTH * 4;
 
-export const INSTRUCTION_SKILL_TOO_LONG_MESSAGE = `A skill passa do limite de ${MAX_INSTRUCTION_SKILL_CONTENT_LENGTH.toLocaleString('pt-BR')} caracteres.`;
+export const INSTRUCTION_SKILL_TOO_LONG_MESSAGE = `A skill passa do limite de ${formatNumber(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH)} caracteres.`;
 
 /** Returns a pt-BR validation message, or null when the text can be sent to the API. */
 export function validateInstructionSkillContent(content: string): string | null {

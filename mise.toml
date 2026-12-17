@@ -9,7 +9,7 @@ description = "Install npm dependencies"
 run = "npm install"
 
 [tasks."build:extension"]
-description = "Build the browser extension bundle into apps/extension/dist"
+description = "Build the browser extension bundle into apps/extension/dist/chrome and dist/firefox"
 run = "npm run build:extension"
 
 [tasks.dev]

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../db/client.js';
 import { getFullProfile } from '../repositories/profile-repository.js';
@@ -284,6 +285,39 @@ describe('Profile routes', () => {
       payload: { name: 'X', proficiency: 'Y' }
     });
     expect(notFoundLang.statusCode).toBe(404);
+
+    // Deleting a missing record is a 404 too, for every collection.
+    for (const collection of [
+      'experiences',
+      'projects',
+      'educations',
+      'skills',
+      'certifications',
+      'languages'
+    ]) {
+      const missing = await ctx.app.inject({
+        method: 'DELETE',
+        url: `/api/profile/${collection}/non-existent`
+      });
+      expect(missing.statusCode, collection).toBe(404);
+      expect(missing.json().error, collection).toMatch(/não encontrad[ao]/);
+    }
+  });
+
+  it('keeps a failed write out of the profile and hides the internal error', async () => {
+    ctx.db.run(
+      sql`CREATE TRIGGER fail_languages BEFORE INSERT ON languages
+          BEGIN SELECT RAISE(ABORT, 'internal detail'); END`
+    );
+    const failed = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/profile/languages',
+      payload: { name: 'Inglês', proficiency: 'Fluente' }
+    });
+    expect(failed.statusCode).toBe(500);
+    expect(failed.json()).toEqual({ error: expect.any(String) });
+    expect(failed.json().error).not.toContain('internal detail');
+    expect(getFullProfile(ctx.db).languages).toEqual([]);
   });
 
   it('migrates legacy SQLite projects table without is_current column idempotently', () => {

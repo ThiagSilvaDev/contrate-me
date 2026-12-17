@@ -25,7 +25,7 @@ flowchart TB
 
     subgraph Api["apps/api (Fastify + TypeScript)"]
         Routes["routes/ — thin REST + SSE handlers"]
-        Service["ApplicationService — workflow orchestration"]
+        Service["services — Application (+ Document, tracking),<br/>Profile, Settings, InstructionSkill, Chat"]
         Scraper["scraper/ — cascading job extractor"]
         AI["ai/ — DeepSeek client, prompts,<br/>evidence guard, plan patcher, scoring"]
         Builder["resume-builder — plan → TailoredResumeData"]
@@ -55,10 +55,15 @@ flowchart TB
 | ------------ | ------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
 | Routes       | `src/routes/`       | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
 | Services     | `src/services/`     | Workflow, AI, scraping, and document export                                   | Know about HTTP request objects |
+| Lib          | `src/lib/`          | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE  | Import services or repositories |
 | Repositories | `src/repositories/` | All Drizzle/SQLite access, row ↔ DTO mapping                                 | Call services or external APIs  |
 | DB           | `src/db/`           | Drizzle schema, migrations, default-record seeding                            | —                               |
 
+Routes never reach a repository or the database: each route module receives one service, built in `app.ts` (the composition root). `ProfileService`, `SettingsService` and `InstructionSkillService` are thin wrappers over their repositories that own the 404/400 decisions; profile writes and the profile they answer with share one transaction. `ApplicationService` orchestrates the application workflow and delegates to `DocumentService` (Word/PDF generation, downloads and the startup sweep of orphan artifact files) and to the pure tracking state machine in `services/tracking.ts`. Both services share one `KeyedMutex`, so deleting an application never races a generation of its files.
+
 External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExporter`) are injected through interfaces (`DeepSeekClientInterface`, `PdfExporter`, `JobScraperService` deps), which is what makes the API test suite run without network, Docker or an API key.
+
+Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, details? }`. `HttpError` messages are written for the user and pass through; any other 5xx is logged with `request.log.error` and answers a generic pt-BR message, and Fastify's own client errors (unreadable JSON, oversized body) and unknown routes (`ROUTE_NOT_FOUND`) use the same shape.
 
 ### 1.2 Repository map
 
@@ -115,6 +120,7 @@ External dependencies of `ApplicationService` (`scraper`, `deepseek`, `pdfExport
 
 - Write each export to a fresh path under `data/artifacts/`. Store its path and revision hash in SQLite.
 - Replace artifact references after the new files are written. A failed PDF conversion preserves the last successful PDF.
+- On startup the API moves files in the artifacts folder that are named like an export (`<uuid>.docx|pdf`) but that no application references, such as those a crash left behind, into `<artifactsDir>/.trash/`, and deletes trash entries older than 30 days. The sweep is conservative, since the app may start against a wrong, empty or restored database or share the folder with another instance: it ignores files modified in the last 24 hours, and it skips entirely (logging a warning) when the applications table is empty but the folder holds exports. Other files are never touched. `readArtifact` treats only a missing file as absent; other read errors fail the request.
 
 ### ADR-09: Instruction Skills as Snapshotted Preferences Below the Guard
 
@@ -196,7 +202,9 @@ erDiagram
 - `instruction_skills` (migration 13, `add_instruction_skills`) holds imported `SKILL.md` preferences. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` (migration 16, `add_application_evidence_questions`) stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
 - Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
-- The default profile row is created idempotently by `ensureDefaultRecords`.
+- The default profile row is created idempotently by `ensureDefaultRecords` when the database opens (`createDatabase`); reads do not repeat the check.
+- Migrations (`src/db/migrations.ts`) are numbered and stamp `PRAGMA user_version`. The runner refuses a database whose version is newer than the newest migration it knows, and before applying pending migrations to a file database that already has tables it writes a copy with `VACUUM INTO '<db>.bak-v<from>-<timestamp>'` and keeps only the 3 most recent copies. A failed backup logs a warning and the migration proceeds. Migration 21 (`add_lookup_indexes`) indexes `applications(updated_at)` and the parent id of every profile child table.
+- File databases run with WAL, `synchronous = NORMAL` and a 5 s `busy_timeout`; closing the app checkpoints the WAL into the main file.
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
 
 ---
@@ -313,7 +321,8 @@ flowchart LR
 
 - The API builds `TailoredResumeData` from the approved plan and the profile. Application-specific edits override profile fields for that export. The headline printed under the name is the plan's resolved headline item (`planHeadline` + `resolveProposalText`), so Word and PDF show the accepted, edited or original headline.
 - The Word renderer writes a single-column DOCX with named heading styles and native Word bullet lists. The output workspace can extract the document body in order.
-- The API passes that Word file to LibreOffice Writer with an isolated temporary profile. Poppler's `pdfinfo` reads the resulting page count when available.
+- The API passes that Word file to LibreOffice Writer. One persistent LibreOffice profile (`data/.soffice-profile`, next to the artifacts folder) is reused by every conversion, which avoids rebuilding a profile per export; since one profile cannot serve two `soffice` processes, conversions run one at a time through a queue (`createPdfExporter`). Poppler's `pdfinfo` reads the resulting page count when available.
+- `GET /api/health` runs `SELECT 1` against the database and reports LibreOffice's version, cached for 60 seconds so polling does not start `soffice` each time.
 - The API stores DOCX and PDF as separate artifacts linked to the approved plan hash. If PDF conversion fails, the new Word export is available and the last good PDF is preserved.
 
 ### 4.5 Application Chat

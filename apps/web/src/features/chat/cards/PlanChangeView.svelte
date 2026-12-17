@@ -2,7 +2,7 @@
   import { ChevronDown, Minus, Plus } from '@lucide/svelte';
   import { HIDDEN, type PlanChange } from '@contrate-me/shared';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
-  import { wordDiff } from '../word-diff.js';
+  import { wordDiff } from './word-diff.js';
 
   /**
    * What one change did to the résumé: only the words that differ are marked. Used by

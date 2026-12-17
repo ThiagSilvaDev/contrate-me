@@ -20,8 +20,8 @@
     STAGE_PRESENTATION
   } from '../features/applications/presentation.js';
   import { api } from '../lib/api/index.js';
-  import PageHeader from '../components/layout/PageHeader.svelte';
-  import ErrorAlert from '../components/ui/ErrorAlert.svelte';
+  import PageHeader from '../layout/PageHeader.svelte';
+  import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import * as Card from '$lib/components/ui/card/index.js';

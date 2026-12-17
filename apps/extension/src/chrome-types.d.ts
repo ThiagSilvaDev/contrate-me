@@ -4,6 +4,7 @@ declare namespace chrome {
       tab?: tabs.Tab;
       id?: string;
     }
+    const id: string;
     const lastError: { message?: string } | undefined;
     const onInstalled: {
       addListener(callback: () => void): void;
@@ -70,6 +71,15 @@ declare namespace chrome {
       title: string;
       message: string;
     }): Promise<string>;
+  }
+
+  namespace permissions {
+    interface Permissions {
+      origins?: string[];
+      permissions?: string[];
+    }
+    function request(permissions: Permissions): Promise<boolean>;
+    function contains(permissions: Permissions): Promise<boolean>;
   }
 
   namespace action {

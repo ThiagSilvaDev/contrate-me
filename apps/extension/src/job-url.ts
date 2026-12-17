@@ -1,4 +1,4 @@
-import { canonicalLinkedInUrl } from './extractors/index.js';
+import { canonicalLinkedInUrl } from './extractors/linkedin-url.js';
 
 // Query parameters that only track where a click came from. Everything else is kept, because
 // many job boards identify the posting in the query string (Indeed `jk`, Greenhouse `gh_jid`).

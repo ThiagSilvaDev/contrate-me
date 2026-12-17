@@ -14,7 +14,7 @@
   import { cn } from '$lib/utils.js';
   import ResumePreview from './ResumePreview.svelte';
   import { dismissPreviewHint, previewHintDismissed } from './preview-hint.js';
-  import type { PreviewItem, PreviewMarks } from '../../chat/preview-marks.js';
+  import type { PreviewItem, PreviewMarks } from '../../chat/panel/preview-marks.js';
 
   export type ResumePreviewMode = 'profile' | 'review' | 'pdf' | 'html-fallback';
 

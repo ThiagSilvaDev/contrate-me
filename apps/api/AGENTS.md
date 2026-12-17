@@ -4,9 +4,12 @@ The API uses Fastify 5 and SQLite through Drizzle ORM and `better-sqlite3`. Its 
 
 ## Where changes belong
 
-- `src/routes/` validates input with shared Zod schemas, calls services, and shapes REST or SSE responses. Keep handlers thin.
-- `src/services/` owns application workflows, job scraping, DeepSeek and OpenAI integration and document export. Keep workflow logic independent of Fastify request and reply objects.
+- `src/routes/` validates input with shared Zod schemas, calls services, and shapes REST or SSE responses. Keep handlers thin, and never import a repository or the database from a route: add a method to the route's service instead.
+- `src/services/` owns application workflows, job scraping, DeepSeek and OpenAI integration and document export. Keep workflow logic independent of Fastify request and reply objects. Build new services in `src/app.ts`, the composition root. `ApplicationService` delegates document generation and downloads to `DocumentService` and tracking moves to the pure `services/tracking.ts`. The startup sweep never deletes exports directly: it moves unreferenced files older than 24 hours to `<artifactsDir>/.trash/` (purged after 30 days) and skips entirely when the database has no applications but the folder has exports.
 - `src/repositories/` owns SQLite queries and database row mapping. Put schema definitions, migrations, and seed data in `src/db/`.
+- `src/lib/` holds framework-free helpers (`HttpError`, `parseJsonOrNull`, `KeyedMutex`). Reuse them instead of writing local copies.
+- Add a migration as the next numbered entry in `src/db/migrations.ts`; never edit a shipped one. The runner backs up a file database before applying pending migrations (keeping the 3 most recent `<db>.bak-v*` copies; a failed backup only logs a warning) and refuses a database newer than the code.
+- Throw `HttpError` with a pt-BR message for failures the user should read. Any other error becomes a logged 500 with a generic message, so do not rely on raw error messages reaching the client.
 
 ## Invariants
 

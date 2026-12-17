@@ -1,12 +1,13 @@
-import type {
-  AddEvidenceAnswerInput,
-  ApplicationAnalytics,
-  ApplicationDetail,
-  ApplicationSummary,
-  ApplicationTracking,
-  ApplicationTrackingStatus,
-  ModelChoice,
-  EvidenceAnswerAddedResult
+import {
+  ApplicationDetailSchema,
+  ApplicationSummaryListSchema,
+  EvidenceAnswerAddedResultSchema,
+  OkResponseSchema,
+  type AddEvidenceAnswerInput,
+  type ApplicationAnalytics,
+  type ApplicationTracking,
+  type ApplicationTrackingStatus,
+  type ModelChoice
 } from '@contrate-me/shared';
 import { patchJson, postJson, request } from './http.js';
 
@@ -34,15 +35,16 @@ export const applicationsApi = {
   getDocxDownloadUrl,
   getPdfDownloadUrl,
 
-  listApplications: () => request<ApplicationSummary[]>('/api/applications'),
+  listApplications: () => request('/api/applications', undefined, ApplicationSummaryListSchema),
   getApplicationAnalytics: () => request<ApplicationAnalytics>('/api/applications/analytics'),
   updateApplicationTracking: (id: string, status: ApplicationTrackingStatus) =>
     patchJson<ApplicationTracking>(`/api/applications/${encodeURIComponent(id)}/tracking`, {
       status
     }),
-  getApplication: (id: string) => request<ApplicationDetail>(`/api/applications/${id}`),
+  getApplication: (id: string) =>
+    request(`/api/applications/${id}`, undefined, ApplicationDetailSchema),
   deleteApplication: (id: string) =>
-    request<{ ok: boolean }>(`/api/applications/${id}`, { method: 'DELETE' }),
+    request(`/api/applications/${id}`, { method: 'DELETE' }, OkResponseSchema),
 
   createApplication: (payload: {
     jobUrl?: string;
@@ -51,12 +53,13 @@ export const applicationsApi = {
     reasoning?: ModelChoice['reasoning'];
     /** Omitted = the API uses the active skills; [] = none. */
     instructionSkillIds?: string[];
-  }) => postJson<ApplicationDetail>('/api/applications', payload),
+  }) => postJson('/api/applications', payload, ApplicationDetailSchema),
 
   /** Writes the user-confirmed text to the Master Profile; nothing is added without this call. */
   addEvidenceAnswer: (id: string, questionId: string, input: AddEvidenceAnswerInput) =>
-    postJson<EvidenceAnswerAddedResult>(
+    postJson(
       `/api/applications/${id}/evidence-questions/${encodeURIComponent(questionId)}/add-to-profile`,
-      input
+      input,
+      EvidenceAnswerAddedResultSchema
     )
 };

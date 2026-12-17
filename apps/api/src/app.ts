@@ -1,11 +1,18 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import path from 'node:path';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import type { ApiErrorBody } from '@contrate-me/shared';
 import { loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
+import { HttpError } from './lib/http-error.js';
+import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { DeepSeekService, type DeepSeekClientInterface } from './services/ai/index.js';
-import type { PdfExporter } from './services/documents/pdf-export.js';
+import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
+import { InstructionSkillService } from './services/instruction-skill-service.js';
+import { ProfileService } from './services/profile-service.js';
+import { SettingsService } from './services/settings-service.js';
 import { ChatService } from './services/chat-service.js';
 import { ChatTurns } from './services/chat-turns.js';
 import { JobScraperService } from './services/scraper/index.js';
@@ -25,11 +32,41 @@ function isAllowedCorsOrigin(origin: string | undefined): boolean {
   return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
 }
 
+/** Messages for the client errors Fastify raises itself, such as an unreadable JSON body. */
+const CLIENT_ERROR_MESSAGES: Record<number, string> = {
+  413: 'O conteúdo enviado é grande demais.',
+  415: 'Formato de conteúdo não suportado.'
+};
+
+/**
+ * The `{ error, code?, details? }` body every failure answers with. Messages written for
+ * the user (`HttpError`) pass through; anything else gets a generic pt-BR message, so
+ * internal details stay in the log.
+ */
+function toErrorBody(err: unknown, statusCode: number): ApiErrorBody {
+  if (err instanceof HttpError) {
+    return {
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.details !== undefined ? { details: err.details } : {})
+    };
+  }
+  const code = (err as Partial<FastifyError> | null)?.code;
+  if (statusCode >= 500) {
+    return { error: toUserError(err).message };
+  }
+  return {
+    error: CLIENT_ERROR_MESSAGES[statusCode] ?? 'Requisição inválida.',
+    ...(typeof code === 'string' ? { code } : {})
+  };
+}
+
 export interface BuildAppOptions {
   config?: AppConfig;
   dbHandle?: DatabaseHandle;
   scraper?: JobScraperService;
   deepseek?: DeepSeekClientInterface;
+  /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
   pdfExporter?: PdfExporter;
   logger?: boolean;
 }
@@ -52,13 +89,22 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
       logUsage: (usage) => app.log.info({ ai: usage }, 'AI call')
     });
 
+  const pdfExporter =
+    options.pdfExporter ??
+    createPdfExporter({
+      profileDir: path.join(path.dirname(config.artifactsDir), '.soffice-profile')
+    });
+
   const applicationService = new ApplicationService({
     db: dbHandle.db,
     config,
     scraper,
     deepseek,
-    pdfExporter: options.pdfExporter
+    pdfExporter
   });
+  const profileService = new ProfileService(dbHandle.db);
+  const settingsService = new SettingsService({ db: dbHandle.db, config });
+  const instructionSkillService = new InstructionSkillService(dbHandle.db);
 
   const app = Fastify({
     logger: options.logger ?? false,
@@ -81,28 +127,46 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
   });
 
-  app.setErrorHandler((err, _request, reply) => {
-    const errObj = err as {
-      statusCode?: number;
-      code?: string;
-      details?: unknown;
-      message?: string;
-    };
-    const statusCode = typeof errObj?.statusCode === 'number' ? errObj.statusCode : 500;
-    const code = errObj?.code;
-    const details = errObj?.details;
-    const message =
-      err instanceof Error ? err.message : errObj?.message || 'Erro interno no servidor';
-    reply.code(statusCode).send({
-      error: message,
-      ...(code ? { code } : {}),
-      ...(details !== undefined ? { details } : {})
-    });
+  app.setErrorHandler((err, request, reply) => {
+    const status = (err as { statusCode?: unknown } | null)?.statusCode;
+    const statusCode = typeof status === 'number' && status >= 400 && status < 600 ? status : 500;
+    if (statusCode >= 500) {
+      request.log.error({ err }, 'Request failed');
+    }
+    reply.code(statusCode).send(toErrorBody(err, statusCode));
   });
 
-  registerProfileRoutes(app, dbHandle.db);
-  registerSettingsRoutes(app, dbHandle.db, config);
-  registerInstructionSkillRoutes(app, dbHandle.db);
+  app.setNotFoundHandler((request, reply) => {
+    reply.code(404).send({
+      error: `Rota não encontrada: ${request.method} ${request.url}`,
+      code: 'ROUTE_NOT_FOUND'
+    } satisfies ApiErrorBody);
+  });
+
+  // Files a crash left without an application; nothing generates while the app starts.
+  app.addHook('onReady', async () => {
+    try {
+      const { trashed, purged, skipped } = await applicationService.sweepOrphanArtifacts();
+      if (skipped === 'no-applications') {
+        app.log.warn(
+          { artifactsDir: config.artifactsDir },
+          'Skipped the generated files sweep: the folder has exports but the database has no applications'
+        );
+      }
+      if (trashed.length > 0) {
+        app.log.info({ trashed }, 'Moved generated files no application uses to the trash folder');
+      }
+      if (purged.length > 0) {
+        app.log.info({ purged }, 'Deleted trashed generated files past their retention period');
+      }
+    } catch (err) {
+      app.log.warn({ err }, 'Could not sweep the generated files folder');
+    }
+  });
+
+  registerProfileRoutes(app, profileService);
+  registerSettingsRoutes(app, settingsService);
+  registerInstructionSkillRoutes(app, instructionSkillService);
   registerApplicationRoutes(app, applicationService);
   registerChatRoutes(app, chatService, chatTurns);
 

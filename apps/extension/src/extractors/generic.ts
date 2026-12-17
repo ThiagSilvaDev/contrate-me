@@ -3,26 +3,27 @@ import {
   extractElementText,
   normalizeText,
   selectFirstText,
-  SOURCE_LABELS,
-  type ExtractedJob
+  type ExtractionResult,
+  type Extractor,
+  type PageContext
 } from './types.js';
 
-export function extractGeneric(doc: Document, url: string): ExtractedJob {
-  const candidates = ['main', 'article', '[role="main"]', 'body'];
-  let bestText = '';
+const CONTAINERS = ['main', 'article', '[role="main"]', 'body'];
+const PAGE_CHROME = 'nav, footer, header, aside, form';
 
-  for (const selector of candidates) {
+/** Reads the largest content container. Always returns a result, possibly with empty text. */
+export function extractGeneric(doc: Document, page: PageContext): ExtractionResult {
+  let bestText = '';
+  let bestContainer = 'none';
+
+  for (const selector of CONTAINERS) {
     const el = doc.querySelector(selector);
     if (!el) continue;
 
-    const clone = el.cloneNode(true) as Element;
-    clone
-      .querySelectorAll('script, style, nav, footer, header, aside, noscript, svg, form')
-      .forEach((node) => node.remove());
-
-    const text = extractElementText(clone);
+    const text = extractElementText(el, { exclude: PAGE_CHROME });
     if (text.length > bestText.length) {
       bestText = text;
+      bestContainer = selector;
       if (selector !== 'body' && text.length >= 400) {
         break;
       }
@@ -34,10 +35,16 @@ export function extractGeneric(doc: Document, url: string): ExtractedJob {
     (doc.title ? normalizeText(doc.title) : undefined);
 
   return {
-    source: 'generic',
-    sourceLabel: SOURCE_LABELS.generic,
-    url,
+    url: page.canonicalUrl,
     title,
-    rawJobText: bestText.slice(0, MAX_JOB_TEXT_LENGTH)
+    rawJobText: bestText.slice(0, MAX_JOB_TEXT_LENGTH),
+    strategy: `container:${bestContainer}`
   };
 }
+
+export const genericExtractor: Extractor<'generic'> = {
+  source: 'generic',
+  label: 'Página',
+  matches: () => true,
+  extract: extractGeneric
+};

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Save } from '@lucide/svelte';
-  import Modal from '../../../components/ui/Modal.svelte';
+  import Modal from '$lib/components/composed/Modal.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
 
   interface Props {

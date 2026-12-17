@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Plus, Save, X } from '@lucide/svelte';
   import type { SkillCategory } from '@contrate-me/shared';
-  import Modal from '../../../components/ui/Modal.svelte';
+  import Modal from '$lib/components/composed/Modal.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import type { ItemEditor } from '../state/actions.js';
   import type { AddModalType } from '../state/sections.js';

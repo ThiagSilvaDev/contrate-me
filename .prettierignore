@@ -7,3 +7,4 @@ coverage/
 package-lock.json
 *.tex
 *.njk
+apps/extension/src/__tests__/fixtures/

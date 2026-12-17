@@ -4,7 +4,7 @@ import {
   ApplicationTrackingInputSchema,
   CreateApplicationInputSchema
 } from '@contrate-me/shared';
-import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
+import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ApplicationService } from '../services/application-service.js';
 
 export function registerApplicationRoutes(app: FastifyInstance, service: ApplicationService): void {
@@ -35,17 +35,14 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
   });
 
   app.post('/api/applications', async (request, reply) => {
-    const parsed = CreateApplicationInputSchema.safeParse(request.body);
-    if (!parsed.success) {
+    const input = parseBodyOrThrow(CreateApplicationInputSchema, request.body, (error) => {
       // The skill limit has its own message; other errors keep the generic one.
-      const instructionSkillLimit = parsed.error.issues.find(
+      const instructionSkillLimit = error.issues.find(
         (issue) => issue.path[0] === 'instructionSkillIds' && issue.code === 'too_big'
       );
-      throw new HttpError(400, instructionSkillLimit?.message ?? 'Dados inválidos', {
-        details: parsed.error.flatten()
-      });
-    }
-    const created = await service.createAndAnalyze(parsed.data);
+      return instructionSkillLimit?.message ?? 'Dados inválidos';
+    });
+    const created = await service.createAndAnalyze(input);
     return reply.code(201).send(created);
   });
 

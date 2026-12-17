@@ -24,15 +24,7 @@ import {
   skillCategories
 } from '../db/schema.js';
 import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
-
-function safeParseStringArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((v) => String(v)) : [];
-  } catch {
-    return [];
-  }
-}
+import { safeParseStringArray } from '../lib/json.js';
 
 function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>();
@@ -68,10 +60,17 @@ function toProjectColumns({ bullets: _bullets, techStack, ...fields }: ProjectIn
   };
 }
 
-export function getFullProfile(db: AppDatabase): FullProfile {
-  ensureDefaultRecords(db);
+function readDefaultProfileRow(db: AppDatabase) {
+  return db.select().from(profiles).where(eq(profiles.id, DEFAULT_PROFILE_ID)).get();
+}
 
-  const profileRow = db.select().from(profiles).where(eq(profiles.id, DEFAULT_PROFILE_ID)).get()!;
+export function getFullProfile(db: AppDatabase): FullProfile {
+  // `createDatabase` creates the default profile; this only heals a database edited by hand.
+  let profileRow = readDefaultProfileRow(db);
+  if (!profileRow) {
+    ensureDefaultRecords(db);
+    profileRow = readDefaultProfileRow(db)!;
+  }
 
   const expRows = db
     .select()
@@ -219,7 +218,6 @@ export function getFullProfile(db: AppDatabase): FullProfile {
 }
 
 export function updateBasicProfile(db: AppDatabase, input: ProfileInput): void {
-  ensureDefaultRecords(db);
   db.update(profiles)
     .set({
       ...input,
@@ -272,8 +270,9 @@ export function updateExperience(db: AppDatabase, id: string, input: ExperienceI
   });
 }
 
-export function deleteExperience(db: AppDatabase, id: string): void {
-  db.delete(experiences).where(eq(experiences.id, id)).run();
+/** False when no such record exists. */
+export function deleteExperience(db: AppDatabase, id: string): boolean {
+  return db.delete(experiences).where(eq(experiences.id, id)).run().changes > 0;
 }
 
 export function createProject(db: AppDatabase, input: ProjectInput): string {
@@ -313,8 +312,9 @@ export function updateProject(db: AppDatabase, id: string, input: ProjectInput):
   });
 }
 
-export function deleteProject(db: AppDatabase, id: string): void {
-  db.delete(projects).where(eq(projects.id, id)).run();
+/** False when no such record exists. */
+export function deleteProject(db: AppDatabase, id: string): boolean {
+  return db.delete(projects).where(eq(projects.id, id)).run().changes > 0;
 }
 
 export function createEducation(db: AppDatabase, input: EducationInput): string {
@@ -337,8 +337,9 @@ export function updateEducation(db: AppDatabase, id: string, input: EducationInp
   return true;
 }
 
-export function deleteEducation(db: AppDatabase, id: string): void {
-  db.delete(educations).where(eq(educations.id, id)).run();
+/** False when no such record exists. */
+export function deleteEducation(db: AppDatabase, id: string): boolean {
+  return db.delete(educations).where(eq(educations.id, id)).run().changes > 0;
 }
 
 export function createSkillCategory(db: AppDatabase, input: SkillCategoryInput): string {
@@ -440,8 +441,9 @@ export function appendSkill(db: AppDatabase, categoryId: string, skill: string):
   return true;
 }
 
-export function deleteSkillCategory(db: AppDatabase, id: string): void {
-  db.delete(skillCategories).where(eq(skillCategories.id, id)).run();
+/** False when no such record exists. */
+export function deleteSkillCategory(db: AppDatabase, id: string): boolean {
+  return db.delete(skillCategories).where(eq(skillCategories.id, id)).run().changes > 0;
 }
 
 export function reorderSkillCategories(db: AppDatabase, categoryIds: string[]): boolean {
@@ -493,8 +495,9 @@ export function updateCertification(
   return true;
 }
 
-export function deleteCertification(db: AppDatabase, id: string): void {
-  db.delete(certifications).where(eq(certifications.id, id)).run();
+/** False when no such record exists. */
+export function deleteCertification(db: AppDatabase, id: string): boolean {
+  return db.delete(certifications).where(eq(certifications.id, id)).run().changes > 0;
 }
 
 export function createLanguage(db: AppDatabase, input: LanguageInput): string {
@@ -517,6 +520,7 @@ export function updateLanguage(db: AppDatabase, id: string, input: LanguageInput
   return true;
 }
 
-export function deleteLanguage(db: AppDatabase, id: string): void {
-  db.delete(languages).where(eq(languages.id, id)).run();
+/** False when no such record exists. */
+export function deleteLanguage(db: AppDatabase, id: string): boolean {
+  return db.delete(languages).where(eq(languages.id, id)).run().changes > 0;
 }

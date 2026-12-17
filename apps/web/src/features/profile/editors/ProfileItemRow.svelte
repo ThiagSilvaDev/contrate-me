@@ -1,5 +1,5 @@
 <script lang="ts">
-  import IconButton from '../../../components/ui/IconButton.svelte';
+  import IconButton from '$lib/components/composed/IconButton.svelte';
   import type { Snippet } from 'svelte';
   import { Pencil, Trash } from '@lucide/svelte';
 

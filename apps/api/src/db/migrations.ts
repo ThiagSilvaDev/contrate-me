@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { planMatchScore, type TailoringPlan } from '@contrate-me/shared';
 
@@ -543,23 +545,125 @@ export const DB_MIGRATIONS: readonly DbMigration[] = [
         sqlite.exec('ALTER TABLE application_messages ADD COLUMN request_json TEXT;');
       }
     }
+  },
+  {
+    version: 21,
+    name: 'add_lookup_indexes',
+    // The application list sorts by update time, and every profile read filters its
+    // child tables by their parent id; SQLite does not index foreign keys on its own.
+    up: (sqlite) => {
+      sqlite.exec(`
+        CREATE INDEX IF NOT EXISTS applications_updated_at ON applications (updated_at);
+        CREATE INDEX IF NOT EXISTS experiences_profile_id ON experiences (profile_id, sort_order);
+        CREATE INDEX IF NOT EXISTS experience_bullets_experience_id
+          ON experience_bullets (experience_id, sort_order);
+        CREATE INDEX IF NOT EXISTS projects_profile_id ON projects (profile_id, sort_order);
+        CREATE INDEX IF NOT EXISTS project_bullets_project_id
+          ON project_bullets (project_id, sort_order);
+        CREATE INDEX IF NOT EXISTS educations_profile_id ON educations (profile_id, sort_order);
+        CREATE INDEX IF NOT EXISTS skill_categories_profile_id
+          ON skill_categories (profile_id, sort_order);
+        CREATE INDEX IF NOT EXISTS certifications_profile_id
+          ON certifications (profile_id, sort_order);
+        CREATE INDEX IF NOT EXISTS languages_profile_id ON languages (profile_id, sort_order);
+      `);
+    }
   }
 ];
 
-export function runMigrations(sqlite: Database.Database): void {
-  let currentVersion = getSchemaVersion(sqlite);
+/** Whether the database holds any table, so a brand-new file needs no backup. */
+function hasTables(sqlite: Database.Database): boolean {
+  const row = sqlite
+    .prepare("SELECT count(*) AS total FROM sqlite_master WHERE type = 'table'")
+    .get() as { total: number };
+  return row.total > 0;
+}
 
-  for (const migration of DB_MIGRATIONS) {
-    if (migration.version <= currentVersion) {
-      continue;
-    }
+/** How many `<db>.bak-v*` copies are kept; older ones are deleted after a new backup. */
+export const KEPT_MIGRATION_BACKUPS = 3;
 
+/**
+ * Deletes all but the `keep` most recent `<db>.bak-v*` files next to the database.
+ * Failures are ignored: a leftover backup costs only disk space.
+ */
+function pruneMigrationBackups(dbPath: string, keep: number): void {
+  const dir = path.dirname(dbPath);
+  const prefix = `${path.basename(dbPath)}.bak-v`;
+  let backups: { filePath: string; mtimeMs: number }[];
+  try {
+    backups = fs
+      .readdirSync(dir)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => {
+        const filePath = path.join(dir, name);
+        return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
+      });
+  } catch {
+    return;
+  }
+  // Newest first; names carry an ISO timestamp, which breaks mtime ties.
+  backups.sort((a, b) => b.mtimeMs - a.mtimeMs || b.filePath.localeCompare(a.filePath));
+  for (const { filePath } of backups.slice(keep)) {
+    fs.rmSync(filePath, { force: true, recursive: true });
+  }
+}
+
+/**
+ * Copies a file database before migrating it, so a failed or unwanted upgrade can be
+ * undone by hand, and keeps only the `KEPT_MIGRATION_BACKUPS` most recent copies.
+ * Returns the backup path, or null when there was nothing to copy.
+ */
+export function backupBeforeMigrations(
+  sqlite: Database.Database,
+  fromVersion: number
+): string | null {
+  if (sqlite.memory || !sqlite.name || !hasTables(sqlite)) return null;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = `${sqlite.name}.bak-v${fromVersion}-${stamp}`;
+  sqlite.prepare('VACUUM INTO ?').run(backupPath);
+  pruneMigrationBackups(sqlite.name, KEPT_MIGRATION_BACKUPS);
+  return backupPath;
+}
+
+export interface RunMigrationsOptions {
+  /** Reports a problem that does not stop the migration, such as a failed backup. */
+  warn?: (message: string, error: unknown) => void;
+}
+
+const defaultWarn = (message: string, error: unknown) => console.warn(message, error);
+
+export function runMigrations(
+  sqlite: Database.Database,
+  migrations: readonly DbMigration[] = DB_MIGRATIONS,
+  { warn = defaultWarn }: RunMigrationsOptions = {}
+): void {
+  const currentVersion = getSchemaVersion(sqlite);
+  const latestVersion = migrations.at(-1)?.version ?? 0;
+
+  // A newer app already migrated this file; running older code on it could corrupt it.
+  if (currentVersion > latestVersion) {
+    throw new Error(
+      `Database schema version ${currentVersion} is newer than the latest version this app ` +
+        `knows (${latestVersion}). Update the app, or restore a backup of the database.`
+    );
+  }
+
+  const pending = migrations.filter((migration) => migration.version > currentVersion);
+  if (pending.length === 0) return;
+  // A backup is a safety net, not a precondition: a full disk or a read-only folder
+  // must not keep the app from starting.
+  try {
+    backupBeforeMigrations(sqlite, currentVersion);
+  } catch (error) {
+    warn('Could not back up the database before migrating it; migrating anyway.', error);
+  }
+
+  for (const migration of pending) {
     const applyMigration = sqlite.transaction(() => {
       migration.up(sqlite);
       sqlite.pragma(`user_version = ${migration.version}`);
     });
 
     applyMigration();
-    currentVersion = migration.version;
   }
 }

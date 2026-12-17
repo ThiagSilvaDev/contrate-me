@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ChatCard } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
-  import { changeScopeLabel, changesSummary, pluralChanges } from '../chat-model.js';
+  import { changeScopeLabel, changesSummary, pluralChanges } from '../state/chat-model.js';
   import PlanChangeView from './PlanChangeView.svelte';
 
   interface Props {

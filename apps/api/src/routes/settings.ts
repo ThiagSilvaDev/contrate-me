@@ -1,26 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { UpdateSettingsInputSchema } from '@contrate-me/shared';
-import type { AppConfig } from '../config.js';
-import type { AppDatabase } from '../db/client.js';
 import { parseBodyOrThrow } from '../lib/http-error.js';
-import { getSettingsResponse, updateSettings } from '../repositories/settings-repository.js';
-import { pdfExportHealth } from '../services/documents/pdf-export.js';
+import type { SettingsService } from '../services/settings-service.js';
 
-export function registerSettingsRoutes(
-  app: FastifyInstance,
-  db: AppDatabase,
-  config: AppConfig
-): void {
+export function registerSettingsRoutes(app: FastifyInstance, service: SettingsService): void {
   app.get('/api/health', async () => {
-    return {
-      ok: true,
-      database: { ok: true },
-      pdfExport: await pdfExportHealth()
-    };
+    return service.health();
   });
 
   app.get('/api/settings', async () => {
-    return getSettingsResponse(db, config);
+    return service.get();
   });
 
   app.put('/api/settings', async (request) => {
@@ -29,6 +18,6 @@ export function registerSettingsRoutes(
       request.body,
       'Configurações inválidas'
     );
-    return updateSettings(db, config, input);
+    return service.update(input);
   });
 }

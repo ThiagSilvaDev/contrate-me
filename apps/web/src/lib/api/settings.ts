@@ -1,9 +1,13 @@
-import type { HealthResponse, SettingsResponse, UpdateSettingsInput } from '@contrate-me/shared';
+import {
+  HealthResponseSchema,
+  SettingsResponseSchema,
+  type UpdateSettingsInput
+} from '@contrate-me/shared';
 import { putJson, request } from './http.js';
 
 export const settingsApi = {
-  getHealth: () => request<HealthResponse>('/api/health'),
-  getSettings: () => request<SettingsResponse>('/api/settings'),
+  getHealth: () => request('/api/health', undefined, HealthResponseSchema),
+  getSettings: () => request('/api/settings', undefined, SettingsResponseSchema),
   updateSettings: (payload: UpdateSettingsInput) =>
-    putJson<SettingsResponse>('/api/settings', payload)
+    putJson('/api/settings', payload, SettingsResponseSchema)
 };

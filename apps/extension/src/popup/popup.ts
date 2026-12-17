@@ -7,12 +7,9 @@ import {
   type ModelChoice,
   type ReasoningEffort
 } from '@contrate-me/shared';
+import { apiHostPermission, DEFAULT_CONFIG, normalizeBaseUrl } from '../config.js';
 import type { ExtractedJob } from '../extractors/index.js';
-import type {
-  CheckStatusResponse,
-  SimpleResponse,
-  SubmitApplicationResponse
-} from '../messages.js';
+import { send, type CheckStatusResponse } from '../messages.js';
 
 /** Option values are `model:reasoning`; an empty value means the app's default. */
 function parseModelChoice(value: string): ModelChoice | undefined {
@@ -75,11 +72,25 @@ function setApiStatus(online: boolean): void {
   updateCharCount();
 }
 
+function describeError(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : String(err);
+}
+
+/** Message shown when the background worker cannot be reached at all. */
+function workerError(err: unknown): string {
+  console.error('Contrate-me: background request failed', err);
+  return `A extensão não respondeu (${describeError(err)}). Feche e abra o popup novamente.`;
+}
+
 async function checkStatus(jobUrl: string): Promise<void> {
-  const res = await chrome.runtime.sendMessage<CheckStatusResponse>({
-    type: 'CHECK_STATUS',
-    jobUrl
-  });
+  let res: CheckStatusResponse;
+  try {
+    res = await send({ type: 'CHECK_STATUS', jobUrl });
+  } catch (err) {
+    setApiStatus(false);
+    showError(workerError(err));
+    return;
+  }
 
   if (!res.ok) {
     setApiStatus(false);
@@ -110,43 +121,71 @@ async function checkStatus(jobUrl: string): Promise<void> {
   }
 }
 
-async function extractActiveTab(): Promise<void> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
-    sourceBadgeEl.textContent = 'Colagem manual';
-    jobUrlInput.value = tab?.url ?? '';
-    updateCharCount();
-    await checkStatus(jobUrlInput.value);
-    return;
+function showSource(label: string, strategy?: string): void {
+  sourceBadgeEl.textContent = label;
+  sourceBadgeEl.classList.remove('badge-loading');
+  // The strategy helps diagnose poor extractions without cluttering the popup.
+  sourceBadgeEl.title = strategy ? `Estratégia de extração: ${strategy}` : '';
+}
+
+function setExtracting(extracting: boolean): void {
+  jobTextArea.disabled = extracting;
+  jobTextArea.placeholder = extracting
+    ? 'Lendo a vaga na página…'
+    : 'Selecione o texto da vaga na página ou cole aqui…';
+  if (extracting) {
+    sourceBadgeEl.textContent = 'Lendo página…';
+    sourceBadgeEl.classList.add('badge-loading');
   }
+}
 
-  jobUrlInput.value = tab.url;
-
+async function extractFromTab(tabId: number): Promise<void> {
   try {
     const results = await chrome.scripting.executeScript<ExtractedJob>({
-      target: { tabId: tab.id },
+      target: { tabId },
       files: ['extract-page.js']
     });
     const extracted = results[0]?.result;
 
-    if (extracted) {
-      sourceBadgeEl.textContent = extracted.sourceLabel;
-      jobUrlInput.value = extracted.url;
-      jobTextArea.value = extracted.rawJobText.slice(0, MAX_JOB_TEXT_LENGTH);
-
-      if (extracted.title || extracted.company) {
-        detectedTitleEl.textContent = extracted.title ?? '';
-        detectedCompanyEl.textContent = extracted.company ?? '';
-        detectedMetaEl.classList.remove('hidden');
-      }
-    } else {
-      sourceBadgeEl.textContent = 'Colagem manual';
+    if (!extracted) {
+      showSource('Colagem manual');
+      return;
     }
-  } catch {
-    sourceBadgeEl.textContent = 'Colagem manual';
+
+    console.debug('Contrate-me: extracted', extracted.source, extracted.strategy);
+    showSource(extracted.sourceLabel, extracted.strategy);
+    jobUrlInput.value = extracted.url;
+    jobTextArea.value = extracted.rawJobText.slice(0, MAX_JOB_TEXT_LENGTH);
+
+    if (extracted.title || extracted.company) {
+      detectedTitleEl.textContent = extracted.title ?? '';
+      detectedCompanyEl.textContent = extracted.company ?? '';
+      detectedMetaEl.classList.remove('hidden');
+    }
+  } catch (err) {
+    console.warn('Contrate-me: could not read the tab', err);
+    showSource('Colagem manual');
     showError(
-      'Não foi possível ler esta aba automaticamente. Selecione o texto da vaga ou cole abaixo.'
+      `Não foi possível ler esta aba automaticamente (${describeError(err)}). Selecione o texto da vaga ou cole abaixo.`
     );
+  }
+}
+
+async function extractActiveTab(): Promise<void> {
+  setExtracting(true);
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    jobUrlInput.value = tab?.url ?? '';
+    if (tab?.id !== undefined && tab.url && /^https?:\/\//i.test(tab.url)) {
+      await extractFromTab(tab.id);
+    } else {
+      showSource('Colagem manual');
+    }
+  } catch (err) {
+    showSource('Colagem manual');
+    showError(workerError(err));
+  } finally {
+    setExtracting(false);
   }
 
   updateCharCount();
@@ -155,12 +194,14 @@ async function extractActiveTab(): Promise<void> {
 
 jobTextArea.addEventListener('input', updateCharCount);
 
-openDuplicateBtn.addEventListener('click', () => {
+openDuplicateBtn.addEventListener('click', async () => {
   if (!duplicateApplicationId) return;
-  void chrome.runtime.sendMessage({
-    type: 'OPEN_APPLICATION',
-    applicationId: duplicateApplicationId
-  });
+  try {
+    const res = await send({ type: 'OPEN_APPLICATION', applicationId: duplicateApplicationId });
+    if (!res.ok) showError(res.error);
+  } catch (err) {
+    showError(workerError(err));
+  }
 });
 
 submitBtn.addEventListener('click', async () => {
@@ -170,40 +211,71 @@ submitBtn.addEventListener('click', async () => {
   submitBtn.textContent = 'Analisando…';
 
   const modelValue = parseModelChoice(modelSelect.value);
-  const res = await chrome.runtime.sendMessage<SubmitApplicationResponse>({
-    type: 'SUBMIT_APPLICATION',
-    jobUrl: jobUrlInput.value.trim(),
-    rawJobText: jobTextArea.value.trim(),
-    ...(modelValue ? { model: modelValue } : {})
-  });
+  try {
+    const res = await send({
+      type: 'SUBMIT_APPLICATION',
+      jobUrl: jobUrlInput.value.trim(),
+      rawJobText: jobTextArea.value.trim(),
+      ...(modelValue ? { model: modelValue } : {})
+    });
 
-  if (!res.ok) {
-    showError(res.error);
-    submitBtn.textContent = originalLabel;
-    updateCharCount();
-    return;
+    if (res.ok && !res.warning) {
+      window.close();
+      return;
+    }
+    showError(res.ok ? (res.warning ?? null) : res.error);
+  } catch (err) {
+    showError(workerError(err));
   }
 
-  window.close();
+  submitBtn.textContent = originalLabel;
+  updateCharCount();
 });
 
-saveConfigBtn.addEventListener('click', async () => {
-  saveConfigBtn.disabled = true;
-  const res = await chrome.runtime.sendMessage<SimpleResponse>({
-    type: 'SAVE_CONFIG',
-    config: {
-      apiBaseUrl: apiBaseUrlInput.value,
-      webBaseUrl: webBaseUrlInput.value
-    }
+/**
+ * Asks for access to a custom API host. Must run before any `await` in the click handler:
+ * browsers only show the permission prompt during the user's gesture.
+ */
+function requestApiHostPermission(apiBaseUrl: string): Promise<boolean> {
+  const origin = apiHostPermission(normalizeBaseUrl(apiBaseUrl, DEFAULT_CONFIG.apiBaseUrl));
+  if (!origin) return Promise.resolve(true);
+  return chrome.permissions.request({ origins: [origin] }).catch((err: unknown) => {
+    console.warn('Contrate-me: host permission request failed', err);
+    return false;
   });
-  saveConfigBtn.disabled = false;
+}
 
-  if (!res.ok) {
-    showError(res.error);
-    return;
+saveConfigBtn.addEventListener('click', async () => {
+  const permission = requestApiHostPermission(apiBaseUrlInput.value);
+  saveConfigBtn.disabled = true;
+  showError(null);
+
+  try {
+    const granted = await permission;
+    const res = await send({
+      type: 'SAVE_CONFIG',
+      config: {
+        apiBaseUrl: apiBaseUrlInput.value,
+        webBaseUrl: webBaseUrlInput.value
+      }
+    });
+
+    if (!res.ok) {
+      showError(res.error);
+      return;
+    }
+
+    await checkStatus(jobUrlInput.value);
+    if (!granted) {
+      showError(
+        'Configuração salva, mas sem permissão para acessar esta URL da API. Salve novamente e aceite a permissão.'
+      );
+    }
+  } catch (err) {
+    showError(workerError(err));
+  } finally {
+    saveConfigBtn.disabled = false;
   }
-
-  await checkStatus(jobUrlInput.value);
 });
 
 void extractActiveTab();

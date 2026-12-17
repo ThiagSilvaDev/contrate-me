@@ -1,5 +1,5 @@
 import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH } from '@contrate-me/shared';
-import { normalizeText, SOURCE_LABELS, type ExtractedJob } from './types.js';
+import { normalizeText, type ExtractionResult, type Extractor, type PageContext } from './types.js';
 
 function findJobPostingNodes(node: unknown): Array<Record<string, unknown>> {
   const found: Array<Record<string, unknown>> = [];
@@ -41,7 +41,7 @@ function stripHtmlFragment(doc: Document, html: string): string {
   return normalizeText(template.content.textContent ?? '');
 }
 
-export function extractJsonLd(doc: Document, url: string): ExtractedJob | null {
+export function extractJsonLd(doc: Document, page: PageContext): ExtractionResult | null {
   const scripts = Array.from(doc.querySelectorAll('script[type="application/ld+json"]'));
 
   for (const script of scripts) {
@@ -86,12 +86,11 @@ export function extractJsonLd(doc: Document, url: string): ExtractedJob | null {
 
       if (combined.length >= MIN_JOB_TEXT_LENGTH) {
         return {
-          source: 'json-ld',
-          sourceLabel: SOURCE_LABELS['json-ld'],
-          url,
+          url: page.canonicalUrl,
           title,
           company,
-          rawJobText: combined
+          rawJobText: combined,
+          strategy: 'json-ld:JobPosting'
         };
       }
     } catch {
@@ -101,3 +100,10 @@ export function extractJsonLd(doc: Document, url: string): ExtractedJob | null {
 
   return null;
 }
+
+export const jsonLdExtractor: Extractor<'json-ld'> = {
+  source: 'json-ld',
+  label: 'Dados estruturados',
+  matches: () => true,
+  extract: extractJsonLd
+};
