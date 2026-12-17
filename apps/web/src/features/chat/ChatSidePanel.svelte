@@ -10,10 +10,12 @@
     ChatCommand,
     ChatIntent,
     DensityPreset,
+    ChatManualItemsInput,
     FullProfile,
+    RequirementFocus,
     ResumeSectionKey
   } from '@contrate-me/shared';
-  import { Download } from '@lucide/svelte';
+  import { Download, ListChecks } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
@@ -22,6 +24,7 @@
   import { cn } from '$lib/utils.js';
   import EditJobDialog from './EditJobDialog.svelte';
   import JobAnalysisDetails from './JobAnalysisDetails.svelte';
+  import PlanItemsDialog from './PlanItemsDialog.svelte';
   import PassagePopover from './PassagePopover.svelte';
   import VersionCompareDialog from './VersionCompareDialog.svelte';
   import ResumePreviewPanel from '../applications/preview/ResumePreviewPanel.svelte';
@@ -60,6 +63,13 @@
     /** Replaces the job text and redoes its analysis and the diagnosis. */
     onReanalyze: (jobText: string) => void;
     onRestore: (checkpoint: ChatCheckpoint) => void;
+    /** Shows, hides or moves items by hand. */
+    onItems: (input: ChatManualItemsInput) => void;
+    onGenerate: () => void;
+    onFocus: (requirementId: string, focus: RequirementFocus) => void;
+    prioritiesPending: boolean;
+    onApplyPriorities: () => void;
+    onDeclare: (requirementId: string, answer: string) => void;
     class?: string;
   }
 
@@ -85,6 +95,12 @@
     onEdit,
     onReanalyze,
     onRestore,
+    onItems,
+    onGenerate,
+    onFocus,
+    prioritiesPending,
+    onApplyPriorities,
+    onDeclare,
     class: className
   }: Props = $props();
 
@@ -125,6 +141,7 @@
   const timeline = $derived([...checkpoints].reverse());
   const currentCheckpointId = $derived(checkpoints.at(-1)?.id ?? null);
 
+  let itemsOpen = $state(false);
   let editJobOpen = $state(false);
   let compareOpen = $state(false);
   /** The version chosen to compare; kept while the dialog closes. */
@@ -133,7 +150,9 @@
 
 {#snippet resumeToolbar()}
   {#if !hasDocuments}
-    <p class="text-foreground text-sm font-medium">Prévia</p>
+    <p class="text-foreground text-sm font-medium">
+      {plan ? 'Prévia' : 'Seu Perfil mestre, ainda sem adaptação'}
+    </p>
   {/if}
   {#if application?.hasPdf}
     <!-- Phones have no room for it, nor do their browsers show a PDF inside a page. -->
@@ -193,7 +212,30 @@
     </div>
   {/if}
   {#if stale}
-    <Badge variant="outline" class="text-warning">Arquivos desatualizados</Badge>
+    <Button
+      size="sm"
+      variant="outline"
+      class="text-warning h-7 px-2 text-xs"
+      aria-label="Arquivos desatualizados. Gerar de novo"
+      title="O currículo mudou depois destes arquivos"
+      disabled={running}
+      onclick={onGenerate}
+    >
+      Gerar de novo
+    </Button>
+  {/if}
+  {#if plan && !showPdf}
+    <Button
+      size="sm"
+      variant="ghost"
+      class="h-7 gap-1 px-1.5 text-xs @xl:px-2"
+      aria-label="Escolher o que aparece no currículo"
+      title="Escolher o que aparece no currículo"
+      disabled={running}
+      onclick={() => (itemsOpen = true)}
+    >
+      <ListChecks class="size-3.5" aria-hidden="true" /> Itens
+    </Button>
   {/if}
 {/snippet}
 
@@ -247,6 +289,8 @@
           onDraft={(intent, text) => onPassageDraft(passage.item, intent, text)}
           onSend={(intent, text) => onAsk(passage.item, intent, text)}
           onEdit={() => onEdit(passage.item)}
+          onHide={() => onItems({ visibility: [{ itemId: passage.item.itemId, included: false }] })}
+          onMove={(direction) => onItems({ move: { itemId: passage.item.itemId, direction } })}
           onClose={() => onSelectItem(null)}
         />
       {/key}
@@ -264,6 +308,10 @@
             {blockedReason}
             {onCommand}
             onEditJob={() => (editJobOpen = true)}
+            {onFocus}
+            {prioritiesPending}
+            {onApplyPriorities}
+            {onDeclare}
           />
         {:else}
           <p class="text-muted-foreground py-10 text-center text-sm">
@@ -347,6 +395,15 @@
   </Tabs.Content>
 </Tabs.Root>
 
+{#if plan}
+  <PlanItemsDialog
+    bind:open={itemsOpen}
+    {plan}
+    {profile}
+    busy={running}
+    onSave={(visibility) => onItems({ visibility })}
+  />
+{/if}
 {#if application}
   <EditJobDialog
     bind:open={editJobOpen}

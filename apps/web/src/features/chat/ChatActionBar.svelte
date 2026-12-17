@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FileDown, PencilLine, Play, Square } from '@lucide/svelte';
+  import { Download, FileDown, PencilLine, Play, Square } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { needsAi, type ChatAction, type ChatActionId } from './chat-model.js';
 
@@ -21,7 +21,8 @@
   const ICONS: Partial<Record<ChatActionId, typeof Play>> = {
     continue: Play,
     write_draft: PencilLine,
-    generate: FileDown
+    generate: FileDown,
+    download: Download
   };
 
   /** Gives the keyboard back to an action, or to the first one when it is gone. */
@@ -35,7 +36,7 @@
 
 <div
   bind:this={bar}
-  class="border-border bg-card grid grid-cols-2 items-center gap-2 rounded-xl border p-2 shadow-xs sm:flex sm:flex-wrap"
+  class="border-border bg-card grid grid-cols-2 items-center gap-2 rounded-xl border p-2 shadow-xs sm:flex sm:flex-wrap sm:justify-center"
   role="group"
   aria-label="O que fazer agora"
 >
@@ -46,7 +47,7 @@
     </Button>
   {:else}
     {#each actions as action (action.id)}
-      {@const Icon = ICONS[action.id]}
+      {@const Icon = action.primary ? ICONS[action.id] : undefined}
       <Button
         variant={action.primary ? 'default' : 'ghost'}
         class="h-9 min-w-0 px-3 text-[13px]"

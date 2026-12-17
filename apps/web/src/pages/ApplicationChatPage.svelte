@@ -10,12 +10,14 @@
     type ChatCheckpoint,
     type ChatCommand,
     type ChatIntent,
+    type ChatManualItemsInput,
     type ChatMessage,
     type ChatMutationResult,
     type ChatStage,
     type ChatTurnEvent,
     type FullProfile,
-    type ModelChoice
+    type ModelChoice,
+    type RequirementFocus
   } from '@contrate-me/shared';
   import { ArrowDown, ArrowLeft, ExternalLink, FileText } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -26,9 +28,12 @@
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import ErrorAlert from '../components/ui/ErrorAlert.svelte';
   import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
-  import { takePendingChatStart } from '../features/chat/chat-launch.js';
   import {
-    answeredQuestionIds,
+    rememberRunningStart,
+    runningStart,
+    takePendingChatStart
+  } from '../features/chat/chat-launch.js';
+  import {
     chatActions,
     chatPhase,
     changedItemIdsOf,
@@ -39,11 +44,14 @@
     latestDocumentsMessageId,
     ONE_PAGE_INSTRUCTION,
     openQuestionsMessageId,
+    prioritiesInstruction,
+    redoTarget,
     replyTexts,
     latestChangesCard,
     STAGE_FALLBACK,
     suggestionApplied,
     TEXT_MODES,
+    timeDivider,
     upsertMessage,
     type ChatActionId,
     type TextMode
@@ -52,6 +60,15 @@
   import ChatComposer from '../features/chat/ChatComposer.svelte';
   import ChatProgress from '../features/chat/ChatProgress.svelte';
   import ExportCheckDialog from '../features/chat/ExportCheckDialog.svelte';
+  import { loadDrafts, saveDrafts } from '../features/chat/draft-store.js';
+  import {
+    chatTitle,
+    isOnScreen,
+    notifyTurnEnded,
+    resetTitle,
+    setOnScreen,
+    type TurnOutcome
+  } from '../features/chat/turn-alerts.js';
   import { exportCheck } from '../features/chat/export-check.js';
   import { expectedSeconds, rememberStage } from '../features/chat/stage-timing.js';
   import ModelSelector from '../components/ui/ModelSelector.svelte';
@@ -60,6 +77,7 @@
   import type { PreviewItem } from '../features/chat/preview-marks.js';
   import { api } from '../lib/api/index.js';
   import type { ChatTurnPayload } from '../lib/api/chat.js';
+  import { ApiError } from '../lib/api/http.js';
   import { appState } from '../lib/app-state.svelte.js';
   import { confirmDialog } from '../lib/confirm.svelte.js';
   import { evaluateProfileReadiness } from '../lib/readiness.js';
@@ -68,6 +86,8 @@
   import { registerUnsavedGuard } from '../lib/unsaved-guard.svelte.js';
 
   const EMPTY_PASSAGE: Record<ChatIntent, string> = { edit: '', question: '' };
+  /** Waits between tries to follow a turn again after the connection dropped. */
+  const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
   const DESKTOP_MEDIA_QUERY = '(min-width: 1280px)';
 
   function matchesDesktop(): boolean {
@@ -118,6 +138,17 @@
   /** A failure before anything was stored (new chats only). */
   let localError = $state<{ message: string; payload: ChatTurnPayload } | null>(null);
   let controller: AbortController | null = null;
+  let runningTurnId: string | null = null;
+  /** The stop on its way to the server. */
+  let stopping: Promise<unknown> | null = null;
+  /** Events read again tell nothing about how long a stage takes. */
+  let timingStages = true;
+  /** How a turn ended while the tab was out of sight. */
+  let unseen = $state<TurnOutcome | null>(null);
+  /** The résumé changed while phones had it closed. */
+  let panelNews = $state(false);
+  /** Requirement priorities changed after the draft, which does not follow them yet. */
+  let prioritiesPending = $state(false);
 
   let selectedItem = $state<PreviewItem | null>(null);
   /** Changed items the preview still has to scroll to and flash. */
@@ -157,24 +188,13 @@
   const changedIds = $derived(changedItemIdsOf(lastChanges));
   const openQuestionsId = $derived(openQuestionsMessageId(messages, application));
   const actions = $derived(chatActions(application, Boolean(openQuestionsId)));
+  // The sheet shows what was new.
+  $effect(() => {
+    if (sheetOpen && sideTab === 'resume') panelNews = false;
+  });
   const textMode = $derived<TextMode | null>(
     // An application still loading is not a new one.
     phase === 'new' ? (loading || loadedId ? null : 'job') : openIntent
-  );
-  const answersDirty = $derived.by(() => {
-    const card = messages
-      .find(({ id }) => id === openQuestionsId)
-      ?.cards.find((item) => item.kind === 'questions');
-    if (!openQuestionsId || !card) return false;
-    const saved = answeredQuestionIds(card, application);
-    return Object.entries(answerDrafts[openQuestionsId] ?? {}).some(
-      ([id, text]) => Boolean(text.trim()) && !saved.has(id)
-    );
-  });
-  const textDirty = $derived(
-    answersDirty ||
-      Object.values(drafts).some((text) => Boolean(text.trim())) ||
-      Object.values(passageDrafts).some(({ edit, question }) => Boolean((edit + question).trim()))
   );
   const defaultSectionOrder = $derived(
     appState.settings?.defaultSectionOrder ?? DEFAULT_RESUME_SECTION_ORDER
@@ -191,9 +211,30 @@
   const latestDocumentsId = $derived(latestDocumentsMessageId(messages));
   const editDirty = $derived(Boolean(editing && editing.text.trim() !== editing.item.text.trim()));
 
-  function resetState() {
-    controller?.abort();
+  // What is typed survives a reload: it stays in this browser until it is sent.
+  $effect(() => {
+    const typed = $state.snapshot({
+      texts: drafts,
+      answers: answerDrafts,
+      passages: passageDrafts
+    });
+    if (!loading && !loadError) saveDrafts(loadedId, typed);
+  });
+
+  $effect(() => {
+    document.title = chatTitle(application?.jobTitle ?? null, running, unseen);
+  });
+  $effect(() => setOnScreen(loadedId));
+
+  /** A turn left running goes on at the server, and reports its end wherever the user is. */
+  function detachTurn() {
     controller = null;
+    runningTurnId = null;
+    rememberRunningStart(null);
+  }
+
+  function resetState() {
+    detachTurn();
     application = null;
     messages = [];
     checkpoints = [];
@@ -213,6 +254,9 @@
     editing = null;
     exportCheckOpen = false;
     announcement = '';
+    unseen = null;
+    panelNews = false;
+    prioritiesPending = false;
   }
 
   // Each load gets a token: a load superseded by another one touches nothing.
@@ -222,11 +266,14 @@
 
   async function load(id: string | null) {
     const token = ++loadSeq;
+    // Only a reload leaves one behind; moving between pages forgets it.
+    const start = id ? null : runningStart();
     resetState();
     loadedId = id;
     loading = true;
     loadError = '';
     let failed = '';
+    let activeTurnId: string | undefined;
     try {
       const [, settings] = await Promise.all([appState.loadProfile(), appState.loadSettings()]);
       const [detail, thread] = id
@@ -241,6 +288,13 @@
         application = detail;
         messages = thread.messages;
         checkpoints = thread.checkpoints;
+        activeTurnId = thread.activeTurnId;
+      }
+      const typed = loadDrafts(id);
+      if (typed) {
+        drafts = { ...emptyDrafts(), ...typed.texts };
+        answerDrafts = typed.answers;
+        passageDrafts = typed.passages;
       }
     } catch (err) {
       failed = err instanceof Error ? err.message : 'Erro ao carregar a candidatura.';
@@ -250,9 +304,18 @@
     loading = false;
     if (loadError) return;
     await scrollToBottom();
-    if (!id) {
+    if (token !== loadSeq) return;
+    if (activeTurnId) {
+      void followTurn(activeTurnId);
+    } else if (!id) {
       const pending = takePendingChatStart();
-      if (pending && !blockedReason) {
+      if (start?.applicationId && !pending) {
+        void router.navigate(`/applications/${encodeURIComponent(start.applicationId)}`, true);
+      } else if (start && !pending) {
+        pendingText = start.text;
+        rememberRunningStart(start);
+        void followTurn(start.turnId, start.text);
+      } else if (pending && !blockedReason) {
         void send('job', pending);
       } else {
         if (pending) drafts.job = pending;
@@ -307,13 +370,18 @@
   function handleEvent(event: ChatTurnEvent) {
     switch (event.type) {
       case 'status':
-        setProgress(event.stage, event.message);
+        setProgress(event.stage, event.message, { at: event.at });
         break;
       case 'message':
         if (event.message.role === 'user') pendingText = null;
-        else announce(event.message);
+        else if (!messages.some(({ id }) => id === event.message.id)) announce(event.message);
+        if (event.message.cards.some(({ kind }) => kind === 'changes')) noteResumeChange();
         messages = upsertMessage(messages, event.message);
-        if (!loadedId) loadedId = event.message.applicationId;
+        if (!loadedId) {
+          loadedId = event.message.applicationId;
+          const start = runningStart();
+          if (start) rememberRunningStart({ ...start, applicationId: loadedId });
+        }
         void (event.message.role === 'user' ? scrollToBottom() : followMessages());
         break;
       case 'done': {
@@ -336,22 +404,31 @@
 
   /** The stage that just ended took this long: the next time says what to expect. */
   function finishStage() {
-    if (progress?.reported) {
+    if (progress?.reported && timingStages) {
       rememberStage(progress.stage, model, (Date.now() - progress.startedAt) / 1000);
     }
   }
 
-  function setProgress(stage: ChatStage, message = '', reported = true) {
+  function setProgress(
+    stage: ChatStage,
+    message = '',
+    { reported = true, at }: { reported?: boolean; at?: string } = {}
+  ) {
     const text = message || STAGE_FALLBACK[stage];
     if (progress?.stage === stage) {
-      progress = { ...progress, text, reported };
+      progress = {
+        ...progress,
+        text,
+        reported,
+        ...(at && !progress.reported ? { startedAt: Date.parse(at) } : {})
+      };
       return;
     }
     finishStage();
     progress = {
       stage,
       text,
-      startedAt: Date.now(),
+      startedAt: at ? Date.parse(at) : Date.now(),
       expected: expectedSeconds(stage, model),
       reported
     };
@@ -385,43 +462,121 @@
       toast.error(blockedReason);
       return false;
     }
-    let started = false;
+    const turnId = crypto.randomUUID();
+    const id = loadedId;
+    const body = { ...payload, turnId };
+    if (!id) rememberRunningStart({ turnId, text: payload.text ?? '' });
+    return trackTurn(turnId, payload, (onEvent, signal) =>
+      id ? api.sendChat(id, body, onEvent, signal) : api.startChat(body, onEvent, signal)
+    );
+  }
+
+  /** Goes back to a turn the server kept running while this page was away. */
+  function followTurn(turnId: string, text = ''): Promise<boolean> {
+    return trackTurn(
+      turnId,
+      { text },
+      (onEvent, signal) => api.followTurn(turnId, onEvent, signal),
+      {
+        resumed: true
+      }
+    );
+  }
+
+  function showReconnecting() {
+    setProgress(progress?.stage ?? 'thinking', 'Reconectando…');
+  }
+
+  /** Reads a turn again after the connection dropped; false when the server stays away. */
+  async function reconnect(
+    turnId: string,
+    onEvent: (event: ChatTurnEvent) => void,
+    signal: AbortSignal
+  ): Promise<boolean> {
+    for (const delay of RECONNECT_DELAYS_MS) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      signal.throwIfAborted();
+      try {
+        await api.followTurn(turnId, onEvent, signal);
+        return true;
+      } catch (err) {
+        signal.throwIfAborted();
+        // It ended while nobody listened: the thread has the result.
+        if (err instanceof ApiError && err.status === 404) return true;
+      }
+    }
+    return false;
+  }
+
+  async function trackTurn(
+    turnId: string,
+    payload: ChatTurnPayload,
+    open: (onEvent: (event: ChatTurnEvent) => void, signal: AbortSignal) => Promise<void>,
+    { resumed = false } = {}
+  ): Promise<boolean> {
+    let started = resumed;
     let finished = false;
+    let failed = false;
+    let ended = resumed;
     // The message a stop marks: the one this turn stored, or the one it retries.
-    let ownMessageId = payload.retry
-      ? messages.filter(({ role }) => role === 'user').at(-1)?.id
-      : undefined;
+    let ownMessageId =
+      payload.retry || resumed
+        ? messages.filter(({ role }) => role === 'user').at(-1)?.id
+        : undefined;
+    const turn = new AbortController();
     const onEvent = (event: ChatTurnEvent) => {
       started = true;
       if (event.type === 'done' || event.type === 'error') finished = true;
-      if (event.type === 'message' && event.message.role === 'user') {
-        ownMessageId = event.message.id;
+      if (event.type === 'error') failed = true;
+      if (event.type === 'message') {
+        if (event.message.role === 'user') ownMessageId = event.message.id;
+        failed = event.message.status === 'error';
       }
-      handleEvent(event);
+      // The user went to another page: the turn goes on and only its end matters.
+      if (controller !== turn) reportInBackground(event, failed);
+      else handleEvent(event);
     };
     running = true;
     revision++;
     progress = null;
+    timingStages = !resumed;
     if (payload.command !== 'generate' && (loadedId || payload.command)) {
-      setProgress('thinking', '', false);
+      setProgress('thinking', '', { reported: false });
     }
     localError = null;
-    const turn = new AbortController();
     controller = turn;
+    runningTurnId = turnId;
+    stopping = null;
     const id = loadedId;
     try {
-      if (id) await api.sendChat(id, payload, onEvent, turn.signal);
-      else await api.startChat(payload, onEvent, turn.signal);
-      if (!finished && controller === turn) {
+      try {
+        await open(onEvent, turn.signal);
+      } catch (err) {
+        // Only a connection lost halfway is worth another try.
+        const dropped = started && err instanceof ApiError && err.status === 0;
+        if (turn.signal.aborted || !dropped) throw err;
+        timingStages = false;
+        if (controller === turn) showReconnecting();
+        ended = await reconnect(turnId, onEvent, turn.signal);
+      }
+      if (!finished && !ended && controller === turn) {
         toast.error(
           'A resposta terminou antes da hora. Confira o que ficou salvo e tente de novo.'
         );
       }
     } catch (err) {
       if (turn.signal.aborted) {
-        // The server marks the message; mirror it until the next load.
+        // What the server keeps is read below, so the stop has to reach it first.
+        await stopping;
         const last = messages.find(({ id: messageId }) => messageId === ownMessageId);
-        if (last) messages = upsertMessage(messages, { ...last, status: 'interrupted' });
+        if (last && controller === turn) {
+          messages = upsertMessage(messages, { ...last, status: 'interrupted' });
+        }
+      } else if (
+        controller !== turn ||
+        (resumed && err instanceof ApiError && err.status === 404)
+      ) {
+        // Nobody is looking, or the turn ended before this page came back.
       } else if (!id && !loadedId) {
         localError = {
           message: err instanceof Error ? err.message : 'Não foi possível enviar.',
@@ -434,12 +589,18 @@
       // A turn superseded by a page switch leaves the new page's state alone.
       if (controller === turn) {
         controller = null;
+        runningTurnId = null;
         running = false;
         progress = null;
+        if (!id) rememberRunningStart(null);
         if (!loadedId) {
           pendingText = null;
           // Nothing was stored: the job text goes back to the field, to fix or send again.
           if (!drafts.job) drafts.job = payload.text ?? '';
+        }
+        if (finished && document.hidden) {
+          unseen = failed ? 'failed' : 'done';
+          notifyTurnEnded(application?.jobTitle ?? 'Nova candidatura', unseen);
         }
         // The actions come back and take room from the conversation.
         void followMessages();
@@ -455,6 +616,27 @@
       }
     }
     return started;
+  }
+
+  /** Says how a turn ended to a user who is on another page. */
+  function reportInBackground(event: ChatTurnEvent, failed: boolean) {
+    if (event.type === 'error') {
+      toast.error(event.message);
+      return;
+    }
+    if (event.type !== 'done') return;
+    void appState.loadApplications(true).catch(() => {});
+    const { id, jobTitle } = event.application;
+    notifyTurnEnded(jobTitle, failed ? 'failed' : 'done');
+    if (isOnScreen(id)) return;
+    toast.withAction(
+      failed ? `A IA não conseguiu terminar: ${jobTitle}` : `A IA terminou: ${jobTitle}`,
+      failed ? 'error' : 'success',
+      {
+        label: 'Abrir',
+        onClick: () => void router.navigate(`/applications/${encodeURIComponent(id)}`)
+      }
+    );
   }
 
   /**
@@ -548,6 +730,11 @@
       case 'generate':
         await generate();
         break;
+      case 'download':
+        return download();
+      case 'mark_sent':
+        await trackApplication('submitted');
+        break;
       case 'write_draft':
         await runCommand('proceed');
         break;
@@ -558,13 +745,21 @@
   }
 
   function stop() {
-    if (!controller) return;
+    if (!controller || !runningTurnId) return;
+    stopping = api
+      .stopTurn(runningTurnId)
+      .catch(() => toast.error('Não consegui avisar o servidor. A IA pode continuar trabalhando.'));
     controller.abort();
     announcement = 'Resposta interrompida.';
     void tick().then(async () => {
       await tick();
       if (document.activeElement === document.body) actionBar?.focusAction();
     });
+  }
+
+  /** Phones keep the résumé closed: its button says there is something new to see. */
+  function noteResumeChange() {
+    if (!isDesktop && !(sheetOpen && sideTab === 'resume')) panelNews = true;
   }
 
   /** Opens a side panel tab; phones get it as the bottom sheet. */
@@ -582,6 +777,16 @@
   function changesRevealed(found: boolean) {
     revealItemIds = null;
     if (!found) toast.push('Estas alterações não aparecem no currículo atual.', 'info');
+  }
+
+  function download() {
+    if (!application) return;
+    const link = document.createElement('a');
+    link.href = application.hasPdf
+      ? api.getPdfDownloadUrl(application.id)
+      : api.getDocxDownloadUrl(application.id);
+    link.download = '';
+    link.click();
   }
 
   /** Exports at once when nothing deserves a look first. */
@@ -656,6 +861,7 @@
         messages = upsertMessage(messages, message);
         announce(message);
       }
+      if (result.messages.length) noteResumeChange();
       selectedItem = null;
       void followMessages();
       return true;
@@ -679,6 +885,54 @@
       (id) => api.undoChanges(id, { messageId, ...(changeIndexes ? { changeIndexes } : {}) }),
       'Não foi possível desfazer.'
     );
+  }
+
+  async function changeItems(input: ChatManualItemsInput) {
+    const saved = await mutate(
+      (id) => api.manualItems(id, input),
+      'Não foi possível mudar o currículo.'
+    );
+    // Points at the passage in its new place.
+    if (saved && 'move' in input) revealItemIds = [input.move.itemId];
+  }
+
+  async function setFocus(requirementId: string, focus: RequirementFocus) {
+    const id = loadedId;
+    if (!id || busy) return;
+    const token = loadSeq;
+    mutating = true;
+    revision++;
+    try {
+      const updated = await api.setRequirementFocus(id, { requirementId, focus });
+      if (token !== loadSeq) return;
+      application = updated;
+      if (updated.tailoringPlan) prioritiesPending = true;
+      else toast.success('Prioridade salva. O rascunho vai segui-la.');
+    } catch (err) {
+      if (token === loadSeq) {
+        toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a prioridade.');
+      }
+    } finally {
+      if (token === loadSeq) mutating = false;
+    }
+  }
+
+  async function applyPriorities() {
+    if (!application || busy) return;
+    sheetOpen = false;
+    void scrollToBottom();
+    const started = await runTurn({
+      text: prioritiesInstruction(application),
+      intent: 'edit',
+      ...model
+    });
+    if (started) prioritiesPending = false;
+  }
+
+  async function declareEvidence(requirementId: string, answer: string) {
+    sheetOpen = false;
+    void scrollToBottom();
+    await runTurn({ command: 'add_evidence', evidence: { requirementId, answer }, ...model });
   }
 
   function draftPassage(item: PreviewItem, intent: ChatIntent, text: string) {
@@ -730,26 +984,20 @@
   }
 
   onMount(() => {
-    // Leaving mid-turn stops it; the server keeps nothing the turn had not stored yet.
+    // Turns go on without the page and typed messages are kept; only an open text edit is lost.
     const unregisterGuard = registerUnsavedGuard({
-      isDirty: () => running || textDirty || editDirty,
-      confirm: () =>
-        running
-          ? {
-              title: 'A IA ainda está trabalhando',
-              message: 'Se você sair agora, esta resposta será interrompida.',
-              confirmLabel: 'Sair e interromper',
-              variant: 'warning'
-            }
-          : {
-              title: 'Sair sem enviar?',
-              message: editDirty
-                ? 'A edição do texto ainda não foi salva e será perdida.'
-                : 'O que você escreveu ainda não foi enviado e será perdido.',
-              confirmLabel: 'Sair mesmo assim',
-              variant: 'warning'
-            }
+      isDirty: () => editDirty,
+      confirm: () => ({
+        title: 'Sair sem salvar?',
+        message: 'A edição do texto ainda não foi salva e será perdida.',
+        confirmLabel: 'Sair mesmo assim',
+        variant: 'warning'
+      })
     });
+    const onVisibilityChange = () => {
+      if (!document.hidden) unseen = null;
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     let cleanupMedia = () => {};
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -764,16 +1012,17 @@
     }
 
     return () => {
-      // Created by a first turn that never finished: the list does not have it yet.
+      // Created by a first turn that is still running: the list does not have it yet.
       if (!applicationId && loadedId && !application) {
         void appState.loadApplications(true).catch(() => {});
       }
       // Nothing still pending may act for a closed page, least of all navigate.
-      const turn = controller;
-      controller = null;
+      detachTurn();
       loadSeq++;
       loadedId = null;
-      turn?.abort();
+      setOnScreen(null);
+      resetTitle();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       unregisterGuard();
       cleanupMedia();
     };
@@ -812,6 +1061,15 @@
       }}
       onReanalyze={(jobText) => void reanalyze(jobText)}
       onRestore={(checkpoint) => void restoreFromHistory(checkpoint)}
+      onItems={(input) => void changeItems(input)}
+      onGenerate={() => {
+        sheetOpen = false;
+        void generate();
+      }}
+      onFocus={(requirementId, focus) => void setFocus(requirementId, focus)}
+      {prioritiesPending}
+      onApplyPriorities={() => void applyPriorities()}
+      onDeclare={(requirementId, answer) => void declareEvidence(requirementId, answer)}
     />
   {/if}
 {/snippet}
@@ -871,18 +1129,30 @@
         {/if}
         {#if application}
           <div class="flex h-8 shrink-0 items-center px-2">
-            <ApplicationStatusMenu quiet item={application} onTrack={trackApplication} />
+            <ApplicationStatusMenu
+              quiet
+              compact
+              outdated={documentsStale(application)}
+              item={application}
+              onTrack={trackApplication}
+            />
           </div>
         {/if}
         {#if !isDesktop && profile}
           <Button
             variant="outline"
             size="sm"
-            class="shrink-0"
-            aria-label="Ver currículo"
+            class="relative shrink-0"
+            aria-label={panelNews ? 'Ver currículo, que mudou' : 'Ver currículo'}
             onclick={() => (sheetOpen = true)}
           >
             <FileText class="size-4" aria-hidden="true" /> Currículo
+            {#if panelNews}
+              <span
+                class="bg-primary ring-card absolute -top-1 -right-1 size-2.5 rounded-full ring-2"
+                aria-hidden="true"
+              ></span>
+            {/if}
           </Button>
         {/if}
       {/if}
@@ -930,10 +1200,17 @@
             {/if}
 
             {#each messages as message, index (message.id)}
+              {@const redo = message.id === lastMessageId ? redoTarget(message, checkpoints) : null}
+              {@const time = timeDivider(messages[index - 1], message)}
+              {#if time}
+                <p class={['text-muted-foreground text-center text-xs', index > 0 && 'mt-8']}>
+                  <time datetime={message.createdAt}>{time}</time>
+                </p>
+              {/if}
               <!-- Messages of the same reply sit closer together than a change of turn. -->
               <div
                 class={index === 0
-                  ? ''
+                  ? 'mt-4'
                   : message.role === 'assistant' && messages[index - 1]?.role === 'assistant'
                     ? 'mt-5'
                     : 'mt-8'}
@@ -952,6 +1229,7 @@
                   answerDrafts={answerDrafts[message.id] ?? {}}
                   isLatestDocuments={message.id === latestDocumentsId}
                   onUndo={(changeIndexes) => void undo(message.id, changeIndexes)}
+                  onRedo={redo ? () => void restore(redo) : undefined}
                   onRetry={retry}
                   onAnswerDraft={(questionId, text) =>
                     (answerDrafts[message.id] = {
@@ -1064,6 +1342,17 @@
             >
               {blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
             </p>
+            {#if application?.appliedInstructionSkills?.length}
+              {@const skills = application.appliedInstructionSkills
+                .map(({ name }) => name)
+                .join(', ')}
+              <p
+                class="text-muted-foreground max-w-60 min-w-0 truncate text-xs"
+                title={`Skills de escrita usadas neste currículo: ${skills}`}
+              >
+                Skills: {skills}
+              </p>
+            {/if}
             <ModelSelector
               value={model}
               onchange={(next) => (model = next)}

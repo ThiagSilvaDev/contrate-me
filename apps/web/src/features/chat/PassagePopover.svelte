@@ -3,6 +3,9 @@
   import {
     ArrowLeft,
     ArrowUp,
+    ChevronDown,
+    ChevronUp,
+    EyeOff,
     MessageCircleQuestion,
     PencilLine,
     TextCursorInput
@@ -26,11 +29,24 @@
     onDraft: (intent: ChatIntent, text: string) => void;
     onSend: (intent: ChatIntent, text: string) => void;
     onEdit: () => void;
+    onHide: () => void;
+    onMove: (direction: 'up' | 'down') => void;
     onClose: () => void;
   }
 
-  let { item, anchor, running, blockedReason, drafts, onDraft, onSend, onEdit, onClose }: Props =
-    $props();
+  let {
+    item,
+    anchor,
+    running,
+    blockedReason,
+    drafts,
+    onDraft,
+    onSend,
+    onEdit,
+    onHide,
+    onMove,
+    onClose
+  }: Props = $props();
 
   const COPY: Record<ChatIntent, { title: string; placeholder: string }> = {
     edit: {
@@ -171,6 +187,34 @@
           <Button size="sm" variant="ghost" disabled={running} onclick={onEdit}>
             <TextCursorInput class="size-3.5" aria-hidden="true" />
             Editar texto
+          </Button>
+        {/if}
+        {#if item.hideable}
+          <Button size="sm" variant="ghost" disabled={running} onclick={onHide}>
+            <EyeOff class="size-3.5" aria-hidden="true" />
+            Ocultar
+          </Button>
+        {/if}
+        {#if item.canMove}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Mover para cima"
+            title="Mover para cima"
+            disabled={running || !item.canMove.up}
+            onclick={() => onMove('up')}
+          >
+            <ChevronUp class="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Mover para baixo"
+            title="Mover para baixo"
+            disabled={running || !item.canMove.down}
+            onclick={() => onMove('down')}
+          >
+            <ChevronDown class="size-4" aria-hidden="true" />
           </Button>
         {/if}
       </div>

@@ -1,7 +1,16 @@
 <script lang="ts">
-  import type { ApplicationDetail, ChatCommand } from '@contrate-me/shared';
+  import { SlidersHorizontal } from '@lucide/svelte';
+  import {
+    normalizeLookupKey,
+    requirementQuestion,
+    type ApplicationDetail,
+    type ChatCommand,
+    type RequirementFocus
+  } from '@contrate-me/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+  import DeclareEvidenceDialog from './DeclareEvidenceDialog.svelte';
   import FitScoreSummary from './FitScoreSummary.svelte';
   import { FIT_STATUS, hasAnswersOutsideProfile, requirementGroups } from './fit-presentation.js';
 
@@ -14,9 +23,43 @@
     blockedReason: string | null;
     onCommand: (command: ChatCommand) => void;
     onEditJob: () => void;
+    onFocus: (requirementId: string, focus: RequirementFocus) => void;
+    /** The priorities changed after the draft, which does not follow them yet. */
+    prioritiesPending: boolean;
+    onApplyPriorities: () => void;
+    onDeclare: (requirementId: string, answer: string) => void;
   }
 
-  let { application, analysis, running, blockedReason, onCommand, onEditJob }: Props = $props();
+  let {
+    application,
+    analysis,
+    running,
+    blockedReason,
+    onCommand,
+    onEditJob,
+    onFocus,
+    prioritiesPending,
+    onApplyPriorities,
+    onDeclare
+  }: Props = $props();
+
+  const FOCUS_OPTIONS: { value: RequirementFocus; label: string }[] = [
+    { value: 'highlight', label: 'Destacar no currículo' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'ignore', label: 'Deixar de lado' }
+  ];
+
+  let declareOpen = $state(false);
+  /** The requirement being told about; kept while the dialog closes. */
+  let declaring = $state<{ id: string; text: string } | null>(null);
+
+  function declaredAnswer(requirement: string): string {
+    const key = normalizeLookupKey(requirementQuestion(requirement));
+    const question = application.evidenceQuestions?.questions.find(
+      (item) => normalizeLookupKey(item.question) === key
+    );
+    return question?.answer ?? '';
+  }
 
   const fit = $derived(application.fitAssessment ?? null);
   const groups = $derived(requirementGroups(analysis, fit));
@@ -57,6 +100,20 @@
     />
   {/if}
 
+  {#if prioritiesPending}
+    <div
+      class="border-border flex flex-wrap items-center gap-2 rounded-lg border p-3 text-[13px]"
+      role="status"
+    >
+      <p class="text-foreground min-w-40 flex-1">
+        O currículo ainda não segue as novas prioridades.
+      </p>
+      <Button size="sm" variant="outline" disabled={aiDisabled} onclick={onApplyPriorities}>
+        Aplicar ao currículo
+      </Button>
+    </div>
+  {/if}
+
   {#each groups as group (group.priority)}
     <section aria-labelledby={`job-requirements-${group.priority}`}>
       <h3
@@ -93,8 +150,58 @@
                 <p class="text-muted-foreground text-[13px] wrap-break-word">
                   {status.label}{assessment.note ? ` · ${assessment.note}` : ''}
                 </p>
+                {@const answer = declaredAnswer(text)}
+                {#if answer}
+                  <p class="text-foreground mt-1 text-[13px] wrap-break-word">
+                    <span class="font-medium">Você contou:</span>
+                    {answer}
+                  </p>
+                {/if}
+                {#if application.evidenceQuestions && (answer || assessment.status !== 'supported')}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="text-muted-foreground -ml-2 px-2 text-xs"
+                    aria-label={`${answer ? 'Editar resposta' : 'Tenho essa experiência'}: ${text}`}
+                    disabled={aiDisabled}
+                    onclick={() => {
+                      declaring = { id: key, text };
+                      declareOpen = true;
+                    }}
+                  >
+                    {answer ? 'Editar resposta' : 'Tenho essa experiência'}
+                  </Button>
+                {/if}
               {/if}
             </div>
+            {#if assessment}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger
+                  class="text-muted-foreground hover:bg-muted hover:text-foreground flex size-8 shrink-0 items-center justify-center rounded-md disabled:opacity-50"
+                  aria-label={`Prioridade de ${text}`}
+                  title="Prioridade"
+                  disabled={running}
+                >
+                  <SlidersHorizontal class="size-4" aria-hidden="true" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end" class="w-auto min-w-48">
+                  <DropdownMenu.RadioGroup
+                    value={assessment.focus}
+                    onValueChange={(value) => {
+                      if (value && value !== assessment.focus) {
+                        onFocus(key, value as RequirementFocus);
+                      }
+                    }}
+                  >
+                    {#each FOCUS_OPTIONS as option (option.value)}
+                      <DropdownMenu.RadioItem value={option.value} closeOnSelect>
+                        {option.label}
+                      </DropdownMenu.RadioItem>
+                    {/each}
+                  </DropdownMenu.RadioGroup>
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -149,3 +256,15 @@
     </section>
   {/if}
 </div>
+
+{#if declaring}
+  {@const { id, text } = declaring}
+  <DeclareEvidenceDialog
+    bind:open={declareOpen}
+    requirement={text}
+    answer={declaredAnswer(text)}
+    hasPlan={Boolean(application.tailoringPlan)}
+    disabled={aiDisabled}
+    onSave={(answer) => onDeclare(id, answer)}
+  />
+{/if}

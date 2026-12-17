@@ -26,6 +26,14 @@ export function fitFromPlan(plan: TailoringPlan | null | undefined): FitAssessme
   };
 }
 
+/**
+ * The question behind an experience the user declares for a requirement. Requirement
+ * ids change with each diagnosis, so this text is what links the two.
+ */
+export function requirementQuestion(requirement: string): string {
+  return `Qual é a sua experiência com “${requirement.trim()}”?`;
+}
+
 /** Copies a diagnosis into the plan fields that hold the score and its explanation. */
 export function planFitFields(
   fit: FitAssessment

@@ -339,6 +339,8 @@ export const EvidenceQuestionSchema = z.object({
   /** Short pt-BR reason why an answer would strengthen the résumé. */
   why: z.string().default(''),
   answer: z.string().default(''),
+  /** Started by the user from a requirement, not asked by the AI; new rounds keep it. */
+  declared: z.boolean().optional(),
   /** The AI's polished version of the answer, reviewed by the user before saving. */
   suggestion: EvidenceSuggestionSchema.optional(),
   /** When the user added an answer to the Master Profile. */

@@ -542,7 +542,8 @@ describe('Chat routes', () => {
             kind: 'undo',
             messageId: message.id,
             changeIndexes: [0],
-            kept: ['Engenheira Full-Stack · Acme Tech']
+            kept: ['Engenheira Full-Stack · Acme Tech'],
+            checkpointId: body.checkpoints.at(-1).id
           }
         ]
       })

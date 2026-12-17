@@ -7,7 +7,8 @@ import {
   FitAssessmentSchema,
   JobAnalysisSchema,
   MAX_EVIDENCE_ANSWER_LENGTH,
-  MAX_EVIDENCE_QUESTIONS
+  MAX_EVIDENCE_QUESTIONS,
+  RequirementFocusSchema
 } from './application.js';
 
 /**
@@ -118,7 +119,9 @@ const UndoCardSchema = z.object({
   /** Positions in that card's `changes`. */
   changeIndexes: z.array(z.number().int().min(0)),
   /** Labels left alone because the item changed again afterwards. */
-  kept: z.array(z.string()).default([])
+  kept: z.array(z.string()).default([]),
+  /** The version this undo created; older messages lack it. */
+  checkpointId: z.string().optional()
 });
 
 /** A résumé change asked in the question field: one click runs it as an edit. */
@@ -173,7 +176,9 @@ export const ChatCheckpointSchema = z.object({
 
 export const ChatThreadSchema = z.object({
   messages: z.array(ChatMessageSchema),
-  checkpoints: z.array(ChatCheckpointSchema)
+  checkpoints: z.array(ChatCheckpointSchema),
+  /** The turn still running on the server, to follow it again after a reload. */
+  activeTurnId: z.string().optional()
 });
 
 /**
@@ -181,8 +186,9 @@ export const ChatThreadSchema = z.object({
  * created an application, or to retry a failed stage), `proceed` stores the
  * evidence answers sent with it and writes the draft, `generate` exports Word &
  * PDF, `reassess` redoes the fit diagnosis, `ask_questions` looks for new
- * evidence questions and `reanalyze` replaces the job text, then redoes the job
- * analysis and the fit diagnosis. The résumé itself stays as it is.
+ * evidence questions, `reanalyze` replaces the job text, then redoes the job
+ * analysis and the fit diagnosis (the résumé itself stays as it is), and
+ * `add_evidence` stores what the user says about a requirement as an answer.
  */
 export const ChatCommandSchema = z.enum([
   'continue',
@@ -190,7 +196,8 @@ export const ChatCommandSchema = z.enum([
   'generate',
   'reassess',
   'ask_questions',
-  'reanalyze'
+  'reanalyze',
+  'add_evidence'
 ]);
 
 /** What typed text is for: changing the résumé, or asking without changing it. */
@@ -203,6 +210,12 @@ export const ChatAnswerSchema = z.object({
     .trim()
     .min(1, 'A resposta está vazia.')
     .max(MAX_EVIDENCE_ANSWER_LENGTH, 'A resposta está longa demais.')
+});
+
+/** Experience the diagnosis missed, told by the user about one requirement. */
+export const ChatEvidenceSchema = z.object({
+  requirementId: z.string().min(1).max(200),
+  answer: ChatAnswerSchema.shape.answer
 });
 
 /** The corrected job text of `reanalyze`. */
@@ -221,7 +234,8 @@ export const ChatRequestSchema = z.union([
   z.object({
     command: ChatCommandSchema,
     answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).default([]),
-    jobText: JobTextSchema.optional()
+    jobText: JobTextSchema.optional(),
+    evidence: ChatEvidenceSchema.optional()
   })
 ]);
 
@@ -239,6 +253,10 @@ export const ChatTurnInputSchema = z
     answers: z.array(ChatAnswerSchema).max(MAX_EVIDENCE_QUESTIONS).optional(),
     /** The new job text, sent with `reanalyze`. */
     jobText: JobTextSchema.optional(),
+    /** The user's experience with a requirement, sent with `add_evidence`. */
+    evidence: ChatEvidenceSchema.optional(),
+    /** Chosen by the client, so it can stop or follow the turn before any event arrives. */
+    turnId: z.string().uuid().optional(),
     references: z.array(ChatReferenceSchema).max(MAX_CHAT_REFERENCES).optional().default([]),
     model: AiModelSchema.optional(),
     reasoning: ReasoningEffortSchema.optional(),
@@ -262,6 +280,9 @@ export const ChatApplicationTurnInputSchema = ChatTurnInputSchema.refine(
   })
   .refine(({ jobText, command }) => Boolean(jobText) === (command === 'reanalyze'), {
     message: 'Envie o novo texto da vaga para analisar de novo.'
+  })
+  .refine(({ evidence, command }) => Boolean(evidence) === (command === 'add_evidence'), {
+    message: 'Conte a sua experiência com o requisito.'
   });
 
 export const ChatRestoreInputSchema = z.object({ checkpointId: z.string().min(1) });
@@ -286,6 +307,32 @@ export const ChatManualEditInputSchema = z.object({
   text: z.string().trim().min(1, 'O texto não pode ficar vazio.').max(3000)
 });
 
+/**
+ * Items the user shows, hides or moves by hand, saved as one version. Ids are the
+ * plan's: records, bullets, skill categories, "summary", and the education,
+ * certification and language items of the profile.
+ */
+export const ChatManualItemsInputSchema = z.union([
+  z.object({
+    visibility: z
+      .array(z.object({ itemId: z.string().min(1).max(200), included: z.boolean() }))
+      .min(1)
+      .max(500)
+  }),
+  z.object({
+    move: z.object({
+      /** A bullet, moved among the visible ones of its record. */
+      itemId: z.string().min(1).max(200),
+      direction: z.enum(['up', 'down'])
+    })
+  })
+]);
+
+export const RequirementFocusInputSchema = z.object({
+  requirementId: z.string().min(1).max(200),
+  focus: RequirementFocusSchema
+});
+
 export const ChatStageSchema = z.enum([
   'reading',
   'analyzing',
@@ -299,7 +346,13 @@ export const ChatStageSchema = z.enum([
 
 /** Server-sent events of one chat turn. */
 export const ChatTurnEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('status'), stage: ChatStageSchema, message: z.string() }),
+  z.object({
+    type: z.literal('status'),
+    stage: ChatStageSchema,
+    message: z.string(),
+    /** When the stage began: a page that follows the turn later shows the real time. */
+    at: z.string().optional()
+  }),
   /** A message was stored (the user's own message comes first). */
   z.object({ type: z.literal('message'), message: ChatMessageSchema }),
   z.object({
@@ -337,6 +390,9 @@ export type ChatUndoInput = z.infer<typeof ChatUndoInputSchema>;
 export type ChatCompareResult = z.infer<typeof ChatCompareResultSchema>;
 export type ChangeSource = z.infer<typeof ChangeSourceSchema>;
 export type ChatManualEditInput = z.infer<typeof ChatManualEditInputSchema>;
+export type ChatManualItemsInput = z.infer<typeof ChatManualItemsInputSchema>;
+export type ChatEvidence = z.infer<typeof ChatEvidenceSchema>;
+export type RequirementFocusInput = z.infer<typeof RequirementFocusInputSchema>;
 export type ChatStage = z.infer<typeof ChatStageSchema>;
 export type ChatTurnEvent = z.infer<typeof ChatTurnEventSchema>;
 export type ChatMutationResult = z.infer<typeof ChatMutationResultSchema>;

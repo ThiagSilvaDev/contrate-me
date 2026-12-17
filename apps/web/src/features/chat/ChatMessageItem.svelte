@@ -27,6 +27,8 @@
     /** Positions of this message's changes already undone. */
     undone: ReadonlySet<number>;
     onUndo: (changeIndexes?: number[]) => void;
+    /** Takes back the undo this note is about, while it is the latest change. */
+    onRedo?: () => void;
     onRetry: () => void;
     onAnswerDraft: (questionId: string, text: string) => void;
     onSubmitAnswers: (answers: ChatAnswer[]) => void;
@@ -50,6 +52,7 @@
     isLatestDocuments,
     undone,
     onUndo,
+    onRedo,
     onRetry,
     onAnswerDraft,
     onSubmitAnswers,
@@ -188,7 +191,19 @@
 {:else if message.role === 'note'}
   <div class="space-y-2" data-chat-message="note">
     {#if message.text}
-      <p class="text-muted-foreground text-center text-xs">{message.text}</p>
+      <p class="text-muted-foreground text-center text-xs">
+        {message.text}
+        {#if onRedo}
+          <button
+            type="button"
+            class="text-foreground/80 hover:text-foreground ml-1 min-h-6 font-medium hover:underline disabled:pointer-events-none disabled:opacity-50"
+            disabled={busy}
+            onclick={onRedo}
+          >
+            Refazer
+          </button>
+        {/if}
+      </p>
     {/if}
     {@render cards()}
   </div>

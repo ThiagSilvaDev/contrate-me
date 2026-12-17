@@ -6,8 +6,8 @@
 
   interface Props {
     card: Extract<ChatCard, { kind: 'questions' }>;
-    /** Ids of this card's questions that already have an answer. */
-    answered: ReadonlySet<string>;
+    /** The stored answers of this card's questions, by id. */
+    answered: ReadonlyMap<string, string>;
     /** The questions can be answered now; older cards only list them. */
     open: boolean;
     /** The résumé exists: the answers update it instead of starting the draft. */
@@ -28,6 +28,23 @@
       return answer && !answered.has(id) ? [{ questionId: id, answer }] : [];
     })
   );
+  /** An answer already sent, being corrected. */
+  let editingId = $state<string | null>(null);
+  // While the card still takes answers without a draft, its own button writes the draft.
+  const canEdit = $derived(hasDraft || !open);
+
+  function startEdit(id: string) {
+    onDraft(id, answered.get(id) ?? '');
+    editingId = id;
+  }
+
+  function saveEdit(id: string) {
+    const answer = (drafts[id] ?? '').trim();
+    if (busy || !answer || answer === answered.get(id)) return;
+    editingId = null;
+    onSubmit([{ questionId: id, answer }]);
+  }
+
   const submitLabel = $derived(
     hasDraft
       ? 'Enviar respostas e atualizar o currículo'
@@ -69,7 +86,47 @@
               {question.why}
             </p>
           {/if}
-          {#if open && !done}
+          {#if done && editingId === question.id}
+            <Textarea
+              class="bg-card mt-2 min-h-10 rounded-lg"
+              rows={2}
+              autosize
+              maxlength={MAX_EVIDENCE_ANSWER_LENGTH}
+              aria-labelledby={`${uid}-${question.id}`}
+              disabled={busy}
+              value={drafts[question.id] ?? ''}
+              oninput={(event) => onDraft(question.id, event.currentTarget.value)}
+            />
+            <div class="mt-2 flex flex-wrap justify-end gap-2">
+              <Button size="sm" variant="ghost" onclick={() => (editingId = null)}>Cancelar</Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy ||
+                  !drafts[question.id]?.trim() ||
+                  drafts[question.id]?.trim() === answered.get(question.id)}
+                onclick={() => saveEdit(question.id)}
+              >
+                {hasDraft ? 'Salvar e atualizar o currículo' : 'Salvar e escrever o rascunho'}
+              </Button>
+            </div>
+          {:else if done}
+            <p class="text-muted-foreground mt-1 text-[13px] wrap-break-word whitespace-pre-wrap">
+              {answered.get(question.id)}
+            </p>
+            {#if canEdit}
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground -ml-2 px-2 text-xs"
+                aria-label={`Editar resposta: ${question.question}`}
+                disabled={busy}
+                onclick={() => startEdit(question.id)}
+              >
+                Editar resposta
+              </Button>
+            {/if}
+          {:else if open}
             <Textarea
               class="bg-card mt-2 min-h-10 rounded-lg"
               rows={1}

@@ -149,7 +149,7 @@ function diffRecords(
         scope: 'order',
         label,
         before: 'Ordem anterior dos tópicos',
-        after: 'Tópicos reordenados por relevância',
+        after: 'Tópicos reordenados',
         reason: ''
       });
     }
@@ -329,6 +329,80 @@ export function applyManualPlanEdit(
   return found ? { ...plan, experiences, projects } : null;
 }
 
+/**
+ * The plan with items shown or hidden by the user, or null when one of them does not
+ * exist. The AI's reason goes away: it no longer explains the choice.
+ */
+export function applyPlanVisibility(
+  plan: TailoringPlan,
+  profile: Pick<FullProfile, 'educations' | 'certifications' | 'languages'>,
+  changes: { itemId: string; included: boolean }[]
+): TailoringPlan | null {
+  const wanted = new Map(changes.map(({ itemId, included }) => [itemId, included]));
+  const pending = new Set(wanted.keys());
+  const set = <T extends { included: boolean; reason: string }>(id: string, item: T): T => {
+    const included = wanted.get(id);
+    pending.delete(id);
+    return included === undefined || included === item.included
+      ? item
+      : { ...item, included, reason: '' };
+  };
+  const records = <R extends RecordPlan>(items: R[]): R[] =>
+    items.map((record) => ({
+      ...set(record.id, record),
+      bullets: record.bullets.map((bullet) => set(bullet.id, bullet))
+    }));
+  const select = (selected: string[], items: { id: string }[]): string[] => {
+    const next = [...selected];
+    for (const { id } of items) {
+      const included = wanted.get(id);
+      pending.delete(id);
+      if (included === undefined || included === next.includes(id)) continue;
+      if (included) next.push(id);
+      else next.splice(next.indexOf(id), 1);
+    }
+    return next;
+  };
+  const next: TailoringPlan = {
+    ...plan,
+    summary: set('summary', plan.summary),
+    experiences: records(plan.experiences),
+    projects: records(plan.projects),
+    skillCategories: plan.skillCategories.map((category) => set(category.id, category)),
+    selectedEducationIds: select(plan.selectedEducationIds, profile.educations),
+    selectedCertificationIds: select(plan.selectedCertificationIds, profile.certifications),
+    selectedLanguageIds: select(plan.selectedLanguageIds, profile.languages)
+  };
+  return pending.size ? null : next;
+}
+
+/**
+ * The plan with one bullet swapped with its visible neighbour; unchanged at the ends
+ * of the list and null when no visible bullet has that id.
+ */
+export function movePlanBullet(
+  plan: TailoringPlan,
+  itemId: string,
+  direction: 'up' | 'down'
+): TailoringPlan | null {
+  let found = false;
+  const move = <R extends RecordPlan>(records: R[]): R[] =>
+    records.map((record) => {
+      const from = record.bullets.findIndex(({ id, included }) => id === itemId && included);
+      if (from < 0) return record;
+      found = true;
+      const step = direction === 'up' ? -1 : 1;
+      let to = from + step;
+      while (record.bullets[to] && !record.bullets[to]!.included) to += step;
+      if (!record.bullets[to]) return record;
+      const bullets = [...record.bullets];
+      [bullets[from], bullets[to]] = [bullets[to]!, bullets[from]!];
+      return { ...record, bullets };
+    });
+  const next = { ...plan, experiences: move(plan.experiences), projects: move(plan.projects) };
+  return found ? next : null;
+}
+
 export interface RevertResult {
   plan: TailoringPlan;
   reverted: PlanChange[];
@@ -476,18 +550,25 @@ export function revertPlanChanges(
 
 /**
  * Positions of the changes undone one by one, by the message that made them.
- * Restoring a version may bring any of them back, so it starts the count again.
+ * Restoring a version goes back to what was undone when that version was stored, or
+ * to nothing when the messages do not say (undos stored before they named their version).
  */
 export function undoneChanges(
   messages: Pick<ChatMessage, 'cards'>[]
 ): Map<string, ReadonlySet<number>> {
-  const undone = new Map<string, Set<number>>();
+  let undone = new Map<string, ReadonlySet<number>>();
+  const atVersion = new Map<string, Map<string, ReadonlySet<number>>>();
   for (const card of messages.flatMap(({ cards }) => cards)) {
-    if (card.kind === 'restore') undone.clear();
-    if (card.kind !== 'undo') continue;
-    const indexes = undone.get(card.messageId) ?? new Set();
-    card.changeIndexes.forEach((index) => indexes.add(index));
-    undone.set(card.messageId, indexes);
+    if (card.kind === 'restore') {
+      undone = new Map(atVersion.get(card.restoredCheckpointId));
+    } else if (card.kind === 'undo') {
+      const before = undone.get(card.messageId) ?? [];
+      undone.set(card.messageId, new Set([...before, ...card.changeIndexes]));
+    }
+    // A restore message also has a changes card, which names the version it created.
+    if ((card.kind === 'undo' || card.kind === 'changes') && card.checkpointId) {
+      atVersion.set(card.checkpointId, new Map(undone));
+    }
   }
   return undone;
 }

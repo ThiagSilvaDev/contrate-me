@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { Check } from '@lucide/svelte';
+  import { Bell, Check } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
   import { PIPELINE_STEPS } from './chat-model.js';
   import { formatSeconds } from './stage-timing.js';
+  import { askToNotify, canAskToNotify } from './turn-alerts.js';
 
   interface Props {
     /** What the AI is doing now. */
@@ -21,6 +23,14 @@
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
   });
+
+  let offerNotice = $state(canAskToNotify());
+  let noticeOn = $state(false);
+
+  async function turnNoticeOn() {
+    noticeOn = await askToNotify();
+    offerNotice = false;
+  }
 
   const elapsed = $derived(Math.max(0, Math.floor((now - startedAt) / 1000)));
   /** Short waits need no clock. */
@@ -75,5 +85,21 @@
         {/each}
       </ol>
     </div>
+  {/if}
+  <!-- Only for waits long enough to leave; the turn goes on without the page. -->
+  {#if noticeOn}
+    <p class="text-muted-foreground mt-3 text-xs" role="status">
+      Combinado: eu aviso quando terminar.
+    </p>
+  {:else if offerNotice && elapsed >= 4}
+    <Button
+      variant="ghost"
+      size="sm"
+      class="text-muted-foreground mt-2 -ml-2 px-2 text-xs"
+      onclick={() => void turnNoticeOn()}
+    >
+      <Bell class="size-3.5" aria-hidden="true" />
+      Avisar quando terminar
+    </Button>
   {/if}
 </div>

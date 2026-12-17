@@ -17,6 +17,15 @@ class ToastStore {
     return sonnerToast.info(text, { duration: durationMs });
   }
 
+  /** A message that stays longer and leads somewhere. */
+  withAction(
+    text: string,
+    kind: ToastMessage['kind'],
+    action: { label: string; onClick: () => void }
+  ): string | number {
+    return sonnerToast[kind](text, { duration: 10_000, action });
+  }
+
   success(text: string): string | number {
     return this.push(text, 'success', 4000);
   }

@@ -1,6 +1,13 @@
-import { normalizeLookupKey, undoneChanges } from '@contrate-me/shared';
+import {
+  applicationStage,
+  HIDDEN,
+  normalizeLookupKey,
+  stagePhase,
+  undoneChanges
+} from '@contrate-me/shared';
 import type {
   ApplicationDetail,
+  ChatCheckpoint,
   ChatCard,
   ChatIntent,
   ChatMessage,
@@ -92,6 +99,8 @@ export type ChatActionId =
   | 'continue'
   | 'write_draft'
   | 'generate'
+  | 'download'
+  | 'mark_sent'
   | 'one_page'
   | 'edit'
   | 'question';
@@ -125,18 +134,35 @@ export function chatActions(
         ? [ASK]
         : [{ id: 'write_draft', label: 'Escrever o rascunho', primary: true }, ASK];
     case 'drafted':
-      return [
-        { id: 'generate', label: 'Gerar Word e PDF', primary: true },
-        { id: 'one_page', label: 'Deixar em 1 página' },
-        { id: 'edit', label: 'Pedir um ajuste' },
-        ASK
-      ];
+      return draftedActions(application!);
   }
 }
 
-/** Exporting runs on this computer; everything else calls the AI. */
+/** With files that match the résumé the next step is to use them, not to make them again. */
+function draftedActions(application: ApplicationDetail): ChatAction[] {
+  const { hasPdf, hasDocx, pageCount } = application;
+  const onePage: ChatAction[] =
+    pageCount === 1 && !documentsStale(application)
+      ? []
+      : [{ id: 'one_page', label: 'Deixar em 1 página' }];
+  const edit: ChatAction = { id: 'edit', label: 'Pedir um ajuste' };
+  if (!(hasPdf || hasDocx) || documentsStale(application)) {
+    const label = hasPdf || hasDocx ? 'Gerar de novo' : 'Gerar Word e PDF';
+    return [{ id: 'generate', label, primary: true }, ...onePage, edit, ASK];
+  }
+  const sent = stagePhase(applicationStage(application)) !== 'preparation';
+  return [
+    { id: 'download', label: hasPdf ? 'Baixar PDF' : 'Baixar Word', primary: !sent },
+    ...(sent ? [] : [{ id: 'mark_sent' as const, label: 'Marcar como enviada' }]),
+    ...onePage,
+    edit,
+    ASK
+  ];
+}
+
+/** Files and tracking stay on this computer; everything else calls the AI. */
 export function needsAi(action: ChatActionId): boolean {
-  return action !== 'generate';
+  return !['generate', 'download', 'mark_sent'].includes(action);
 }
 
 /** What the text field is open for. Text is only typed for one of these. */
@@ -161,21 +187,20 @@ export function sameQuestion(a: string | undefined, b: string): boolean {
   return a !== undefined && normalizeLookupKey(a) === normalizeLookupKey(b);
 }
 
-/** Ids of the card's questions already answered. Ids repeat in a new round, texts do not. */
-export function answeredQuestionIds(
+/** The stored answers of the card's questions. Ids repeat in a new round, texts do not. */
+export function storedAnswers(
   card: QuestionsCard,
   application: ApplicationDetail | null
-): Set<string> {
+): Map<string, string> {
   const stored = new Map(
     application?.evidenceQuestions?.questions.map((question) => [question.id, question]) ?? []
   );
-  return new Set(
-    card.questions
-      .filter(({ id, question }) => {
-        const match = stored.get(id);
-        return sameQuestion(match?.question, question) && Boolean(match?.answer.trim());
-      })
-      .map(({ id }) => id)
+  return new Map(
+    card.questions.flatMap(({ id, question }): [string, string][] => {
+      const match = stored.get(id);
+      const answer = match?.answer.trim();
+      return answer && sameQuestion(match?.question, question) ? [[id, answer]] : [];
+    })
   );
 }
 
@@ -204,7 +229,7 @@ export function openQuestionsMessageId(
     if (card.questions.some((item) => !sameQuestion(current.get(item.id), item.question))) {
       return null;
     }
-    const answered = answeredQuestionIds(card, application).size;
+    const answered = storedAnswers(card, application).size;
     const open = phase === 'drafted' ? answered === 0 : answered < card.questions.length;
     return open ? id : null;
   }
@@ -268,6 +293,70 @@ const SCOPE_LABELS: Record<PlanChange['scope'], string> = {
 
 export function changeScopeLabel(change: PlanChange): string {
   return SCOPE_LABELS[change.scope];
+}
+
+/** What a long list of changes is made of, so it can be judged without opening it. */
+export function changesSummary(changes: PlanChange[]): string {
+  const counts = { hidden: 0, texts: 0, order: 0, lists: 0 };
+  for (const { scope, after } of changes) {
+    if (after === HIDDEN || (scope === 'record' && after === 'Oculta')) counts.hidden++;
+    else if (scope === 'order') counts.order++;
+    else if (scope === 'skills' || scope === 'selection') counts.lists++;
+    else counts.texts++;
+  }
+  return [
+    counts.texts && plural(counts.texts, 'texto', 'textos'),
+    counts.lists && plural(counts.lists, 'lista', 'listas'),
+    counts.order && plural(counts.order, 'mudança de ordem', 'mudanças de ordem'),
+    counts.hidden && plural(counts.hidden, 'item oculto', 'itens ocultos')
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const TIME_GAP_MS = 30 * 60_000;
+
+/** When a message came, shown only where the conversation starts or picks up again. */
+export function timeDivider(
+  previous: Pick<ChatMessage, 'createdAt'> | undefined,
+  message: Pick<ChatMessage, 'createdAt'>,
+  now = new Date()
+): string | null {
+  const at = new Date(message.createdAt);
+  if (previous && at.getTime() - new Date(previous.createdAt).getTime() < TIME_GAP_MS) return null;
+  const time = at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (at.toDateString() === now.toDateString()) return `Hoje, ${time}`;
+  const day = at.toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+  });
+  return `${day}, ${time}`;
+}
+
+/** The version "Refazer" goes back to: the one before an undo, while nothing came after it. */
+export function redoTarget(message: ChatMessage, checkpoints: ChatCheckpoint[]): string | null {
+  const undo = message.cards.find((card) => card.kind === 'undo');
+  if (!undo?.checkpointId || checkpoints.at(-1)?.id !== undo.checkpointId) return null;
+  return checkpoints.at(-2)?.id ?? null;
+}
+
+/** The edit that makes the résumé follow the requirement priorities. */
+export function prioritiesInstruction(application: ApplicationDetail): string {
+  const named = (focus: string) =>
+    (application.fitAssessment?.requirements ?? [])
+      .filter((item) => item.focus === focus)
+      .map(({ text }) => text)
+      .join('; ');
+  const [highlight, ignore] = [named('highlight'), named('ignore')];
+  return [
+    'Ajuste o currículo às minhas prioridades para os requisitos.',
+    highlight && `Destaque: ${highlight}.`,
+    ignore && `Deixe de lado: ${ignore}.`,
+    !highlight && !ignore && 'Trate todos conforme a relevância para a vaga.'
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function plural(count: number, one: string, many: string): string {

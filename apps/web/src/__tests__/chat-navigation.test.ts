@@ -15,6 +15,7 @@ import { api } from '../lib/api/index.js';
 import { appState } from '../lib/app-state.svelte.js';
 import * as readiness from '../lib/readiness.js';
 import { router } from '../lib/router.svelte.js';
+import { toast } from '../lib/toast.svelte.js';
 import ApplicationChatPage from '../pages/ApplicationChatPage.svelte';
 import OverviewPage from '../pages/OverviewPage.svelte';
 
@@ -116,7 +117,7 @@ describe('Leaving a new chat', () => {
     } as unknown as ChatMessage;
     emit({ type: 'message', message });
     await settle();
-    return { list, navigate, signal };
+    return { list, navigate, signal, emit };
   }
 
   async function leave() {
@@ -125,19 +126,71 @@ describe('Leaving a new chat', () => {
     await settle();
   }
 
-  it('stops the first turn without going back to the application it created', async () => {
+  it('leaves the first turn running and tells how it ended, without navigating', async () => {
     const getApplication = vi
       .spyOn(api, 'getApplication')
       .mockResolvedValue({ id: 'app' } as ApplicationDetail);
     vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
-    const { list, navigate, signal } = await startChat();
+    const stop = vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
+    const told = vi.spyOn(toast, 'withAction').mockReturnValue(1);
+    const { list, navigate, signal, emit } = await startChat();
     await leave();
 
-    expect(signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
     expect(getApplication).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     // The application exists, so the list still learns about it.
     expect(list).toHaveBeenCalledWith(true);
+
+    const application = { id: 'app', jobTitle: 'Desenvolvedora' } as ApplicationDetail;
+    emit({ type: 'done', application, checkpoints: [] });
+    expect(told).toHaveBeenCalledWith(
+      'A IA terminou: Desenvolvedora',
+      'success',
+      expect.objectContaining({ label: 'Abrir' })
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('follows the running turn of an application it opens, and stops it on the server', async () => {
+    await startChat();
+    await leave();
+    vi.spyOn(api, 'getApplication').mockResolvedValue({
+      id: 'app',
+      jobTitle: 'Desenvolvedora',
+      status: 'analyzed',
+      tracking: {}
+    } as ApplicationDetail);
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      messages: [],
+      checkpoints: [],
+      activeTurnId: 'turn-1'
+    });
+    const stop = vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
+    const follow = vi
+      .spyOn(api, 'followTurn')
+      .mockImplementation(
+        (_id, _onEvent, signal) =>
+          new Promise((_, reject) =>
+            signal!.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            )
+          )
+      );
+    component = mount(ApplicationChatPage, {
+      target: document.body,
+      props: { applicationId: 'app' }
+    });
+    await settle();
+    expect(follow).toHaveBeenCalledWith('turn-1', expect.any(Function), expect.any(AbortSignal));
+    expect(document.title).toContain('Trabalhando');
+    [...document.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Parar')!
+      .click();
+    await settle();
+    expect(stop).toHaveBeenCalledWith('turn-1');
+    expect(document.title).not.toContain('Trabalhando');
   });
 
   it('does not navigate when the page closes while a stopped chat is being adopted', async () => {
@@ -146,6 +199,7 @@ describe('Leaving a new chat', () => {
       .spyOn(api, 'getApplication')
       .mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
+    vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
     const { navigate } = await startChat();
     [...document.querySelectorAll('button')]
       .find((item) =>

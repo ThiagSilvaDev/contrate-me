@@ -4,7 +4,7 @@
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { api } from '../../../lib/api/index.js';
   import type { SideTab } from '../ChatSidePanel.svelte';
-  import { answeredQuestionIds, documentsStale, plural } from '../chat-model.js';
+  import { documentsStale, plural, storedAnswers } from '../chat-model.js';
   import ChangesCard from './ChangesCard.svelte';
   import EditSuggestionCard from './EditSuggestionCard.svelte';
   import ProfileSuggestionCard from './ProfileSuggestionCard.svelte';
@@ -128,7 +128,7 @@
 {:else if card.kind === 'questions'}
   <QuestionsCard
     {card}
-    answered={answeredQuestionIds(card, application)}
+    answered={storedAnswers(card, application)}
     open={questionsOpen}
     hasDraft={Boolean(application?.tailoringPlan)}
     {busy}
@@ -175,6 +175,18 @@
         >
           <Download class="size-3.5" aria-hidden="true" /> PDF
         </a>
+      {/if}
+      {#if isLatestDocuments && !stale}
+        <!-- For a change in the Master Profile, which the files do not follow. -->
+        <Button
+          size="sm"
+          variant="ghost"
+          class="text-muted-foreground"
+          disabled={busy}
+          onclick={onGenerate}
+        >
+          Gerar de novo
+        </Button>
       {/if}
     </div>
     {#if card.pdfExportError}

@@ -2,7 +2,10 @@ import {
   normalizeModelChoice,
   CHAT_HISTORY_WINDOW,
   applyManualPlanEdit,
+  applyPlanVisibility,
   diffPlans,
+  movePlanBullet,
+  requirementQuestion,
   revertPlanChanges,
   undoneChanges,
   withPlanHeadline,
@@ -10,7 +13,9 @@ import {
   type ChatAnswer,
   type ChatCard,
   type ChatCompareResult,
+  type ChatEvidence,
   type ChatManualEditInput,
+  type ChatManualItemsInput,
   type ChatMessage,
   type ChatMutationResult,
   type ChatRequest,
@@ -24,6 +29,7 @@ import {
   type ModelChoice,
   type PlanChange,
   type RejectedChange,
+  type RequirementFocusInput,
   type TailoringPlan
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
@@ -78,12 +84,13 @@ const COMMAND_TEXT = {
   generate: 'Gerar Word e PDF.',
   reassess: 'Refazer o diagnóstico.',
   ask_questions: 'Buscar novas perguntas.',
-  reanalyze: 'Atualizei o texto da vaga.'
+  reanalyze: 'Atualizei o texto da vaga.',
+  add_evidence: 'Tenho experiência com um requisito.'
 } as const;
 
 /** What the model is asked when evidence answers arrive after the first draft. */
 const USE_ANSWERS_INSTRUCTION =
-  'Use estas respostas no currículo, onde elas fortalecerem a candidatura:';
+  'Use estas respostas no currículo, onde elas fortalecerem a candidatura. Elas substituem respostas anteriores às mesmas perguntas:';
 
 /** Longest text of an earlier message the model sees. */
 const MAX_HISTORY_ENTRY_LENGTH = 1500;
@@ -120,10 +127,21 @@ interface PlanEdit {
   basedOn: string | null;
 }
 
-function inputRequest({ intent, command, answers = [], jobText }: ChatTurnInput): ChatRequest {
+function inputRequest({
+  intent,
+  command,
+  answers = [],
+  jobText,
+  evidence
+}: ChatTurnInput): ChatRequest {
   return intent
     ? { intent }
-    : { command: command ?? 'continue', answers, ...(jobText ? { jobText } : {}) };
+    : {
+        command: command ?? 'continue',
+        answers,
+        ...(jobText ? { jobText } : {}),
+        ...(evidence ? { evidence } : {})
+      };
 }
 
 /** Each answered question with its answer, as the chat shows it. */
@@ -135,6 +153,13 @@ function answersText(questions: EvidenceQuestion[], answers: ChatAnswer[]): stri
       return question ? [`${question}\n${answer}`] : [];
     })
     .join('\n\n');
+}
+
+/** What saving answers means, before the cards that offer them to the Master Profile. */
+function answersNoted(count: number): string {
+  return count === 1
+    ? 'Anotei a sua resposta: ela vale só para este currículo. A aderência só muda depois que você a adicionar ao Perfil mestre e refizer o diagnóstico.'
+    : 'Anotei as suas respostas: elas valem só para este currículo. A aderência só muda depois que você as adicionar ao Perfil mestre e refizer o diagnóstico.';
 }
 
 function clip(text: string, max: number): string {
@@ -285,6 +310,17 @@ export class ChatService {
     }
     if (input.command === 'reanalyze') assertJobText(input.jobText ?? '');
     if (input.answers?.length) this.assertCurrentQuestions(id, input.answers);
+    if (input.evidence) this.requirementText(id, input.evidence.requirementId);
+  }
+
+  /** A requirement of the current diagnosis; ids change when the job is assessed again. */
+  private requirementText(id: string, requirementId: string): string {
+    const row = this.requireRow(id);
+    const requirement = rowFit(row)?.requirements.find((item) => item.id === requirementId);
+    if (!requirement || !row.evidenceQuestionsJson) {
+      throw new HttpError(409, 'O diagnóstico mudou. Abra a aba Vaga e tente de novo.');
+    }
+    return requirement.text;
   }
 
   /** Answers to questions that were replaced are refused, not dropped in silence. */
@@ -496,9 +532,13 @@ export class ChatService {
   /** What a button shows as the user's message; `continue` shows nothing. */
   private commandText(
     row: ApplicationRow,
-    { command, answers }: Extract<ChatRequest, { command: unknown }>
+    { command, answers, evidence }: Extract<ChatRequest, { command: unknown }>
   ): string {
     if (command === 'continue') return '';
+    if (evidence) {
+      const requirement = this.requirementText(row.id, evidence.requirementId);
+      return `${requirementQuestion(requirement)}\n${evidence.answer}`;
+    }
     return answersText(this.questions(row), answers) || COMMAND_TEXT[command];
   }
 
@@ -519,6 +559,8 @@ export class ChatService {
         return this.askQuestions(turn);
       case 'reanalyze':
         return this.reanalyze(turn, request.jobText ?? '');
+      case 'add_evidence':
+        return this.addEvidence(turn, request.evidence!, message);
     }
   }
 
@@ -731,10 +773,7 @@ export class ChatService {
     if (cards.length) {
       this.post(turn, {
         role: 'assistant',
-        text:
-          sent.length === 1
-            ? 'Anotei a sua resposta: ela vale só para este currículo. A aderência só muda depois que você a adicionar ao Perfil mestre e refizer o diagnóstico. Se quiser, adicione:'
-            : 'Anotei as suas respostas: elas valem só para este currículo. A aderência só muda depois que você as adicionar ao Perfil mestre e refizer o diagnóstico. Se quiser, adicione:',
+        text: `${answersNoted(sent.length)} Se quiser, adicione:`,
         cards
       });
     }
@@ -754,6 +793,27 @@ export class ChatService {
       text: `${USE_ANSWERS_INSTRUCTION}\n\n${answers}`
     });
     this.applyEdit(turn, edit, 'Respostas incluídas no currículo', []);
+  }
+
+  /**
+   * An experience the diagnosis missed becomes an answer about that requirement. The
+   * score stays: it only counts what the Master Profile proves.
+   */
+  private async addEvidence(
+    turn: Turn,
+    { requirementId, answer }: ChatEvidence,
+    message: TurnMessage
+  ): Promise<void> {
+    const id = turn.applicationId;
+    const question = this.deps.applications.declaredQuestion(id, requirementId);
+    const answers = [{ questionId: question.id, answer }];
+    if (this.rowPlan(this.requireRow(id))) return this.proceed(turn, answers, message);
+    const cards = await this.saveAnswers(turn, answers);
+    this.post(turn, {
+      role: 'assistant',
+      text: `${answersNoted(1)}${cards.length ? ' Se quiser, adicione:' : ''}`,
+      cards
+    });
   }
 
   /** The facts, the plan and the latest messages, for both chat model calls. */
@@ -1132,7 +1192,7 @@ export class ChatService {
       { applicationId: id, emit: () => {} },
       plan,
       { origin: 'undo', label: `Desfeito: ${what}`, changeCount: reverted.length },
-      () => ({
+      ({ checkpointId }) => ({
         role: 'note',
         text: `Você desfez: ${what}.${stayed}`,
         cards: [
@@ -1140,7 +1200,8 @@ export class ChatService {
             kind: 'undo',
             messageId,
             changeIndexes: reverted.map((change) => card.changes.indexOf(change)),
-            kept: keptLabels
+            kept: keptLabels,
+            checkpointId
           }
         ]
       })
@@ -1179,5 +1240,45 @@ export class ChatService {
       text: `Você editou ${label}.`
     });
     return this.mutationResult(id, [message]);
+  }
+
+  /** Shows, hides or moves items without the AI, as one version. */
+  manualItems(id: string, input: ChatManualItemsInput): ChatMutationResult {
+    this.requireRow(id);
+    this.assertIdle(id);
+    this.ensureInitialCheckpoint(id);
+    const stored = this.rowPlan(this.requireRow(id));
+    if (!stored) throw new HttpError(400, 'Ainda não há um rascunho para editar.');
+    const profile = getFullProfile(this.deps.db);
+    const current = withPlanHeadline(stored, profile.basics);
+    const next =
+      'move' in input
+        ? movePlanBullet(current, input.move.itemId, input.move.direction)
+        : applyPlanVisibility(current, profile, input.visibility);
+    if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
+    const changes = this.planChanges(id, current, next);
+    if (!changes.length) return this.mutationResult(id, []);
+    const what = changes.length === 1 ? changes[0]!.label : plural(changes.length, 'item', 'itens');
+    const message = this.commitPlan({ applicationId: id, emit: () => {} }, current, next, {
+      origin: 'manual',
+      label: 'move' in input ? `Ordem manual: ${what}` : `Seleção manual: ${what}`,
+      role: 'note',
+      text:
+        'move' in input
+          ? `Você mudou a ordem dos tópicos em ${what}.`
+          : `Você escolheu o que aparece no currículo: ${what}.`
+    });
+    return this.mutationResult(id, [message]);
+  }
+
+  /** The user's priority for a requirement; the next draft or edit follows it. */
+  setFocus(id: string, { requirementId, focus }: RequirementFocusInput): ApplicationDetail {
+    this.requireRow(id);
+    // A diagnosis running now would store its own copy over this choice.
+    this.assertIdle(id);
+    if (!rowFit(this.requireRow(id))?.requirements.some((item) => item.id === requirementId)) {
+      throw new HttpError(404, 'Requisito não encontrado. Recarregue a página.');
+    }
+    return this.deps.applications.saveFitFocus(id, { [requirementId]: focus });
   }
 }

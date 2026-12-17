@@ -1,35 +1,45 @@
 import type {
+  ApplicationDetail,
   ChatCompareResult,
   ChatManualEditInput,
+  ChatManualItemsInput,
   ChatMutationResult,
   ChatThread,
   ChatTurnEvent,
   ChatTurnInput,
-  ChatUndoInput
+  ChatUndoInput,
+  RequirementFocusInput
 } from '@contrate-me/shared';
-import { parseJsonOrNull, postJson, reachServer, request, toApiError } from './http.js';
+import { parseJsonOrNull, patchJson, postJson, reachServer, request, toApiError } from './http.js';
 import { readSseStream } from './sse.js';
 
 /** Fields a turn request may send; the server fills the defaults. */
 export type ChatTurnPayload = Partial<Omit<ChatTurnInput, 'text'>> & { text?: string };
 
 /**
- * Posts one chat turn and reads its events until the stream ends. Aborting the
- * signal closes the connection, which stops the turn on the server.
+ * Reads the events of one chat turn until the stream ends. Aborting the signal only
+ * stops reading: the turn goes on unless `stopTurn` ends it.
  */
 async function streamTurn(
   url: string,
-  payload: ChatTurnPayload,
+  /** Starts a turn; null follows one already running. */
+  payload: ChatTurnPayload | null,
   onEvent: (event: ChatTurnEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
   await reachServer(async () => {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify(payload),
-      signal
-    });
+    const accept = { Accept: 'text/event-stream' };
+    const res = await fetch(
+      url,
+      payload
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...accept },
+            body: JSON.stringify(payload),
+            signal
+          }
+        : { headers: accept, signal }
+    );
     if (!res.ok || !res.body) {
       throw toApiError(res.status, parseJsonOrNull(await res.text()));
     }
@@ -37,6 +47,7 @@ async function streamTurn(
   }, signal);
 }
 
+const turnUrl = (turnId: string) => `/api/chat/turns/${encodeURIComponent(turnId)}`;
 const chatUrl = (id: string) => `/api/applications/${encodeURIComponent(id)}/chat`;
 
 export const chatApi = {
@@ -55,6 +66,20 @@ export const chatApi = {
     onEvent: (event: ChatTurnEvent) => void,
     signal?: AbortSignal
   ) => streamTurn(chatUrl(id), payload, onEvent, signal),
+
+  /** Reads a turn the server is running from its first event, after a reload or a drop. */
+  followTurn: (turnId: string, onEvent: (event: ChatTurnEvent) => void, signal?: AbortSignal) =>
+    streamTurn(`${turnUrl(turnId)}/events`, null, onEvent, signal),
+
+  stopTurn: (turnId: string) => postJson<{ ok: true }>(`${turnUrl(turnId)}/stop`),
+
+  /** How the next draft or edit treats a requirement. */
+  setRequirementFocus: (id: string, input: RequirementFocusInput) =>
+    patchJson<ApplicationDetail>(`/api/applications/${encodeURIComponent(id)}/fit/focus`, input),
+
+  /** Shows, hides or moves résumé items without the AI. */
+  manualItems: (id: string, input: ChatManualItemsInput) =>
+    postJson<ChatMutationResult>(`${chatUrl(id)}/manual-items`, input),
 
   restoreCheckpoint: (id: string, checkpointId: string) =>
     postJson<ChatMutationResult>(`${chatUrl(id)}/restore`, { checkpointId }),

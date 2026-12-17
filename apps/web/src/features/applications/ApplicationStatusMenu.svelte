@@ -30,9 +30,13 @@
     onTrack: (status: ApplicationTrackingStatus) => Promise<void>;
     /** Without the stage's color, where a list does not need it to be told apart. */
     quiet?: boolean;
+    /** The files no longer match the résumé, so it is not ready to send. */
+    outdated?: boolean;
+    /** Only the icon on narrow screens; the name stays for screen readers. */
+    compact?: boolean;
   }
 
-  let { item, onTrack, quiet = false }: Props = $props();
+  let { item, onTrack, quiet = false, outdated = false, compact = false }: Props = $props();
 
   const stageIcons: Record<ApplicationStage, typeof Pencil> = {
     draft: Pencil,
@@ -52,10 +56,12 @@
 
   const stage = $derived(applicationStage(item));
   const presentation = $derived(STAGE_PRESENTATION[stage]);
-  const Icon = $derived(stageIcons[stage]);
+  const needsFiles = $derived(outdated && stage === 'ready');
+  const label = $derived(needsFiles ? 'Arquivos desatualizados' : presentation.label);
+  const Icon = $derived(needsFiles ? TriangleAlert : stageIcons[stage]);
   const model = $derived(statusMenuModel(item));
   const labelClass = $derived(
-    `inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${quiet ? 'text-muted-foreground' : presentation.tone.text}`
+    `inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${needsFiles ? 'text-warning' : quiet ? 'text-muted-foreground' : presentation.tone.text}`
   );
 
   async function choose(target: ApplicationTrackingStatus) {
@@ -85,11 +91,11 @@
     <DropdownMenu.Trigger
       class="hover:bg-muted -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 disabled:opacity-60"
       disabled={busy}
-      aria-label={`Status: ${presentation.label}. Alterar status`}
+      aria-label={`Status: ${label}. Alterar status`}
     >
       <span class={labelClass}>
         <Icon class="size-4 shrink-0" aria-hidden="true" />
-        {presentation.label}
+        <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
       </span>
       <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
     </DropdownMenu.Trigger>
@@ -130,6 +136,6 @@
 {:else}
   <span class={labelClass}>
     <Icon class="size-4 shrink-0" aria-hidden="true" />
-    {presentation.label}
+    <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
   </span>
 {/if}

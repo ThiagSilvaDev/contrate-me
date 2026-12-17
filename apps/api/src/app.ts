@@ -7,6 +7,7 @@ import { DeepSeekService, type DeepSeekClientInterface } from './services/ai/ind
 import type { PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
 import { ChatService } from './services/chat-service.js';
+import { ChatTurns } from './services/chat-turns.js';
 import { JobScraperService } from './services/scraper/index.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -71,6 +72,8 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
     logError: (err) => app.log.error({ err }, 'Chat step failed')
   });
 
+  const chatTurns = new ChatTurns();
+
   app.register(cors, {
     origin: (origin, cb) => {
       cb(null, isAllowedCorsOrigin(origin));
@@ -101,8 +104,10 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
   registerSettingsRoutes(app, dbHandle.db, config);
   registerInstructionSkillRoutes(app, dbHandle.db);
   registerApplicationRoutes(app, applicationService);
-  registerChatRoutes(app, chatService);
+  registerChatRoutes(app, chatService, chatTurns);
 
+  // Before waiting for open connections, which a running turn would hold.
+  app.addHook('preClose', () => chatTurns.shutdown());
   app.addHook('onClose', async () => {
     dbHandle.close();
   });

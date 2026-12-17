@@ -28,7 +28,8 @@ import {
   type RequirementFocus,
   type TailoringPlan,
   fitFromPlan,
-  normalizeLookupKey
+  normalizeLookupKey,
+  requirementQuestion
 } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
@@ -178,7 +179,7 @@ function carryFocus(next: FitAssessment, previous: FitAssessment | null): FitAss
 }
 
 /**
- * Regenerated questions keep the id and the answer of the same question before.
+ * Regenerated questions keep the answers the user declared from a requirement, and the id and the answer of the same question before.
  * The others get an id this application never used, so an older questions card in
  * the chat cannot answer a different question.
  */
@@ -187,22 +188,32 @@ function carryQuestions(
   previous: EvidenceQuestionSet | null
 ): EvidenceQuestion[] {
   if (!previous) return next;
+  const declared = previous.questions.filter(
+    (item) =>
+      item.declared &&
+      item.answer.trim() &&
+      !next.some(
+        ({ question }) => normalizeLookupKey(question) === normalizeLookupKey(item.question)
+      )
+  );
   const byText = new Map(
     previous.questions.map((item) => [normalizeLookupKey(item.question), item])
   );
-  return next.map((item) => {
+  const carried = next.map((item) => {
     const prior = byText.get(normalizeLookupKey(item.question));
     if (!prior) return { ...item, id: `question-${crypto.randomUUID().slice(0, 8)}` };
-    const { id, answer, suggestion, addedAt, addedAs } = prior;
+    const { id, answer, declared, suggestion, addedAt, addedAs } = prior;
     return {
       ...item,
       id,
       answer,
+      ...(declared ? { declared } : {}),
       ...(suggestion ? { suggestion } : {}),
       ...(addedAt ? { addedAt } : {}),
       ...(addedAs ? { addedAs } : {})
     };
   });
+  return [...carried, ...declared];
 }
 
 export function assertJobText(text: string): void {
@@ -527,10 +538,43 @@ export class ApplicationService {
   saveEvidenceAnswer(id: string, questionId: string, answer: string): ApplicationDetail {
     return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => {
       if (item.answer === answer) return item;
-      // A suggestion polished from another answer no longer matches it.
-      const { suggestion: _stale, ...rest } = item;
+      // What came from another answer, in the suggestion or the profile, no longer matches it.
+      const { suggestion: _stale, addedAt: _addedAt, addedAs: _addedAs, ...rest } = item;
       return { ...rest, answer };
     });
+  }
+
+  /**
+   * The question behind an experience the user declares for a requirement the diagnosis
+   * missed. Declaring the same requirement again reuses it, and so replaces the answer.
+   */
+  declaredQuestion(id: string, requirementId: string): EvidenceQuestion {
+    const row = this.requireRow(id);
+    const requirement = rowFit(row)?.requirements.find((item) => item.id === requirementId);
+    const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
+    if (!requirement || !set) {
+      throw new HttpError(409, 'O diagnóstico mudou. Abra a aba Vaga e tente de novo.');
+    }
+    const question = requirementQuestion(requirement.text);
+    const existing = set.questions.find(
+      (item) => normalizeLookupKey(item.question) === normalizeLookupKey(question)
+    );
+    if (existing) return existing;
+    const declared: EvidenceQuestion = {
+      id: `question-${crypto.randomUUID().slice(0, 8)}`,
+      requirementId,
+      question,
+      why: '',
+      answer: '',
+      declared: true
+    };
+    applicationRepo.updateById(this.deps.db, id, {
+      evidenceQuestionsJson: JSON.stringify({
+        ...set,
+        questions: [...set.questions, declared]
+      } satisfies EvidenceQuestionSet)
+    });
+    return declared;
   }
 
   /**
@@ -562,11 +606,11 @@ export class ApplicationService {
       model
     );
     // Re-read: other answers may have been saved while the model was running.
-    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => ({
-      ...item,
-      answer: input.answer,
-      suggestion
-    }));
+    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => {
+      const { addedAt, addedAs, ...rest } = item;
+      const added = item.answer === input.answer && { addedAt, addedAs };
+      return { ...rest, ...added, answer: input.answer, suggestion };
+    });
   }
 
   /**

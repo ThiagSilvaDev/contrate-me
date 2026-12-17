@@ -3,50 +3,78 @@ import {
   ChatApplicationTurnInputSchema,
   ChatCompareQuerySchema,
   ChatManualEditInputSchema,
+  ChatManualItemsInputSchema,
   ChatRestoreInputSchema,
   ChatTurnInputSchema,
   ChatUndoInputSchema,
+  RequirementFocusInputSchema,
   type ChatTurnEvent
 } from '@contrate-me/shared';
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import { openSseStream } from '../lib/sse.js';
 import { toUserError } from '../lib/user-error.js';
 import type { ChatEmit, ChatService } from '../services/chat-service.js';
+import type { ChatTurns } from '../services/chat-turns.js';
 
 /**
- * Streams one chat turn as server-sent events. Closing the connection stops the
- * turn: the service drops whatever it would still store.
+ * Streams a turn as server-sent events, from its start. Closing the connection only
+ * stops listening: the turn goes on until it ends or is stopped.
  */
-async function streamTurn(
-  reply: FastifyReply,
-  run: (emit: ChatEmit, signal: AbortSignal) => Promise<void>
-): Promise<void> {
-  const controller = new AbortController();
-  reply.raw.on('close', () => {
-    if (!reply.raw.writableEnded) controller.abort();
-  });
+async function streamTurn(reply: FastifyReply, turns: ChatTurns, turnId: string): Promise<void> {
+  turns.require(turnId);
+  const left = new AbortController();
+  reply.raw.on('close', () => left.abort());
   const stream = openSseStream<ChatTurnEvent>(reply);
   try {
-    await run((event) => stream.send(event), controller.signal);
-  } catch (err) {
-    reply.log.error({ err }, 'Chat turn failed');
-    const { message, code } = toUserError(err);
-    stream.send({ type: 'error', message, ...(code ? { code } : {}) });
+    await turns.follow(turnId, (event) => stream.send(event), left.signal);
   } finally {
     stream.close();
   }
 }
 
-export function registerChatRoutes(app: FastifyInstance, chat: ChatService): void {
+export function registerChatRoutes(
+  app: FastifyInstance,
+  chat: ChatService,
+  turns: ChatTurns
+): void {
+  /** A failure nobody foresaw still reaches the page as an event. */
+  const reporting =
+    (run: (emit: ChatEmit, signal: AbortSignal) => Promise<void>) =>
+    async (emit: ChatEmit, signal: AbortSignal): Promise<void> => {
+      try {
+        await run(emit, signal);
+      } catch (err) {
+        app.log.error({ err }, 'Chat turn failed');
+        const { message, code } = toUserError(err);
+        emit({ type: 'error', message, ...(code ? { code } : {}) });
+      }
+    };
+
   app.get<{ Params: { id: string } }>('/api/applications/:id/chat', async (request) => {
-    return chat.getThread(request.params.id);
+    const activeTurnId = turns.activeFor(request.params.id);
+    return { ...chat.getThread(request.params.id), ...(activeTurnId ? { activeTurnId } : {}) };
+  });
+
+  // Follows a running turn again, from its first event.
+  app.get<{ Params: { turnId: string } }>(
+    '/api/chat/turns/:turnId/events',
+    async (request, reply) => streamTurn(reply, turns, request.params.turnId)
+  );
+
+  app.post<{ Params: { turnId: string } }>('/api/chat/turns/:turnId/stop', async (request) => {
+    turns.stop(request.params.turnId);
+    return { ok: true };
   });
 
   // The first message of a new application: a job URL or the posting text.
   app.post('/api/applications/chat', async (request, reply) => {
     const input = parseBodyOrThrow(ChatTurnInputSchema, request.body, 'Mensagem inválida');
     if (!input.text) throw new HttpError(400, 'Cole o link ou o texto da vaga.');
-    await streamTurn(reply, (emit, signal) => chat.startApplication(input, emit, signal));
+    const turnId = turns.start(
+      reporting((emit, signal) => chat.startApplication(input, emit, signal)),
+      { id: input.turnId }
+    );
+    await streamTurn(reply, turns, turnId);
   });
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat', async (request, reply) => {
@@ -56,10 +84,32 @@ export function registerChatRoutes(app: FastifyInstance, chat: ChatService): voi
       'Mensagem inválida'
     );
     // Unknown applications and turns that cannot run fail as plain JSON before the stream opens.
-    chat.getThread(request.params.id);
-    chat.assertCanRun(request.params.id, input);
-    await streamTurn(reply, (emit, signal) => chat.runTurn(request.params.id, input, emit, signal));
+    const { id } = request.params;
+    chat.getThread(id);
+    chat.assertCanRun(id, input);
+    const turnId = turns.start(
+      reporting((emit, signal) => chat.runTurn(id, input, emit, signal)),
+      { id: input.turnId, applicationId: id }
+    );
+    await streamTurn(reply, turns, turnId);
   });
+
+  app.patch<{ Params: { id: string } }>('/api/applications/:id/fit/focus', async (request) => {
+    const input = parseBodyOrThrow(
+      RequirementFocusInputSchema,
+      request.body,
+      'Prioridade inválida'
+    );
+    return chat.setFocus(request.params.id, input);
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/api/applications/:id/chat/manual-items',
+    async (request) => {
+      const input = parseBodyOrThrow(ChatManualItemsInputSchema, request.body, 'Itens inválidos');
+      return chat.manualItems(request.params.id, input);
+    }
+  );
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat/restore', async (request) => {
     const { checkpointId } = parseBodyOrThrow(

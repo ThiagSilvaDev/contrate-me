@@ -16,6 +16,10 @@ export interface PreviewItem extends ChatReference {
   changed: boolean;
   /** Headline, summary and bullets accept a quick manual text edit. */
   editable: boolean;
+  /** Everything but the headline, which is always printed. */
+  hideable: boolean;
+  /** Bullets only: where it can still go among the visible ones of its record. */
+  canMove?: { up: boolean; down: boolean };
 }
 
 export interface PreviewMarks {
@@ -47,7 +51,8 @@ export function buildPreviewMarks(
     label,
     text,
     changed: changed.has(itemId),
-    editable
+    editable,
+    hideable: itemId !== 'headline'
   });
   const bullets = (
     records: (TailoringPlan['experiences'][number] | TailoringPlan['projects'][number])[]
@@ -62,9 +67,10 @@ export function buildPreviewMarks(
             .filter(({ bullet, text }) => bullet.included && Boolean(text));
           return [
             record.id,
-            shown.map(({ bullet, text }) =>
-              item(bullet.id, `${recordName}: ${shortLabel(text, 40)}`, text)
-            )
+            shown.map(({ bullet, text }, index) => ({
+              ...item(bullet.id, `${recordName}: ${shortLabel(text, 40)}`, text),
+              canMove: { up: index > 0, down: index < shown.length - 1 }
+            }))
           ] as const;
         })
     );
