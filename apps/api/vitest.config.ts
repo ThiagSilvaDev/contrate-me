@@ -4,6 +4,12 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: false,
-    include: ['src/__tests__/**/*.test.ts']
+    include: ['src/__tests__/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/__tests__/**', 'src/**/*.test.ts', 'src/**/*.d.ts'],
+      reporter: ['text-summary', 'json-summary', 'html']
+    }
   }
 });
