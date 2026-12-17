@@ -1,4 +1,4 @@
-import type { TailoringPlan } from '../schemas/application.js';
+import type { TailoringPlan } from '../schemas/plan.js';
 
 /** Minimum score for each tier. Everything below `good` is `partial`. */
 export const MATCH_TIER_THRESHOLDS = { high: 80, good: 60 } as const;

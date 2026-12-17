@@ -13,9 +13,6 @@
     "@contrate-me/shared": "*"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
-    "jsdom": "^26.0.0",
-    "typescript": "^5.8.2",
-    "vitest": "^3.1.1"
+    "esbuild": "^0.25.0"
   }
 }

@@ -1,4 +1,4 @@
-import type { HeadlineProposal, TailoringPlan } from '../schemas/application.js';
+import type { HeadlineProposal, TailoringPlan } from '../schemas/plan.js';
 import type { FullProfile } from '../schemas/profile.js';
 import { normalizeProposalText } from './proposal.js';
 

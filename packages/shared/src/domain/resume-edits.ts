@@ -1,4 +1,4 @@
-import type { ResumeEdits } from '../schemas/application.js';
+import type { ResumeEdits } from '../schemas/plan.js';
 import type { FullProfile } from '../schemas/profile.js';
 
 export function applyResumeEdits(profile: FullProfile, edits?: ResumeEdits): FullProfile {

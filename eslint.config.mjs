@@ -27,7 +27,6 @@ export default defineConfig(
       'packages/**/*.ts',
       'apps/api/**/*.ts',
       'apps/extension/scripts/**/*.{js,mjs}',
-      'services/**/*.{js,mjs}',
       'eslint.config.mjs'
     ],
     languageOptions: {

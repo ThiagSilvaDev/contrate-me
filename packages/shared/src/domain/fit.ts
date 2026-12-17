@@ -1,4 +1,5 @@
-import type { FitAssessment, TailoringPlan } from '../schemas/application.js';
+import type { FitAssessment } from '../schemas/job-analysis.js';
+import type { TailoringPlan } from '../schemas/plan.js';
 
 /** A diagnosis has a meaningful score only when the job had assessable requirements. */
 export function fitMatchScore(fit: Pick<FitAssessment, 'matchScore' | 'requirements'> | null) {

@@ -61,7 +61,7 @@ export type AiStep =
  * about once per application (the diagnosis and the draft it feeds), Flash for
  * the mechanical steps and for chat turns, which resend the whole context.
  */
-export const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
+const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
   analyzeJob: { model: 'deepseek-flash', reasoning: 'off' },
   assessFit: { model: 'gpt-6.2-sol', reasoning: 'medium' },
   askEvidenceQuestions: { model: 'deepseek-flash', reasoning: 'high' },

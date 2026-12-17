@@ -36,8 +36,17 @@ import {
   RESUME_SECTION_LABELS,
   RESUME_SECTION_PRESETS,
   type ResumeSectionKey
-} from '@contrate-me/shared';
-import { planText } from './fixtures.js';
+} from '../index.js';
+
+/** An approved plan text whose proposed and final wording equal the original. */
+const planText = (value: string, included = true) => ({
+  included,
+  original: value,
+  proposed: value,
+  finalText: value,
+  decision: 'approved' as const,
+  reason: ''
+});
 
 describe('application stage', () => {
   const none = {

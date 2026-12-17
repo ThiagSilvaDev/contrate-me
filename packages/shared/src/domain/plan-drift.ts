@@ -1,4 +1,4 @@
-import type { TailoringPlan } from '../schemas/application.js';
+import type { TailoringPlan } from '../schemas/plan.js';
 import type { FullProfile } from '../schemas/profile.js';
 import { normalizeLookupKey } from './formatting.js';
 import { normalizeProposalText } from './proposal.js';
@@ -68,8 +68,4 @@ export function planProfileDrift(plan: TailoringPlan, profile: FullProfile): Pla
     else if (!sameSkills(category.originalSkills, source.skills)) drift.changed += 1;
   }
   return drift;
-}
-
-export function hasPlanProfileDrift({ changed, added, removed }: PlanProfileDrift): boolean {
-  return changed + added + removed > 0;
 }

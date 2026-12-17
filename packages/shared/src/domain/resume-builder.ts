@@ -1,5 +1,5 @@
 import type { FullProfile } from '../schemas/profile.js';
-import type { TailoredResumeData, TailoringPlan } from '../schemas/application.js';
+import type { TailoredResumeData, TailoringPlan } from '../schemas/plan.js';
 import { planHeadline } from './headline.js';
 import { resolveProposalText, resolveSkillSelection } from './proposal.js';
 import { applyResumeEdits } from './resume-edits.js';

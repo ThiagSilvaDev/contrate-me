@@ -1,4 +1,4 @@
-import type { BulletProposal, TailoringPlan } from '../schemas/application.js';
+import type { BulletProposal, TailoringPlan } from '../schemas/plan.js';
 import { normalizeSearchText } from './formatting.js';
 import { resolveProposalText } from './proposal.js';
 import { BANNED_PHRASES } from './writing-style.js';
@@ -10,13 +10,13 @@ import { BANNED_PHRASES } from './writing-style.js';
  */
 
 /** Bullets above this many words drift past the 15–25 words the prompts ask for. */
-export const LINT_BULLET_MAX_WORDS = 30;
+const LINT_BULLET_MAX_WORDS = 30;
 /** Bullets above this many characters wrap to a third line in the résumé layout. */
-export const LINT_BULLET_MAX_CHARS = 220;
+const LINT_BULLET_MAX_CHARS = 220;
 /** Bullets below this many words rarely say what was done and with what result. */
-export const LINT_BULLET_MIN_WORDS = 6;
+const LINT_BULLET_MIN_WORDS = 6;
 /** A summary word (outside stop words) repeated this many times reads as filler. */
-export const LINT_SUMMARY_REPEAT_COUNT = 3;
+const LINT_SUMMARY_REPEAT_COUNT = 3;
 
 export type WritingLintCode =
   | 'cliche'

@@ -13,11 +13,11 @@ description = "Build the browser extension bundle into apps/extension/dist"
 run = "npm run build:extension"
 
 [tasks.dev]
-description = "Build shared contracts and run API + web dev servers"
+description = "Build shared contracts, then watch them and run API + web dev servers"
 run = "npm run dev"
 
 [tasks."dev:fake"]
-description = "Run API + web with a fake AI and a separate database (no tokens spent)"
+description = "Run shared watch + API + web with a fake AI and a separate database (no tokens spent)"
 run = "npm run dev:fake"
 
 [tasks."dev:api"]
@@ -29,7 +29,7 @@ description = "Run web dev server"
 run = "npm run dev:web"
 
 [tasks.build]
-description = "Build shared, API, and web workspaces"
+description = "Build shared, API, web, and extension workspaces"
 run = "npm run build"
 
 [tasks.typecheck]
@@ -37,7 +37,7 @@ description = "Run TypeScript and Svelte type checks"
 run = "npm run typecheck"
 
 [tasks.test]
-description = "Run API and web tests"
+description = "Run shared, API, web, and extension tests"
 run = "npm run test"
 
 [tasks.lint]

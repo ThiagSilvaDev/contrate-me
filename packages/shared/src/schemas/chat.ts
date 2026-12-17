@@ -1,15 +1,13 @@
 import { z } from 'zod';
 import { MAX_JOB_TEXT_LENGTH } from '../domain/constants.js';
 import { AiModelSchema, ReasoningEffortSchema } from './ai-model.js';
+import { ApplicationDetailSchema } from './application.js';
 import {
-  ApplicationDetailSchema,
   EvidenceSuggestionSchema,
-  FitAssessmentSchema,
-  JobAnalysisSchema,
   MAX_EVIDENCE_ANSWER_LENGTH,
-  MAX_EVIDENCE_QUESTIONS,
-  RequirementFocusSchema
-} from './application.js';
+  MAX_EVIDENCE_QUESTIONS
+} from './evidence.js';
+import { FitAssessmentSchema, JobAnalysisSchema, RequirementFocusSchema } from './job-analysis.js';
 
 /**
  * The application chat: one conversation per application drives the whole

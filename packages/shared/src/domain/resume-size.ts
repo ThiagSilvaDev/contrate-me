@@ -1,4 +1,5 @@
-import type { DensityPreset, TailoredResumeData, TailoringPlan } from '../schemas/application.js';
+import type { DensityPreset } from '../schemas/application.js';
+import type { TailoredResumeData, TailoringPlan } from '../schemas/plan.js';
 import { resolveProposalText } from './proposal.js';
 
 /** Résumé length the AI proposal aims for; null leaves the length to relevance alone. */

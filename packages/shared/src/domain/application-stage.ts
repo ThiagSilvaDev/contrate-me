@@ -1,18 +1,15 @@
-import type {
-  ApplicationStatus,
-  ApplicationSummary,
-  ApplicationTracking
-} from '../schemas/application.js';
+import type { ApplicationStatus, ApplicationSummary } from '../schemas/application.js';
+import type { ApplicationTracking } from '../schemas/tracking.js';
 
 /** Where an application is in its life: being prepared, sent and followed, or finished. */
 export type ApplicationPhase = 'preparation' | 'tracking' | 'closed';
 
-export const PREPARATION_STAGES = ['draft', 'analyzed', 'reviewing', 'failed', 'ready'] as const;
-export const TRACKING_STAGES = ['submitted', 'responded', 'interview', 'offer'] as const;
-export const CLOSED_STAGES = ['rejected', 'no_response', 'withdrawn'] as const;
+type PreparationStage = 'draft' | 'analyzed' | 'reviewing' | 'failed' | 'ready';
+const TRACKING_STAGES = ['submitted', 'responded', 'interview', 'offer'] as const;
+const CLOSED_STAGES = ['rejected', 'no_response', 'withdrawn'] as const;
 
 export type ApplicationStage =
-  | (typeof PREPARATION_STAGES)[number]
+  | PreparationStage
   | (typeof TRACKING_STAGES)[number]
   | (typeof CLOSED_STAGES)[number];
 

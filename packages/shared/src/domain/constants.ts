@@ -20,3 +20,9 @@ export const MAX_INSTRUCTION_SKILLS_PER_APPLICATION = 3;
  * cite them.
  */
 export const TIMELINE_EVIDENCE_PREFIX = 'timeline-';
+
+/** Where the local API and web app listen by default (`PORT` and Vite's port override them). */
+export const DEFAULT_API_PORT = 3001;
+export const DEFAULT_API_URL = `http://127.0.0.1:${DEFAULT_API_PORT}`;
+export const DEFAULT_WEB_PORT = 5173;
+export const DEFAULT_WEB_URL = `http://localhost:${DEFAULT_WEB_PORT}`;

@@ -49,7 +49,7 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 ```bash
 npm install
 cp .env.example .env     # then set DEEPSEEK_API_KEY or OPENAI_API_KEY (or set it later in Configurações)
-npm run dev              # shared build + API + web
+npm run dev              # shared build + shared watch + API + web
 ```
 
 Optional: build the browser extension to capture job descriptions directly from authenticated tabs (LinkedIn, Gupy, Workday, Indeed, Greenhouse, Lever, Ashby):
@@ -95,13 +95,13 @@ Run from the repository root (every script also exists as a `mise run` task).
 
 | Command                               | Description                                       |
 | :------------------------------------ | :------------------------------------------------ |
-| `npm run dev`                         | Build shared, then run API and web together       |
+| `npm run dev`                         | Build shared, then watch it and run API and web   |
 | `npm run dev:api` / `npm run dev:web` | Run one side only                                 |
-| `npm run build`                       | Production build of shared, API, and web          |
+| `npm run build`                       | Production build of shared, API, web, extension   |
 | `npm run lint` / `lint:fix`           | ESLint across TypeScript, `.mjs`, and Svelte      |
 | `npm run format` / `format:check`     | Prettier (with Svelte and Tailwind class sorting) |
-| `npm run typecheck`                   | `tsc` for API and shared, `svelte-check` for web  |
-| `npm run test`                        | API and web tests                                 |
+| `npm run typecheck`                   | `tsc` for shared, API, extension; `svelte-check`  |
+| `npm run test`                        | Shared, API, web, and extension tests             |
 | `npm run check`                       | Full gate: lint, format check, typecheck, test    |
 
 Run `npm run check` before sending changes.

@@ -1,4 +1,4 @@
-import type { ProposalDecision, SkillCategoryProposal } from '../schemas/application.js';
+import type { ProposalDecision, SkillCategoryProposal } from '../schemas/plan.js';
 
 export interface ProposalTextItem {
   original: string;

@@ -12,3 +12,5 @@ coverage/
 .svelte-kit/
 apps/api/jobspy/.venv/
 __pycache__/
+generated_images/
+.claude/settings.local.json

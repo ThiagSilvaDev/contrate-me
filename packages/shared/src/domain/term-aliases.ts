@@ -20,7 +20,7 @@ export interface TermAliasGroup {
   ambiguous?: readonly string[];
 }
 
-export const TERM_ALIAS_GROUPS: readonly TermAliasGroup[] = [
+const TERM_ALIAS_GROUPS: readonly TermAliasGroup[] = [
   { terms: ['JavaScript', 'JS'] },
   { terms: ['TypeScript', 'TS'] },
   { terms: ['Node.js', 'NodeJS'], ambiguous: ['Node'] },
