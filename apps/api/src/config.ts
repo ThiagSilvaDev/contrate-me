@@ -9,6 +9,7 @@ import {
   type ModelOption,
   type ReasoningEffort
 } from '@contrate-me/shared';
+import type { AiRequestPolicyOverrides } from './services/ai/request-policy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -26,6 +27,14 @@ export interface AppConfig {
   openaiBaseUrl: string;
   deepseekDefaultModel: ModelOption;
   deepseekDefaultReasoning: ReasoningEffort;
+  /** AI request limits from `AI_*` variables; unset ones keep the client defaults. */
+  aiRequestPolicy?: AiRequestPolicyOverrides;
+}
+
+/** A positive integer from the environment, or undefined when unset or invalid. */
+function envInteger(name: string): number | undefined {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 export function loadConfig(): AppConfig {
@@ -61,6 +70,13 @@ export function loadConfig(): AppConfig {
     deepseekDefaultModel: parsedModel.success ? parsedModel.data : DEFAULT_MODEL_CHOICE.model,
     deepseekDefaultReasoning: parsedReasoning.success
       ? parsedReasoning.data
-      : DEFAULT_MODEL_CHOICE.reasoning
+      : DEFAULT_MODEL_CHOICE.reasoning,
+    aiRequestPolicy: {
+      directTimeoutMs: envInteger('AI_TIMEOUT_MS'),
+      thinkingTimeoutMs: envInteger('AI_THINKING_TIMEOUT_MS'),
+      // Zero turns the SDK retries off, so it is accepted here.
+      maxRetries: process.env.AI_MAX_RETRIES === '0' ? 0 : envInteger('AI_MAX_RETRIES'),
+      maxAttempts: envInteger('AI_MAX_ATTEMPTS')
+    }
   };
 }

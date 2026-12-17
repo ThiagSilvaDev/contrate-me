@@ -1,16 +1,19 @@
+export { AiService, type AiServiceOptions } from './ai-service.js';
+export type {
+  AiClient,
+  ChatEditContext,
+  ChatEditResult,
+  ChatQuestionResult,
+  ChatTurnContext,
+  PromptInstructionSkill,
+  ProposeTailoringInput,
+  ResumeSizeTarget
+} from './ai-client.js';
 export {
-  DeepSeekService,
-  completionRequest,
-  extractJsonString,
-  type ChatEditContext,
-  type ChatEditResult,
-  type ChatQuestionResult,
-  type ChatTurnContext,
-  type DeepSeekClientInterface,
-  type DeepSeekServiceOptions,
-  type ResumeSizeTarget,
-  type PromptInstructionSkill
-} from './deepseek-client.js';
+  DEFAULT_AI_REQUEST_POLICY,
+  type AiRequestPolicy,
+  type AiRequestPolicyOverrides
+} from './request-policy.js';
 export type { AiCallUsage, RetryReason } from './ai-usage.js';
 export {
   containsEquivalentTerm,

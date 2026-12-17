@@ -13,8 +13,8 @@ import {
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import { openSseStream } from '../lib/sse.js';
 import { toUserError } from '../lib/user-error.js';
-import type { ChatEmit, ChatService } from '../services/chat-service.js';
-import type { ChatTurns } from '../services/chat-turns.js';
+import type { ChatEmit, ChatService } from '../services/chat/chat-service.js';
+import type { ChatTurns } from '../services/chat/chat-turns.js';
 
 /**
  * Streams a turn as server-sent events, from its start. Closing the connection only

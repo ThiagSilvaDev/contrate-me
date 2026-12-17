@@ -14,11 +14,7 @@ import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
-import type {
-  ChatEditContext,
-  ChatTurnContext,
-  DeepSeekClientInterface
-} from '../services/ai/index.js';
+import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
 import { buildPlan, FIXED_TIMESTAMP } from './fixtures.js';
 
@@ -28,7 +24,7 @@ export interface TestAppContext {
   config: AppConfig;
   tempArtifactsDir: string;
   pdfExporter: PdfExporter;
-  deepseek: DeepSeekClientInterface;
+  ai: AiClient;
   scraper: JobScraperService;
   /** The steps the chat runs, for tests that need one of them alone. */
   applications: ApplicationService;
@@ -51,7 +47,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     deepseekDefaultReasoning: 'off'
   };
 
-  const deepseek: DeepSeekClientInterface = {
+  const ai: AiClient = {
     analyzeJob: vi.fn(async () => ({
       title: 'Engenheiro Full-Stack',
       company: 'Empresa Teste',
@@ -118,7 +114,7 @@ export async function createTestApp(): Promise<TestAppContext> {
       })
     ),
     proposeTailoring: vi.fn(
-      async (profile: FullProfile): Promise<TailoringPlan> =>
+      async ({ profile }: { profile: FullProfile }): Promise<TailoringPlan> =>
         buildPlan({
           matchScore: 91,
           strengths: ['Experiência sólida em TypeScript e Node.js'],
@@ -215,13 +211,13 @@ export async function createTestApp(): Promise<TestAppContext> {
     buffer: Buffer.from('%PDF-1.4 test'),
     pageCount: 2
   }));
-  const { app, dbHandle } = buildApp({ config, deepseek, scraper, pdfExporter });
+  const { app, dbHandle } = buildApp({ config, ai, scraper, pdfExporter });
   await app.ready();
   const applications = new ApplicationService({
     db: dbHandle.db,
     config,
     scraper,
-    deepseek,
+    ai,
     pdfExporter
   });
 
@@ -236,7 +232,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     config,
     tempArtifactsDir,
     pdfExporter,
-    deepseek,
+    ai,
     scraper,
     applications,
     cleanup

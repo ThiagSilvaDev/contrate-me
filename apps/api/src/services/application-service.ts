@@ -44,7 +44,7 @@ import { APPLICATION_NOT_FOUND_MESSAGE, requireApplicationRow } from './applicat
 import { deleteArtifact, type SweepResult } from './artifact-storage.js';
 import {
   candidateAnswers,
-  type DeepSeekClientInterface,
+  type AiClient,
   type ResumeSizeTarget,
   type PromptInstructionSkill
 } from './ai/index.js';
@@ -67,7 +67,7 @@ export interface ApplicationServiceDeps {
   db: AppDatabase;
   config: AppConfig;
   scraper: JobScraperService;
-  deepseek: DeepSeekClientInterface;
+  ai: AiClient;
   /** Without one, generated résumés are Word only. */
   pdfExporter?: PdfExporter;
 }
@@ -284,7 +284,7 @@ export class ApplicationService {
   }
 
   async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
-    const { db, config, scraper, deepseek } = this.deps;
+    const { db, config, scraper, ai } = this.deps;
     // Resolved before any network call, so an invalid choice fails fast.
     const skills = chooseInstructionSkills(db, input.instructionSkillIds);
 
@@ -309,7 +309,7 @@ export class ApplicationService {
 
     assertJobText(rawJobText);
     stopIfAborted();
-    const analysis = await deepseek.analyzeJob(rawJobText, model);
+    const analysis = await ai.analyzeJob(rawJobText, model);
     // Stopped during the analysis: no application is left behind.
     stopIfAborted();
     const id = crypto.randomUUID();
@@ -345,14 +345,14 @@ export class ApplicationService {
     input: Partial<ModelChoice>,
     onAnalyzed: () => void = () => {}
   ): Promise<ApplicationDetail> {
-    const { db, deepseek } = this.deps;
+    const { db, ai } = this.deps;
     const row = this.requireRow(id);
     assertJobText(jobText);
     const model = resolveModel(input, row);
-    const analysis = await deepseek.analyzeJob(jobText, model);
+    const analysis = await ai.analyzeJob(jobText, model);
     stopIfAborted();
     onAnalyzed();
-    const assessed = await deepseek.assessFit(getFullProfile(db), analysis, model);
+    const assessed = await ai.assessFit(getFullProfile(db), analysis, model);
     stopIfAborted();
     const updated = applicationRepo.updateById(db, id, {
       jobTitle: analysis.title || row.jobTitle,
@@ -367,11 +367,11 @@ export class ApplicationService {
   }
 
   async assessFit(id: string, input: Partial<ModelChoice>): Promise<ApplicationDetail> {
-    const { db, deepseek } = this.deps;
+    const { db, ai } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const model = resolveModel(input, row);
-    const assessed = await deepseek.assessFit(getFullProfile(db), jobAnalysis, model);
+    const assessed = await ai.assessFit(getFullProfile(db), jobAnalysis, model);
     const fit = carryFocus(assessed, rowFit(row));
 
     const updated = applicationRepo.updateById(db, row.id, {
@@ -406,7 +406,7 @@ export class ApplicationService {
     id: string,
     input: Partial<ModelChoice>
   ): Promise<ApplicationDetail> {
-    const { db, deepseek } = this.deps;
+    const { db, ai } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const fit = rowFit(row);
@@ -414,12 +414,7 @@ export class ApplicationService {
       throw new HttpError(400, 'Faça o diagnóstico da vaga antes de gerar perguntas.');
     }
     const model = resolveModel(input, row);
-    const questions = await deepseek.askEvidenceQuestions(
-      getFullProfile(db),
-      jobAnalysis,
-      fit,
-      model
-    );
+    const questions = await ai.askEvidenceQuestions(getFullProfile(db), jobAnalysis, fit, model);
     // Answers saved while the model was running belong to the current row, not the stale one.
     const current = this.requireRow(id);
     const set: EvidenceQuestionSet = {
@@ -509,7 +504,7 @@ export class ApplicationService {
     questionId: string,
     input: Partial<ModelChoice> & { answer: string }
   ): Promise<ApplicationDetail> {
-    const { db, deepseek } = this.deps;
+    const { db, ai } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const question = applicationRepo
@@ -519,7 +514,7 @@ export class ApplicationService {
       throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
     }
     const model = resolveModel(input, row);
-    const suggestion = await deepseek.polishEvidenceAnswer(
+    const suggestion = await ai.polishEvidenceAnswer(
       getFullProfile(db),
       jobAnalysis,
       question,
@@ -576,22 +571,24 @@ export class ApplicationService {
 
   /** Writes a proposal without storing it: the chat first checks that nothing changed meanwhile. */
   async draftProposal(id: string, input: Partial<ModelChoice>): Promise<TailoringProposal> {
-    const { db, deepseek } = this.deps;
+    const { db, ai } = this.deps;
     const row = this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
 
     const model = resolveModel(input, row);
     const fullProfile = getFullProfile(db);
-    const plan = await deepseek.proposeTailoring(
-      fullProfile,
-      jobAnalysis,
-      model,
-      rowFit(row) ?? undefined,
-      sizeTarget(db, row),
-      rowInstructionSkills(row),
-      candidateAnswers(
-        applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
-      )
+    const plan = await ai.proposeTailoring(
+      {
+        profile: fullProfile,
+        jobAnalysis,
+        fit: rowFit(row) ?? undefined,
+        size: sizeTarget(db, row),
+        instructionSkills: rowInstructionSkills(row),
+        answers: candidateAnswers(
+          applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
+        )
+      },
+      model
     );
     return { plan, model };
   }

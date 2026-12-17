@@ -7,14 +7,14 @@ import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
-import { DeepSeekService, type DeepSeekClientInterface } from './services/ai/index.js';
+import { AiService, type AiClient } from './services/ai/index.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
 import { ProfileService } from './services/profile-service.js';
 import { SettingsService } from './services/settings-service.js';
-import { ChatService } from './services/chat-service.js';
-import { ChatTurns } from './services/chat-turns.js';
+import { ChatService } from './services/chat/chat-service.js';
+import { ChatTurns } from './services/chat/chat-turns.js';
 import { JobScraperService } from './services/scraper/index.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -65,7 +65,8 @@ export interface BuildAppOptions {
   config?: AppConfig;
   dbHandle?: DatabaseHandle;
   scraper?: JobScraperService;
-  deepseek?: DeepSeekClientInterface;
+  /** Defaults to the real providers (`AiService`). */
+  ai?: AiClient;
   /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
   pdfExporter?: PdfExporter;
   logger?: boolean;
@@ -81,12 +82,13 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
   const config = options.config ?? loadConfig();
   const dbHandle = options.dbHandle ?? createDatabase(config.databasePath);
   const scraper = options.scraper ?? new JobScraperService();
-  const deepseek =
-    options.deepseek ??
-    new DeepSeekService({
+  const ai =
+    options.ai ??
+    new AiService({
       getApiKey: (provider) => getEffectiveApiKey(dbHandle.db, config, provider),
       baseUrls: { deepseek: config.deepseekBaseUrl, openai: config.openaiBaseUrl },
-      logUsage: (usage) => app.log.info({ ai: usage }, 'AI call')
+      logUsage: (usage) => app.log.info({ ai: usage }, 'AI call'),
+      requestPolicy: config.aiRequestPolicy
     });
 
   const pdfExporter =
@@ -99,7 +101,7 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
     db: dbHandle.db,
     config,
     scraper,
-    deepseek,
+    ai,
     pdfExporter
   });
   const profileService = new ProfileService(dbHandle.db);
@@ -113,7 +115,7 @@ export function buildApp(options: BuildAppOptions = {}): BuiltApp {
 
   const chatService = new ChatService({
     db: dbHandle.db,
-    deepseek,
+    ai,
     applications: applicationService,
     logError: (err) => app.log.error({ err }, 'Chat step failed')
   });

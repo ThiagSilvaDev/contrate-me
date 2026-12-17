@@ -1,0 +1,164 @@
+import type OpenAI from 'openai';
+import type { z } from 'zod';
+import { stepModel, type AiProvider, type AiStep, type ModelChoice } from '@contrate-me/shared';
+import { classifyProviderError, InvalidAiResponseError } from '../../lib/ai-errors.js';
+import { HttpError } from '../../lib/http-error.js';
+import { countRejections, tokenUsage, type AiCallUsage, type RetryReason } from './ai-usage.js';
+import type { RewriteRejection } from './evidence-guard.js';
+import { parseModelJson } from './model-json.js';
+import { rejectedRewritesFeedback } from './prompts.js';
+import { adapterFor, providerAdapter } from './provider-adapters.js';
+import { requestSignal } from './request-signal.js';
+import type { AiRequestPolicy } from './request-policy.js';
+
+export type ChatClient = Pick<OpenAI, 'chat'>;
+
+/** Asks for a better version of a valid answer. */
+export interface RetryFeedback {
+  reason: RetryReason;
+  /** What the model is told. */
+  message: string;
+  rejections?: RewriteRejection[];
+}
+
+export const rejectedRewrites = (rejections: RewriteRejection[]): RetryFeedback => ({
+  reason: 'rejected_rewrites',
+  message: rejectedRewritesFeedback(rejections),
+  rejections
+});
+
+export interface JsonCompletionOptions {
+  getApiKey: (provider: AiProvider) => string;
+  baseUrls: Readonly<Record<AiProvider, string>>;
+  clientFactory: (apiKey: string, baseUrl: string) => ChatClient;
+  logUsage: (usage: AiCallUsage) => void;
+  policy: AiRequestPolicy;
+}
+
+/** One JSON step: the prompts, the expected shape and an optional request for a better answer. */
+export interface JsonStep<T extends z.ZodTypeAny> {
+  step: AiStep;
+  model: ModelChoice;
+  systemPrompt: string;
+  userPrompt: string;
+  schema: T;
+  /** Inspects the first valid answer and may ask the model once for a better one. */
+  retryFeedback?: (data: z.infer<T>) => RetryFeedback | undefined;
+}
+
+export interface JsonResult<T> {
+  data: T;
+  reasoningContent?: string;
+  /** The first valid answer, when `retryFeedback` asked for this one to replace it. */
+  previous?: T;
+}
+
+/**
+ * Runs JSON-mode completions with bounded time and attempts. An unusable answer
+ * (truncated, empty, not JSON, wrong shape) is retried once with feedback in the same
+ * conversation; a valid one may be retried once to improve it, and stands if that
+ * retry fails.
+ */
+export class JsonCompletion {
+  constructor(private readonly options: JsonCompletionOptions) {}
+
+  private client(provider: AiProvider): ChatClient {
+    const adapter = providerAdapter(provider);
+    const apiKey = this.options.getApiKey(provider).trim();
+    if (!apiKey) {
+      throw new HttpError(
+        400,
+        `Chave da ${adapter.label} API não configurada. Defina ${adapter.apiKeyEnv} no arquivo .env ou na tela de Configurações.`,
+        { code: 'MISSING_API_KEY' }
+      );
+    }
+    return this.options.clientFactory(apiKey, this.options.baseUrls[provider]);
+  }
+
+  async run<T extends z.ZodTypeAny>({
+    step,
+    model: choice,
+    systemPrompt,
+    userPrompt,
+    schema,
+    retryFeedback
+  }: JsonStep<T>): Promise<JsonResult<z.infer<T>>> {
+    const { logUsage, policy } = this.options;
+    const model = stepModel(step, choice);
+    const adapter = adapterFor(model.model);
+    const client = this.client(adapter.provider);
+    const limits = adapter.thinks(model) ? policy.thinking : policy.direct;
+    const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ];
+
+    let lastError = '';
+    let truncated = false;
+    // A valid first answer that `retryFeedback` asked to improve.
+    let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
+
+    for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
+      const startedAt = performance.now();
+      const signal = requestSignal.getStore();
+      let completion: OpenAI.Chat.Completions.ChatCompletion;
+      try {
+        completion = await client.chat.completions.create(
+          adapter.buildRequest(model, messages, truncated),
+          { signal, timeout: limits.timeoutMs, maxRetries: limits.maxRetries }
+        );
+      } catch (err) {
+        // A stop is not a provider failure: the caller sees it as it was thrown.
+        if (signal?.aborted) throw err;
+        throw classifyProviderError(err) ?? err;
+      }
+      const usage: AiCallUsage = {
+        step,
+        ...model,
+        attempt: attempt + 1,
+        durationMs: Math.round(performance.now() - startedAt),
+        ...tokenUsage(completion.usage)
+      };
+      const answer = adapter.readAnswer(completion);
+      truncated = answer.truncated;
+      // The retry feedback refers to this answer, so it stays in the conversation.
+      // Only the content is sent back: DeepSeek rejects reasoning_content as input.
+      const assistant = {
+        role: 'assistant' as const,
+        content: answer.content.trim() ? answer.content : '(empty response)'
+      };
+
+      const parsed = parseModelJson(answer.content, schema, { truncated });
+      if (!parsed.ok) {
+        lastError = parsed.userError;
+        logUsage({
+          ...usage,
+          retryReason: parsed.reason,
+          ...(parsed.reason === 'schema' ? { schemaIssues: parsed.detail } : {})
+        });
+        messages.push(assistant, { role: 'user', content: parsed.modelFeedback });
+        continue;
+      }
+
+      const canRetry = attempt + 1 < policy.maxAttempts;
+      const feedback = attempt === 0 && canRetry ? retryFeedback?.(parsed.value) : undefined;
+      if (!feedback) {
+        logUsage(usage);
+        return { data: parsed.value, reasoningContent: answer.reasoning, previous: first?.data };
+      }
+      first = { data: parsed.value, reasoningContent: answer.reasoning };
+      messages.push(assistant, { role: 'user', content: feedback.message });
+      logUsage({
+        ...usage,
+        retryReason: feedback.reason,
+        ...(feedback.rejections ? { rejections: countRejections(feedback.rejections) } : {})
+      });
+    }
+
+    // The improvement retry failed: the first valid answer still stands.
+    if (first) return first;
+    throw new InvalidAiResponseError(
+      `${adapter.label} não retornou JSON válido após retry: ${lastError}`
+    );
+  }
+}

@@ -346,15 +346,15 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 
 ## 7. Glossary of Invariant Owners
 
-| Invariant                         | Enforced in                                                                |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| Schema/contract validity          | `packages/shared/src/schemas/*`, `completeJson` (Zod + 1 retry)            |
-| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                               |
-| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                                 |
-| Evidence question id validity     | `apps/api/src/services/ai/evidence-questions.ts`                           |
-| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                          |
-| Text resolution                   | `packages/shared/src/domain/proposal.ts`                                   |
-| Plan → resume materialization     | `packages/shared/src/domain/resume-builder.ts`                             |
-| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                           |
-| SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                             |
-| Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`) |
+| Invariant                         | Enforced in                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| Schema/contract validity          | `packages/shared/src/schemas/*`, `parseModelJson` and `JsonCompletion` (Zod + 1 retry) |
+| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                                           |
+| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                                             |
+| Evidence question id validity     | `apps/api/src/services/ai/evidence-questions.ts`                                       |
+| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
+| Text resolution                   | `packages/shared/src/domain/proposal.ts`                                               |
+| Plan → resume materialization     | `packages/shared/src/domain/resume-builder.ts`                                         |
+| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                                       |
+| SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                                         |
+| Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |

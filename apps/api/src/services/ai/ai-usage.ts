@@ -23,6 +23,8 @@ export interface AiCallUsage {
   promptTokens?: number;
   /** Part of `promptTokens` served from the provider's prompt cache. */
   cachedTokens?: number;
+  /** Part of `promptTokens` the cache missed (DeepSeek reports it; OpenAI does not). */
+  cacheMissTokens?: number;
   completionTokens?: number;
   /** Part of `completionTokens` spent on thinking. */
   reasoningTokens?: number;
@@ -34,18 +36,28 @@ export interface AiCallUsage {
   rejections?: Partial<Record<RewriteRejection['reason'], number>>;
 }
 
-/** DeepSeek reports cache hits in its own field, which the SDK types do not know. */
-type ProviderUsage = OpenAI.CompletionUsage & { prompt_cache_hit_tokens?: number };
+/**
+ * DeepSeek reports cache hits and misses in its own fields, which the SDK types do not
+ * know; OpenAI reports hits in `prompt_tokens_details.cached_tokens`.
+ */
+type ProviderUsage = OpenAI.CompletionUsage & {
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+};
 
 export function tokenUsage(
   usage: OpenAI.CompletionUsage | undefined
-): Pick<AiCallUsage, 'promptTokens' | 'cachedTokens' | 'completionTokens' | 'reasoningTokens'> {
+): Pick<
+  AiCallUsage,
+  'promptTokens' | 'cachedTokens' | 'cacheMissTokens' | 'completionTokens' | 'reasoningTokens'
+> {
   if (!usage) return {};
   return {
     promptTokens: usage.prompt_tokens,
     cachedTokens:
       usage.prompt_tokens_details?.cached_tokens ??
       (usage as ProviderUsage).prompt_cache_hit_tokens,
+    cacheMissTokens: (usage as ProviderUsage).prompt_cache_miss_tokens,
     completionTokens: usage.completion_tokens,
     reasoningTokens: usage.completion_tokens_details?.reasoning_tokens
   };
