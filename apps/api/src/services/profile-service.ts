@@ -4,10 +4,12 @@ import type {
   ExperienceInput,
   FullProfile,
   LanguageInput,
+  ProfileBackup,
   ProfileInput,
   ProjectInput,
   SkillCategoryInput
 } from '@contrate-me/shared';
+import { PROFILE_BACKUP_FORMAT_VERSION } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';
 import * as profileRepo from '../repositories/profile-repository.js';
@@ -114,6 +116,53 @@ export class ProfileService {
       if (!target.remove(this.db, id)) {
         throw new HttpError(404, target.notFoundMessage);
       }
+    });
+  }
+
+  /**
+   * TEMPORARY scaffolding for the SQLite -> Postgres migration: the Master Profile as a
+   * database-agnostic document, without record ids.
+   */
+  exportBackup(): ProfileBackup {
+    const profile = this.get();
+    const { id: _id, updatedAt: _updatedAt, ...basics } = profile.basics;
+    return {
+      formatVersion: PROFILE_BACKUP_FORMAT_VERSION,
+      exportedAt: new Date().toISOString(),
+      basics,
+      experiences: profile.experiences.map(({ id: _expId, profileId: _p, bullets, ...fields }) => ({
+        ...fields,
+        bullets: bullets.map(({ content, sortOrder }) => ({ content, sortOrder }))
+      })),
+      educations: profile.educations.map(({ id: _eduId, profileId: _p, ...fields }) => fields),
+      projects: profile.projects.map(({ id: _projId, profileId: _p, bullets, ...fields }) => ({
+        ...fields,
+        bullets: bullets.map(({ content, sortOrder }) => ({ content, sortOrder }))
+      })),
+      skillCategories: profile.skillCategories.map(
+        ({ id: _catId, profileId: _p, ...fields }) => fields
+      ),
+      certifications: profile.certifications.map(
+        ({ id: _certId, profileId: _p, ...fields }) => fields
+      ),
+      languages: profile.languages.map(({ id: _langId, profileId: _p, ...fields }) => fields)
+    };
+  }
+
+  /**
+   * TEMPORARY scaffolding for the SQLite -> Postgres migration: replaces the whole Master
+   * Profile with a backup in one transaction. Records get new ids.
+   */
+  restoreBackup(backup: ProfileBackup): FullProfile {
+    return this.change(() => {
+      profileRepo.updateBasicProfile(this.db, backup.basics);
+      profileRepo.clearProfileSections(this.db);
+      for (const item of backup.experiences) profileRepo.createExperience(this.db, item);
+      for (const item of backup.projects) profileRepo.createProject(this.db, item);
+      for (const item of backup.educations) profileRepo.createEducation(this.db, item);
+      for (const item of backup.skillCategories) profileRepo.createSkillCategory(this.db, item);
+      for (const item of backup.certifications) profileRepo.createCertification(this.db, item);
+      for (const item of backup.languages) profileRepo.createLanguage(this.db, item);
     });
   }
 

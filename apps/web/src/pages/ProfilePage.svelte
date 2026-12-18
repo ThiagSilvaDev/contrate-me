@@ -4,6 +4,8 @@
   import { normalizeLookupKey, type FullProfile } from '@contrate-me/shared';
   import AddProfileItemModal from '../features/profile/modals/AddProfileItemModal.svelte';
   import EditBasicProfileModal from '../features/profile/modals/EditBasicProfileModal.svelte';
+  // TEMPORARY scaffolding for the SQLite -> Postgres migration (profile backup).
+  import ProfileBackupControls from '../features/profile/backup/ProfileBackupControls.svelte';
   import ProfileSectionNav from '../features/profile/ProfileSectionNav.svelte';
   import BasicProfileSection from '../features/profile/sections/BasicProfileSection.svelte';
   import CertificationsSection from '../features/profile/sections/CertificationsSection.svelte';
@@ -194,6 +196,8 @@
       title="Meu currículo base"
       description="Seu Perfil mestre: cadastre todas as suas experiências, projetos e habilidades. A IA selecionará e moldará apenas o que existe aqui."
     />
+    <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
+    <ProfileBackupControls />
   </div>
 
   {#if requirement}

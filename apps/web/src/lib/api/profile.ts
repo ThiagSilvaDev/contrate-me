@@ -4,6 +4,7 @@ import {
   type EducationInput,
   type ExperienceInput,
   type LanguageInput,
+  type ProfileBackup,
   type ProfileInput,
   type ProjectInput,
   type SkillCategoryInput,
@@ -18,6 +19,11 @@ const deleteProfileItem = (path: string) => profileRequest(path, { method: 'DELE
 
 export const profileApi = {
   getProfile: () => profileRequest('/api/profile'),
+
+  // TEMPORARY scaffolding for the SQLite -> Postgres migration (Master Profile backup).
+  profileBackupUrl: '/api/profile/backup',
+  restoreProfileBackup: (backup: ProfileBackup) => postProfile('/api/profile/backup', backup),
+
   updateProfile: (payload: ProfileInput) => putProfile('/api/profile', payload),
 
   createExperience: (payload: ExperienceInput) => postProfile('/api/profile/experiences', payload),

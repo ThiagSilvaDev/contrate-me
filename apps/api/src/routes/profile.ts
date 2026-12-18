@@ -5,6 +5,7 @@ import {
   EducationInputSchema,
   ExperienceInputSchema,
   LanguageInputSchema,
+  ProfileBackupSchema,
   ProfileInputSchema,
   ProjectInputSchema,
   SkillCategoryInputSchema,
@@ -53,6 +54,26 @@ export function registerProfileRoutes(app: FastifyInstance, service: ProfileServ
   app.put('/api/profile', async (request) => {
     const input = parseBodyOrThrow(ProfileInputSchema, request.body, 'Dados inválidos');
     return service.updateBasics(input);
+  });
+
+  // TEMPORARY scaffolding for the SQLite -> Postgres migration: download and restore a
+  // database-agnostic backup of the Master Profile. Remove once the migration is done.
+  app.get('/api/profile/backup', async (_request, reply) => {
+    const backup = service.exportBackup();
+    const fileName = `perfil-mestre-${backup.exportedAt.slice(0, 10)}.json`;
+    return reply
+      .header('Content-Type', 'application/json; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="${fileName}"`)
+      .send(JSON.stringify(backup, null, 2));
+  });
+
+  app.post('/api/profile/backup', async (request) => {
+    const backup = parseBodyOrThrow(
+      ProfileBackupSchema,
+      request.body,
+      'Arquivo de backup do perfil inválido'
+    );
+    return service.restoreBackup(backup);
   });
 
   app.put('/api/profile/skills/reorder', async (request) => {

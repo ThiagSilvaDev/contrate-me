@@ -524,3 +524,17 @@ export function updateLanguage(db: AppDatabase, id: string, input: LanguageInput
 export function deleteLanguage(db: AppDatabase, id: string): boolean {
   return db.delete(languages).where(eq(languages.id, id)).run().changes > 0;
 }
+
+/**
+ * TEMPORARY scaffolding for the SQLite -> Postgres migration (profile backup restore):
+ * removes every list section of the Master Profile, keeping its basics. Bullets go
+ * with their experience or project through the foreign key cascade.
+ */
+export function clearProfileSections(db: AppDatabase): void {
+  db.delete(experiences).where(eq(experiences.profileId, DEFAULT_PROFILE_ID)).run();
+  db.delete(projects).where(eq(projects.profileId, DEFAULT_PROFILE_ID)).run();
+  db.delete(educations).where(eq(educations.profileId, DEFAULT_PROFILE_ID)).run();
+  db.delete(skillCategories).where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID)).run();
+  db.delete(certifications).where(eq(certifications.profileId, DEFAULT_PROFILE_ID)).run();
+  db.delete(languages).where(eq(languages.profileId, DEFAULT_PROFILE_ID)).run();
+}
