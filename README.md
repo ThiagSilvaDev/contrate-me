@@ -2,7 +2,7 @@
 
 A local-first, single-user workbench for tailoring résumés with AI. Give it a job posting (URL or pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
 
-Your data stays on your machine: profile and applications live in a local SQLite file, and the only outbound traffic is to the job site you point it at and the API of the AI model you choose (DeepSeek or OpenAI).
+Your data stays on your machine: profile and applications live in a local Postgres database (started with Docker Compose by `mise run dev`), and the only outbound traffic is to the job site you point it at and the API of the AI model you choose (DeepSeek or OpenAI).
 
 ## Features
 
@@ -15,7 +15,7 @@ Your data stays on your machine: profile and applications live in a local SQLite
 ## Architecture at a glance
 
 ```text
-Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, SQLite)
+Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, Postgres)
                                                  ├──▶ DeepSeek / OpenAI API
                                                  ├──▶ Job sites (SSRF-guarded scraper)
                                                  └──▶ LibreOffice Writer (optional local PDF export)

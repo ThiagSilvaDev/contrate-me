@@ -1,0 +1,25 @@
+# Local services for development: `mise run db:up` starts them, `mise run db:down` stops them.
+name: contrate-me
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-contrate_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-contrate_me}
+      POSTGRES_DB: ${POSTGRES_DB:-contrate_me}
+    ports:
+      # Only reachable from this machine.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # Postgres 18 images keep their data under /var/lib/postgresql/<version>.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:

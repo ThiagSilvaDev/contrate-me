@@ -11,7 +11,7 @@ import type {
 } from '@contrate-me/shared';
 import { buildApp } from '../app.js';
 import type { AppConfig } from '../config.js';
-import type { AppDatabase } from '../db/client.js';
+import { IN_MEMORY_DATABASE_URL, type AppDatabase } from '../db/client.js';
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
 import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
@@ -37,7 +37,7 @@ export async function createTestApp(): Promise<TestAppContext> {
   const config: AppConfig = {
     port: 0,
     host: '127.0.0.1',
-    databasePath: ':memory:',
+    databaseUrl: IN_MEMORY_DATABASE_URL,
     artifactsDir: tempArtifactsDir,
     deepseekApiKey: 'sk-env-test',
     deepseekBaseUrl: 'https://api.deepseek.com',

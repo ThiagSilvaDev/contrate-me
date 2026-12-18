@@ -1,11 +1,9 @@
-import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
   MAX_SAVED_INSTRUCTION_SKILLS,
   type InstructionSkill
 } from '@contrate-me/shared';
-import { DB_MIGRATIONS, getSchemaVersion, hasColumn, runMigrations } from '../../db/migrations.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
 const INSTRUCTION_SKILL_WITH_TOOLS = [
@@ -163,48 +161,5 @@ describe('Instruction skill routes', () => {
     });
     expect(again.statusCode).toBe(404);
     expect(again.json().error).toBe('Skill não encontrada');
-  });
-});
-
-describe('migration 13 (instruction skills)', () => {
-  it('creates the table and snapshot column, and is safe to re-run from version 12', () => {
-    const sqlite = new Database(':memory:');
-    try {
-      runMigrations(sqlite);
-      expect(getSchemaVersion(sqlite)).toBe(DB_MIGRATIONS.at(-1)?.version);
-      expect(hasColumn(sqlite, 'instruction_skills', 'warnings_json')).toBe(true);
-      expect(hasColumn(sqlite, 'applications', 'instruction_skills_json')).toBe(true);
-
-      sqlite
-        .prepare(
-          "INSERT INTO instruction_skills (id, name, body, created_at, updated_at) VALUES ('s1', 'Tom', 'Texto', '2026-12-09', '2026-12-09')"
-        )
-        .run();
-
-      // Re-running migration 13 over an existing table keeps data and defaults.
-      sqlite.pragma('user_version = 12');
-      runMigrations(sqlite);
-      expect(getSchemaVersion(sqlite)).toBe(DB_MIGRATIONS.at(-1)?.version);
-      expect(sqlite.prepare("SELECT * FROM instruction_skills WHERE id = 's1'").get()).toEqual({
-        id: 's1',
-        name: 'Tom',
-        description: '',
-        body: 'Texto',
-        enabled: 1,
-        warnings_json: '[]',
-        created_at: '2026-12-09',
-        updated_at: '2026-12-09'
-      });
-
-      // Upgrading a version 12 database without the new objects adds them.
-      sqlite.exec('DROP TABLE instruction_skills');
-      sqlite.exec('ALTER TABLE applications DROP COLUMN instruction_skills_json');
-      sqlite.pragma('user_version = 12');
-      runMigrations(sqlite);
-      expect(hasColumn(sqlite, 'instruction_skills', 'id')).toBe(true);
-      expect(hasColumn(sqlite, 'applications', 'instruction_skills_json')).toBe(true);
-    } finally {
-      sqlite.close();
-    }
   });
 });

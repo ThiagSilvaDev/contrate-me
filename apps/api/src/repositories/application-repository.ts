@@ -230,6 +230,19 @@ export async function findById(db: AppDatabase, id: string): Promise<Application
   return firstRow(await db.select().from(applications).where(eq(applications.id, id)));
 }
 
+/**
+ * Reads an application and locks its row until the transaction ends, so a check made on
+ * it still holds when the transaction writes. Call it inside `withTransaction`.
+ */
+export async function findByIdForUpdate(
+  db: AppDatabase,
+  id: string
+): Promise<ApplicationRow | undefined> {
+  return firstRow(
+    await db.select().from(applications).where(eq(applications.id, id)).for('update')
+  );
+}
+
 export async function findDetailById(
   db: AppDatabase,
   id: string

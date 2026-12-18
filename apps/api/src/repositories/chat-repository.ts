@@ -19,8 +19,8 @@ import {
   type TailoringPlan
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
-import { firstRow } from '../db/transaction.js';
-import { applicationCheckpoints, applicationMessages } from '../db/schema.js';
+import { firstRow, withTransaction } from '../db/transaction.js';
+import { applicationCheckpoints, applicationMessages, applications } from '../db/schema.js';
 
 type MessageRow = typeof applicationMessages.$inferSelect;
 type CheckpointRow = typeof applicationCheckpoints.$inferSelect;
@@ -99,11 +99,20 @@ export async function recentMessages(
     .map(toMessage);
 }
 
+/**
+ * The next number in an application's thread. Call it inside a transaction: it locks the
+ * application row, so two writers never take the same number.
+ */
 async function nextSeq(
   db: AppDatabase,
   table: typeof applicationMessages | typeof applicationCheckpoints,
   applicationId: string
 ): Promise<number> {
+  await db
+    .select({ id: applications.id })
+    .from(applications)
+    .where(eq(applications.id, applicationId))
+    .for('update');
   const row = firstRow(
     await db
       .select({ value: max(table.seq) })
@@ -129,18 +138,20 @@ export async function insertMessage(
   message: NewChatMessage
 ): Promise<ChatMessage> {
   const id = crypto.randomUUID();
-  await db.insert(applicationMessages).values({
-    id,
-    applicationId,
-    seq: await nextSeq(db, applicationMessages, applicationId),
-    role: message.role,
-    text: message.text,
-    status: message.status ?? 'ok',
-    cardsJson: JSON.stringify(message.cards ?? []),
-    referencesJson: JSON.stringify(message.references ?? []),
-    requestJson: message.request ? JSON.stringify(message.request) : null,
-    createdAt: new Date().toISOString()
-  });
+  await withTransaction(db, async () =>
+    db.insert(applicationMessages).values({
+      id,
+      applicationId,
+      seq: await nextSeq(db, applicationMessages, applicationId),
+      role: message.role,
+      text: message.text,
+      status: message.status ?? 'ok',
+      cardsJson: JSON.stringify(message.cards ?? []),
+      referencesJson: JSON.stringify(message.references ?? []),
+      requestJson: message.request ? JSON.stringify(message.request) : null,
+      createdAt: new Date().toISOString()
+    })
+  );
   return toMessage(
     firstRow(await db.select().from(applicationMessages).where(eq(applicationMessages.id, id)))!
   );
@@ -260,17 +271,19 @@ export async function insertCheckpoint(
   checkpoint: NewCheckpoint
 ): Promise<ChatCheckpoint> {
   const id = crypto.randomUUID();
-  await db.insert(applicationCheckpoints).values({
-    id,
-    applicationId,
-    messageId: checkpoint.messageId ?? null,
-    seq: await nextSeq(db, applicationCheckpoints, applicationId),
-    origin: checkpoint.origin,
-    label: checkpoint.label,
-    changeCount: checkpoint.changeCount,
-    planJson: JSON.stringify(checkpoint.plan),
-    createdAt: new Date().toISOString()
-  });
+  await withTransaction(db, async () =>
+    db.insert(applicationCheckpoints).values({
+      id,
+      applicationId,
+      messageId: checkpoint.messageId ?? null,
+      seq: await nextSeq(db, applicationCheckpoints, applicationId),
+      origin: checkpoint.origin,
+      label: checkpoint.label,
+      changeCount: checkpoint.changeCount,
+      planJson: JSON.stringify(checkpoint.plan),
+      createdAt: new Date().toISOString()
+    })
+  );
   return (await findCheckpoint(db, applicationId, id))!;
 }
 

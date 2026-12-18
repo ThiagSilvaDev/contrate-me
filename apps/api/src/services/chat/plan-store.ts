@@ -71,14 +71,20 @@ export class PlanStore {
 
   /** Applications drafted before the chat get their current plan as the first checkpoint. */
   async ensureInitialCheckpoint(id: string): Promise<void> {
-    if (await chatRepo.latestCheckpoint(this.deps.db, id)) return;
-    const plan = rowPlan(await this.requireRow(id));
-    if (!plan) return;
-    await chatRepo.insertCheckpoint(this.deps.db, id, {
-      origin: 'initial',
-      label: 'Versão salva antes do chat',
-      changeCount: 0,
-      plan
+    const { db } = this.deps;
+    if (await chatRepo.latestCheckpoint(db, id)) return;
+    await withTransaction(db, async () => {
+      // Locked, so two requests opening the chat at once store one checkpoint, not two.
+      const row = await applicationRepo.findByIdForUpdate(db, id);
+      if (!row) throw new HttpError(404, 'Candidatura não encontrada');
+      const plan = rowPlan(row);
+      if (!plan || (await chatRepo.latestCheckpoint(db, id))) return;
+      await chatRepo.insertCheckpoint(db, id, {
+        origin: 'initial',
+        label: 'Versão salva antes do chat',
+        changeCount: 0,
+        plan
+      });
     });
   }
 
@@ -107,10 +113,12 @@ export class PlanStore {
   ): Promise<ChatMessage> {
     const { db, applications } = this.deps;
     const id = target.applicationId;
-    // Transactions run one at a time, so nothing else writes between the check and the write.
     const message = await withTransaction(db, async () => {
+      // The row stays locked until the commit, so nothing writes between the check and the write.
+      const row = await applicationRepo.findByIdForUpdate(db, id);
+      if (!row) throw new HttpError(404, 'Candidatura não encontrada');
       // The AI worked on a copy: what changed in the meantime is never overwritten.
-      if (basedOn !== undefined && (await this.requireRow(id)).tailoringPlanJson !== basedOn) {
+      if (basedOn !== undefined && row.tailoringPlanJson !== basedOn) {
         throw new HttpError(409, PLAN_CHANGED_MESSAGE, { retryable: true });
       }
       const before = await chatRepo.latestCheckpoint(db, id);

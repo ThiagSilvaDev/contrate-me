@@ -36,7 +36,8 @@ export async function restorePlan(
   id: string,
   checkpointId: string
 ): Promise<ChatMutationResult> {
-  const current = rowPlan(await store.requireRow(id));
+  const row = await store.requireRow(id);
+  const current = rowPlan(row);
   const target = await chatRepo.findCheckpoint(db, id, checkpointId);
   const plan = await chatRepo.checkpointPlan(db, id, checkpointId);
   if (!target || !plan || !current) {
@@ -48,7 +49,9 @@ export async function restorePlan(
     role: 'note',
     // The label may be the user's own sentence, already ending in punctuation.
     text: `Versão restaurada: ${target.label}${/[.!?…]$/.test(target.label) ? '' : '.'}`,
-    leadingCards: [{ kind: 'restore', restoredCheckpointId: target.id, label: target.label }]
+    leadingCards: [{ kind: 'restore', restoredCheckpointId: target.id, label: target.label }],
+    // Refused if the plan changed while this ran, instead of overwriting that change.
+    basedOn: row.tailoringPlanJson
   });
   return store.mutationResult(id, [message]);
 }
@@ -80,7 +83,8 @@ export async function undoChanges(
     ? basePlan(profile)
     : card.beforeCheckpointId && (await chatRepo.checkpointPlan(db, id, card.beforeCheckpointId));
   const after = await chatRepo.checkpointPlan(db, id, card.checkpointId);
-  const current = rowPlan(await store.requireRow(id));
+  const row = await store.requireRow(id);
+  const current = rowPlan(row);
   if (!before || !after || !current) throw new HttpError(404, 'Versão não encontrada.');
 
   const undone = undoneChanges(messages).get(messageId);
@@ -118,7 +122,8 @@ export async function undoChanges(
           checkpointId
         }
       ]
-    })
+    }),
+    { basedOn: row.tailoringPlanJson }
   );
   return store.mutationResult(id, [message]);
 }
@@ -144,7 +149,8 @@ export async function manualEdit(
   id: string,
   input: ChatManualEditInput
 ): Promise<ChatMutationResult> {
-  const stored = rowPlan(await store.requireRow(id));
+  const row = await store.requireRow(id);
+  const stored = rowPlan(row);
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
   // Plans saved before the headline item show the profile headline, editable here too.
   const profile = await getFullProfile(db);
@@ -158,7 +164,8 @@ export async function manualEdit(
     origin: 'manual',
     label: `Edição manual: ${label}`,
     role: 'note',
-    text: `Você editou ${label}.`
+    text: `Você editou ${label}.`,
+    basedOn: row.tailoringPlanJson
   });
   return store.mutationResult(id, [message]);
 }
@@ -170,7 +177,8 @@ export async function manualItems(
   id: string,
   input: ChatManualItemsInput
 ): Promise<ChatMutationResult> {
-  const stored = rowPlan(await store.requireRow(id));
+  const row = await store.requireRow(id);
+  const stored = rowPlan(row);
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
   const profile = await getFullProfile(db);
   const current = withPlanHeadline(stored, profile.basics);
@@ -189,7 +197,8 @@ export async function manualItems(
     text:
       'move' in input
         ? `Você mudou a ordem dos tópicos em ${what}.`
-        : `Você escolheu o que aparece no currículo: ${what}.`
+        : `Você escolheu o que aparece no currículo: ${what}.`,
+    basedOn: row.tailoringPlanJson
   });
   return store.mutationResult(id, [message]);
 }

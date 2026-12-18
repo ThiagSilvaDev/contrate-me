@@ -1,4 +1,4 @@
-import { asc, count, eq, sql } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import {
   InstructionSkillWarningSchema,
   type InstructionSkill,
@@ -45,7 +45,7 @@ export async function listInstructionSkills(db: AppDatabase): Promise<Instructio
     await db
       .select()
       .from(instructionSkills)
-      .orderBy(asc(instructionSkills.createdAt), asc(sql`rowid`))
+      .orderBy(asc(instructionSkills.createdAt), asc(instructionSkills.seq))
   ).map(toInstructionSkill);
 }
 
@@ -58,7 +58,7 @@ export async function createInstructionSkill(
   skill: ParsedInstructionSkillMarkdown
 ): Promise<InstructionSkill> {
   const now = new Date().toISOString();
-  const row: InstructionSkillRow = {
+  const row: typeof instructionSkills.$inferInsert = {
     id: crypto.randomUUID(),
     name: skill.name,
     description: skill.description,
@@ -68,8 +68,8 @@ export async function createInstructionSkill(
     createdAt: now,
     updatedAt: now
   };
-  await db.insert(instructionSkills).values(row);
-  return toInstructionSkill(row);
+  const [stored] = await db.insert(instructionSkills).values(row).returning();
+  return toInstructionSkill(stored!);
 }
 
 export async function updateInstructionSkill(

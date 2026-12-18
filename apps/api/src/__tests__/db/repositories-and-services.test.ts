@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createDatabase, type DatabaseHandle } from '../../db/client.js';
+import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { HttpError, parseBodyOrThrow } from '../../lib/http-error.js';
 import {
   createExperience,
@@ -28,12 +28,12 @@ describe('repositories and helpers', () => {
   let tempDir: string;
 
   beforeEach(async () => {
-    dbHandle = await createDatabase(':memory:');
+    dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-unit-'));
   });
 
   afterEach(async () => {
-    dbHandle.close();
+    await dbHandle.close();
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 

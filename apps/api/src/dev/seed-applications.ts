@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@contrate-me/shared';
-import type { DatabaseHandle } from '../db/client.js';
+import { eq } from 'drizzle-orm';
+import type { AppDatabase, DatabaseHandle } from '../db/client.js';
+import { applicationCheckpoints, applicationMessages, applications } from '../db/schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -181,7 +183,7 @@ function jobText({ title, company, location, about, requirements }: Sample): str
  */
 export async function seedApplications(
   app: FastifyInstance,
-  { sqlite }: DatabaseHandle,
+  { db }: DatabaseHandle,
   log: (line: string) => void = () => {}
 ): Promise<void> {
   const current = await app.inject({ method: 'GET', url: '/api/applications' });
@@ -211,11 +213,11 @@ export async function seedApplications(
     log(`[seed] ${index + 1}/${samples.length} ${sample.title} · ${sample.company}`);
     const id = await send('/api/applications/chat', { text: jobText(sample) });
     for (const turn of sample.turns) await send(`/api/applications/${id}/chat`, turn);
-    moveToPast(sqlite, id, sample);
+    await moveToPast(db, id, sample);
   }
 }
 
-function moveToPast(sqlite: DatabaseHandle['sqlite'], id: string, sample: Sample): void {
+async function moveToPast(db: AppDatabase, id: string, sample: Sample): Promise<void> {
   const { created, submitted, responded, interview, offer, outcome } = sample;
   const date = (days: number | undefined) =>
     days === undefined ? null : new Date(Date.now() - days * DAY_MS).toISOString();
@@ -224,28 +226,30 @@ function moveToPast(sqlite: DatabaseHandle['sqlite'], id: string, sample: Sample
       (days) => days !== undefined
     )
   );
-  sqlite
-    .prepare(
-      `UPDATE applications SET created_at = ?, updated_at = ?, submitted_at = ?, responded_at = ?,
-         interview_at = ?, offer_at = ?, outcome = ?, outcome_at = ? WHERE id = ?`
-    )
-    .run(
-      date(created),
-      date(latest),
-      date(submitted),
-      date(responded),
-      date(interview),
-      date(offer),
-      outcome?.result ?? null,
-      date(outcome?.at),
-      id
-    );
-  for (const table of ['application_messages', 'application_checkpoints']) {
-    sqlite
-      .prepare(
-        `UPDATE ${table} SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, ?)
-         WHERE application_id = ?`
-      )
-      .run(`-${created} days`, id);
+  await db
+    .update(applications)
+    .set({
+      createdAt: date(created)!,
+      updatedAt: date(latest)!,
+      submittedAt: date(submitted),
+      respondedAt: date(responded),
+      interviewAt: date(interview),
+      offerAt: date(offer),
+      outcome: outcome?.result ?? null,
+      outcomeAt: date(outcome?.at)
+    })
+    .where(eq(applications.id, id));
+  const shift = (iso: string) => new Date(Date.parse(iso) - created * DAY_MS).toISOString();
+  for (const table of [applicationMessages, applicationCheckpoints]) {
+    const rows = await db
+      .select({ id: table.id, createdAt: table.createdAt })
+      .from(table)
+      .where(eq(table.applicationId, id));
+    for (const row of rows) {
+      await db
+        .update(table)
+        .set({ createdAt: shift(row.createdAt) })
+        .where(eq(table.id, row.id));
+    }
   }
 }

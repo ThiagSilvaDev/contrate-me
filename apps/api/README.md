@@ -1,6 +1,6 @@
 # @contrate-me/api
 
-The backend for Contrate-me. It is a Fastify 5 server backed by SQLite (`better-sqlite3` + Drizzle ORM). It owns persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
+The backend for Contrate-me. It is a Fastify 5 server backed by Postgres (Drizzle ORM with `pg`, or in-process PGlite for tests and `dev:fake`). It owns persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
 
 For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) and [docs/DOMAIN.md](../../docs/DOMAIN.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
 
@@ -38,7 +38,7 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | :--------------------------- | :-------------------------- | :------------------------------------------------- |
 | `PORT`                       | `3001`                      | HTTP port                                          |
 | `HOST`                       | `127.0.0.1`                 | Bind address                                       |
-| `DATABASE_PATH`              | `./data/contrate-me.db`     | SQLite file (`:memory:` is supported)              |
+| `DATABASE_URL`               | local Docker Postgres       | `postgres://…`, or `pglite:<dir>` for PGlite       |
 | `ARTIFACTS_DIR`              | `./data/artifacts`          | Generated Word and PDF storage                     |
 | `DEEPSEEK_API_KEY`           | _(empty)_                   | DeepSeek key; can also be set in-app               |
 | `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  | OpenAI-compatible endpoint                         |
@@ -64,7 +64,7 @@ src/
 │   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
 │   ├── documents/              # DOCX rendering, text extraction, and PDF export
 │   └── artifact-storage.ts
-├── repositories/       # SQLite queries and row mapping
+├── repositories/       # Drizzle queries and row mapping
 ├── db/                 # Drizzle schema, migrations, seed data
 ├── lib/                # HTTP errors, SSE helpers
 └── __tests__/          # Vitest suites: routes/, services/, ai/, db/, lib/
@@ -115,7 +115,7 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 
 ## Testing
 
-Tests use in-memory SQLite and test doubles for the AI client, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`. `src/dev/` is the fake provider behind `mise run dev:fake`; a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
+Tests use in-memory Postgres (PGlite, copied from one migrated template) and test doubles for the AI client, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`. `src/dev/` is the fake provider behind `mise run dev:fake`; a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
 
 ```bash
 npm run typecheck -w @contrate-me/api

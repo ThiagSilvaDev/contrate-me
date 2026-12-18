@@ -493,9 +493,13 @@ describe('Chat routes', () => {
     const { id } = await startApplication();
     await send(`/api/applications/${id}/chat`, { command: 'proceed' });
     const before = { plan: await plan(id), thread: await thread(id) };
-    ctx.db.run(
-      sql`CREATE TRIGGER fail_notes BEFORE INSERT ON application_messages
-          WHEN NEW.role = 'note' BEGIN SELECT RAISE(ABORT, 'no notes'); END`
+    await ctx.db.execute(
+      sql.raw(`CREATE FUNCTION fail_notes() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'no notes'; END $$`)
+    );
+    await ctx.db.execute(
+      sql.raw(`CREATE TRIGGER fail_notes BEFORE INSERT ON application_messages
+        FOR EACH ROW WHEN (NEW.role = 'note') EXECUTE FUNCTION fail_notes()`)
     );
     expect((await manualEdit(id, 'summary', 'Outro resumo.')).statusCode).toBe(500);
     expect({ plan: await plan(id), thread: await thread(id) }).toEqual(before);

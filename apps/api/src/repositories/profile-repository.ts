@@ -77,12 +77,12 @@ export async function getFullProfile(db: AppDatabase): Promise<Promise<FullProfi
     .select()
     .from(experiences)
     .where(eq(experiences.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(experiences.sortOrder));
+    .orderBy(asc(experiences.sortOrder), asc(experiences.id));
 
   const expBulletRows = await db
     .select()
     .from(experienceBullets)
-    .orderBy(asc(experienceBullets.sortOrder));
+    .orderBy(asc(experienceBullets.sortOrder), asc(experienceBullets.id));
 
   const expBulletsByExp = groupBy(expBulletRows, (row) => row.experienceId);
 
@@ -90,12 +90,12 @@ export async function getFullProfile(db: AppDatabase): Promise<Promise<FullProfi
     .select()
     .from(projects)
     .where(eq(projects.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(projects.sortOrder));
+    .orderBy(asc(projects.sortOrder), asc(projects.id));
 
   const projBulletRows = await db
     .select()
     .from(projectBullets)
-    .orderBy(asc(projectBullets.sortOrder));
+    .orderBy(asc(projectBullets.sortOrder), asc(projectBullets.id));
 
   const projBulletsByProj = groupBy(projBulletRows, (row) => row.projectId);
 
@@ -103,25 +103,25 @@ export async function getFullProfile(db: AppDatabase): Promise<Promise<FullProfi
     .select()
     .from(educations)
     .where(eq(educations.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(educations.sortOrder));
+    .orderBy(asc(educations.sortOrder), asc(educations.id));
 
   const skillRows = await db
     .select()
     .from(skillCategories)
     .where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(skillCategories.sortOrder));
+    .orderBy(asc(skillCategories.sortOrder), asc(skillCategories.id));
 
   const certRows = await db
     .select()
     .from(certifications)
     .where(eq(certifications.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(certifications.sortOrder));
+    .orderBy(asc(certifications.sortOrder), asc(certifications.id));
 
   const langRows = await db
     .select()
     .from(languages)
     .where(eq(languages.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(languages.sortOrder));
+    .orderBy(asc(languages.sortOrder), asc(languages.id));
 
   return {
     basics: {

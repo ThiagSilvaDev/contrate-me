@@ -80,7 +80,7 @@ export interface BuiltApp {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const config = options.config ?? loadConfig();
-  const dbHandle = options.dbHandle ?? (await createDatabase(config.databasePath));
+  const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
   const scraper = options.scraper ?? new JobScraperService();
   const ai =
     options.ai ??
@@ -175,7 +175,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Before waiting for open connections, which a running turn would hold.
   app.addHook('preClose', () => chatTurns.shutdown());
   app.addHook('onClose', async () => {
-    dbHandle.close();
+    await dbHandle.close();
   });
 
   return { app, config, dbHandle };

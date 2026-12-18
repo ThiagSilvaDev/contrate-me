@@ -41,14 +41,15 @@ export class SettingsService {
   async health(): Promise<HealthReport> {
     return {
       ok: true,
-      database: { ok: this.databaseResponds() },
+      database: { ok: await this.databaseResponds() },
       pdfExport: await this.pdfHealth()
     };
   }
 
-  private databaseResponds(): boolean {
+  private async databaseResponds(): Promise<boolean> {
     try {
-      return this.deps.db.get<{ ok: number }>(sql`SELECT 1 AS ok`)?.ok === 1;
+      await this.deps.db.execute(sql`SELECT 1`);
+      return true;
     } catch {
       return false;
     }

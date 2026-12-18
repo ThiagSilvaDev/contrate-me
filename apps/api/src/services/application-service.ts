@@ -28,6 +28,7 @@ import {
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { DEFAULT_PROFILE_ID } from '../db/seed.js';
+import { withTransaction } from '../db/transaction.js';
 import { HttpError } from '../lib/http-error.js';
 import { parseJsonOrNull } from '../lib/json.js';
 import { KeyedMutex } from '../lib/keyed-mutex.js';
@@ -236,6 +237,13 @@ export class ApplicationService {
     return await requireApplicationRow(this.deps.db, id);
   }
 
+  /** The row, locked until the transaction ends. Call it inside `withTransaction`. */
+  private async requireRowForUpdate(id: string): Promise<ApplicationRow> {
+    const row = await applicationRepo.findByIdForUpdate(this.deps.db, id);
+    if (!row) throw new HttpError(404, 'Candidatura não encontrada');
+    return row;
+  }
+
   async list(): Promise<ApplicationSummary[]> {
     return await applicationRepo.listSummaries(this.deps.db);
   }
@@ -389,23 +397,25 @@ export class ApplicationService {
     id: string,
     focus: Record<string, RequirementFocus>
   ): Promise<ApplicationDetail> {
-    const row = await this.requireRow(id);
-    const fit = rowFit(row);
-    if (!fit) {
-      throw new HttpError(400, 'Faça o diagnóstico da vaga antes de definir o foco.');
-    }
-    const next: FitAssessment = {
-      ...fit,
-      requirements: fit.requirements.map((item) => ({
-        ...item,
-        focus: focus[item.id] ?? item.focus
-      }))
-    };
-    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
-      fitAssessmentJson: JSON.stringify(next),
-      updatedAt: new Date().toISOString()
-    }))!;
-    return applicationRepo.toDetail(updated);
+    return await withTransaction(this.deps.db, async () => {
+      const row = await this.requireRowForUpdate(id);
+      const fit = rowFit(row);
+      if (!fit) {
+        throw new HttpError(400, 'Faça o diagnóstico da vaga antes de definir o foco.');
+      }
+      const next: FitAssessment = {
+        ...fit,
+        requirements: fit.requirements.map((item) => ({
+          ...item,
+          focus: focus[item.id] ?? item.focus
+        }))
+      };
+      const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
+        fitAssessmentJson: JSON.stringify(next),
+        updatedAt: new Date().toISOString()
+      }))!;
+      return applicationRepo.toDetail(updated);
+    });
   }
 
   async generateEvidenceQuestions(
@@ -426,41 +436,51 @@ export class ApplicationService {
       fit,
       model
     );
-    // Answers saved while the model was running belong to the current row, not the stale one.
-    const current = await this.requireRow(id);
-    const set: EvidenceQuestionSet = {
-      questions: carryQuestions(
-        questions,
-        applicationRepo.parseEvidenceQuestions(current.evidenceQuestionsJson)
-      ),
-      generatedAt: new Date().toISOString()
-    };
-    const updated = (await applicationRepo.updateById(db, row.id, {
-      evidenceQuestionsJson: JSON.stringify(set),
-      ...modelColumns(model),
-      updatedAt: new Date().toISOString()
-    }))!;
-    return applicationRepo.toDetail(updated);
+    return await withTransaction(db, async () => {
+      // Answers saved while the model was running belong to the current row, not the stale one.
+      const current = await this.requireRowForUpdate(id);
+      const set: EvidenceQuestionSet = {
+        questions: carryQuestions(
+          questions,
+          applicationRepo.parseEvidenceQuestions(current.evidenceQuestionsJson)
+        ),
+        generatedAt: new Date().toISOString()
+      };
+      const updated = (await applicationRepo.updateById(db, row.id, {
+        evidenceQuestionsJson: JSON.stringify(set),
+        ...modelColumns(model),
+        updatedAt: new Date().toISOString()
+      }))!;
+      return applicationRepo.toDetail(updated);
+    });
   }
 
+  /**
+   * Rewrites one question inside the stored set. The row is read locked in the same
+   * transaction as the write, so two saves at once never drop each other's answer.
+   */
   private async updateEvidenceQuestion(
-    row: ApplicationRow,
+    id: string,
     questionId: string,
     change: (question: EvidenceQuestion) => EvidenceQuestion
   ): Promise<ApplicationDetail> {
-    const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
-    if (!set?.questions.some(({ id }) => id === questionId)) {
-      throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
-    }
-    const next: EvidenceQuestionSet = {
-      ...set,
-      questions: set.questions.map((item) => (item.id === questionId ? change(item) : item))
-    };
-    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
-      evidenceQuestionsJson: JSON.stringify(next),
-      updatedAt: new Date().toISOString()
-    }))!;
-    return applicationRepo.toDetail(updated);
+    const { db } = this.deps;
+    return await withTransaction(db, async () => {
+      const row = await this.requireRowForUpdate(id);
+      const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
+      if (!set?.questions.some(({ id: itemId }) => itemId === questionId)) {
+        throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
+      }
+      const next: EvidenceQuestionSet = {
+        ...set,
+        questions: set.questions.map((item) => (item.id === questionId ? change(item) : item))
+      };
+      const updated = (await applicationRepo.updateById(db, row.id, {
+        evidenceQuestionsJson: JSON.stringify(next),
+        updatedAt: new Date().toISOString()
+      }))!;
+      return applicationRepo.toDetail(updated);
+    });
   }
 
   async saveEvidenceAnswer(
@@ -468,7 +488,7 @@ export class ApplicationService {
     questionId: string,
     answer: string
   ): Promise<ApplicationDetail> {
-    return this.updateEvidenceQuestion(await this.requireRow(id), questionId, (item) => {
+    return this.updateEvidenceQuestion(id, questionId, (item) => {
       if (item.answer === answer) return item;
       // What came from another answer, in the suggestion or the profile, no longer matches it.
       const { suggestion: _stale, addedAt: _addedAt, addedAs: _addedAs, ...rest } = item;
@@ -481,7 +501,16 @@ export class ApplicationService {
    * missed. Declaring the same requirement again reuses it, and so replaces the answer.
    */
   async declaredQuestion(id: string, requirementId: string): Promise<EvidenceQuestion> {
-    const row = await this.requireRow(id);
+    return await withTransaction(this.deps.db, () =>
+      this.declaredQuestionLocked(id, requirementId)
+    );
+  }
+
+  private async declaredQuestionLocked(
+    id: string,
+    requirementId: string
+  ): Promise<EvidenceQuestion> {
+    const row = await this.requireRowForUpdate(id);
     const requirement = rowFit(row)?.requirements.find((item) => item.id === requirementId);
     const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
     if (!requirement || !set) {
@@ -538,7 +567,7 @@ export class ApplicationService {
       model
     );
     // Re-read: other answers may have been saved while the model was running.
-    return this.updateEvidenceQuestion(await this.requireRow(id), questionId, (item) => {
+    return this.updateEvidenceQuestion(id, questionId, (item) => {
       const { addedAt, addedAs, ...rest } = item;
       const added = item.answer === input.answer && { addedAt, addedAs };
       return { ...rest, ...added, answer: input.answer, suggestion };
@@ -572,7 +601,7 @@ export class ApplicationService {
           : 'Categoria de habilidades não encontrada no Perfil mestre.'
       );
     }
-    const application = await this.updateEvidenceQuestion(row, questionId, (item) => ({
+    const application = await this.updateEvidenceQuestion(row.id, questionId, (item) => ({
       ...item,
       addedAt: new Date().toISOString(),
       addedAs: {

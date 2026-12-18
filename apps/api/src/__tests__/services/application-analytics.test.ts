@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, type DatabaseHandle } from '../../db/client.js';
+import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { DEFAULT_PROFILE_ID } from '../../db/seed.js';
 import { insert } from '../../repositories/application-repository.js';
 import { applicationAnalytics } from '../../services/application-analytics.js';
@@ -20,11 +20,11 @@ describe('applicationAnalytics', () => {
   let count = 0;
 
   beforeEach(async () => {
-    handle = await createDatabase(':memory:');
+    handle = await createDatabase(IN_MEMORY_DATABASE_URL);
   });
 
-  afterEach(() => {
-    handle.close();
+  afterEach(async () => {
+    await handle.close();
   });
 
   /** Stores an application with the given assessment artifacts. */

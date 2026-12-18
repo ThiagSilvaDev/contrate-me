@@ -9,7 +9,7 @@ This document captures the architecture, key technical trade-offs, persistence m
 Contrate-me is a **local-first, single-user workbench** split into two decoupled apps sharing a common package:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
-2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + SQLite (`better-sqlite3` + Drizzle ORM). Owns persistence, cascading job scraping, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + Postgres (Drizzle ORM; `pg`, or PGlite in process for tests and `dev:fake`). Owns persistence, cascading job scraping, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
@@ -31,7 +31,7 @@ flowchart TB
         Builder["resume-builder — plan → TailoredResumeData"]
         Renderer["documents/ — Word + PDF export"]
         Repos["repositories/ — Drizzle queries"]
-        SQLite[("SQLite")]
+        Postgres[("Postgres")]
         Artifacts[("data/artifacts/")]
     end
 
@@ -41,7 +41,7 @@ flowchart TB
     Service --> AI
     Service --> Builder --> Renderer
     Renderer --> Writer["LibreOffice Writer"]
-    Service --> Repos <--> SQLite
+    Service --> Repos <--> Postgres
     Service --> Artifacts
     AI <-->|HTTPS| DSAPI["api.deepseek.com / api.openai.com"]
     Shared[["packages/shared<br/>Zod schemas + domain helpers"]]
@@ -56,7 +56,7 @@ flowchart TB
 | Routes       | `src/routes/`       | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
 | Services     | `src/services/`     | Workflow, AI, scraping, and document export                                   | Know about HTTP request objects |
 | Lib          | `src/lib/`          | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE  | Import services or repositories |
-| Repositories | `src/repositories/` | All Drizzle/SQLite access, row ↔ DTO mapping                                 | Call services or external APIs  |
+| Repositories | `src/repositories/` | All Drizzle/Postgres access, row ↔ DTO mapping                               | Call services or external APIs  |
 | DB           | `src/db/`           | Drizzle schema, migrations, default-record seeding                            | —                               |
 
 Routes never reach a repository or the database: each route module receives one service, built in `app.ts` (the composition root). `ProfileService`, `SettingsService` and `InstructionSkillService` are thin wrappers over their repositories that own the 404/400 decisions; profile writes and the profile they answer with share one transaction. `ApplicationService` orchestrates the application workflow and delegates to `DocumentService` (Word/PDF generation, downloads and the startup sweep of orphan artifact files) and to the pure tracking state machine in `services/tracking.ts`. Both services share one `KeyedMutex`, so deleting an application never races a generation of its files.
@@ -89,7 +89,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 ### ADR-02: Svelte 5 + Vite with a Dedicated Fastify Backend
 
 - **Decision**: Separate SPA and API in an npm-workspaces monorepo instead of an SSR meta-framework.
-- **Pros**: Runes reduce boilerplate for deeply nested forms and inline review. Fastify avoids bundler friction with `better-sqlite3`, Playwright and long-lived SSE.
+- **Pros**: Runes reduce boilerplate for deeply nested forms and inline review. Fastify avoids bundler friction with Playwright and long-lived SSE.
 - **Cons**: Two dev processes (handled by `concurrently` + Vite `/api` proxy).
 
 ### ADR-04: DeepSeek and OpenAI Models
@@ -119,7 +119,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 
 ### ADR-08: Document Artifacts on Disk
 
-- Write each export to a fresh path under `data/artifacts/`. Store its path and revision hash in SQLite.
+- Write each export to a fresh path under `data/artifacts/`. Store its path and revision hash in the database.
 - Replace artifact references after the new files are written. A failed PDF conversion preserves the last successful PDF.
 - On startup the API moves files in the artifacts folder that are named like an export (`<uuid>.docx|pdf`) but that no application references, such as those a crash left behind, into `<artifactsDir>/.trash/`, and deletes trash entries older than 30 days. The sweep is conservative, since the app may start against a wrong, empty or restored database or share the folder with another instance: it ignores files modified in the last 24 hours, and it skips entirely (logging a warning) when the applications table is empty but the folder holds exports. Other files are never touched. `readArtifact` treats only a missing file as absent; other read errors fail the request.
 
@@ -144,7 +144,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 
 ---
 
-## 3. Data Model (SQLite + Drizzle ORM)
+## 3. Data Model (Postgres + Drizzle ORM)
 
 ```mermaid
 erDiagram
@@ -187,7 +187,8 @@ erDiagram
         text name
         text description
         text body
-        integer enabled
+        boolean enabled
+        integer seq
         text warnings_json
         text created_at
         text updated_at
@@ -199,13 +200,15 @@ erDiagram
 ```
 
 - `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`) and optional DeepSeek and OpenAI API keys stored in the database.
-- `application_messages` and `application_checkpoints` (migration 18, `add_application_chat`) hold the chat: messages ordered by `seq` with JSON `cards_json` and `references_json`, `request_json` (migration 20: the intent or command of a user message, so a retry repeats it), and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
-- `instruction_skills` (migration 13, `add_instruction_skills`) holds imported `SKILL.md` preferences. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
-- `evidence_questions_json` (migration 16, `add_application_evidence_questions`) stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
+- `application_messages` and `application_checkpoints` hold the chat: messages ordered by `seq` (unique per application) with JSON `cards_json` and `references_json`, `request_json` (the intent or command of a user message, so a retry repeats it), and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
+- `instruction_skills` holds imported `SKILL.md` preferences, listed by `created_at` and then by the identity column `seq`. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
+- `evidence_questions_json` stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
 - Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
 - The default profile row is created idempotently by `ensureDefaultRecords` when the database opens (`createDatabase`); reads do not repeat the check.
-- Migrations (`src/db/migrations.ts`) are numbered and stamp `PRAGMA user_version`. The runner refuses a database whose version is newer than the newest migration it knows, and before applying pending migrations to a file database that already has tables it writes a copy with `VACUUM INTO '<db>.bak-v<from>-<timestamp>'` and keeps only the 3 most recent copies. A failed backup logs a warning and the migration proceeds. Migration 21 (`add_lookup_indexes`) indexes `applications(updated_at)` and the parent id of every profile child table.
-- File databases run with WAL, `synchronous = NORMAL` and a 5 s `busy_timeout`; closing the app checkpoints the WAL into the main file.
+- Migrations are SQL files in `apps/api/drizzle/`, generated from `src/db/schema.ts` by `mise run db:generate` (drizzle-kit). `createDatabase` applies pending ones at startup. The first one (`0000_initial`) replaced the 21 numbered SQLite migrations when the app moved to Postgres; it also indexes `applications(updated_at)` and the parent id of every profile child table.
+- Dates stay ISO-8601 text and JSON stays text columns, as in the SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
+- `DATABASE_URL` selects the database: `postgres://…` uses a `pg` pool (the local server comes from `compose.yaml`), and `pglite:<dir>` or `pglite://memory` runs Postgres in process through PGlite (`dev:fake` and the tests). Back up the server with `pg_dump`.
+- Transactions: `withTransaction(db, work)` (`src/db/transaction.ts`) runs `work` in one transaction. The `db` that repositories receive is scoped with `AsyncLocalStorage`, so queries made through it inside `work` join the transaction without passing a transaction object around.
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
 
 ---
@@ -358,8 +361,8 @@ flowchart LR
 - **Stop**: only `POST /api/chat/turns/:turnId/stop` (or a server shutdown) aborts a turn. It cancels the provider request in progress, so the next message can be sent right away. The signal reaches the AI client through `requestSignal` (an `AsyncLocalStorage` set around the turn) rather than as a parameter: a turn calls the AI through `ApplicationService` workflows that the REST routes share, and threading a signal through all of them and the `AiClient` methods would change every signature for a value only the chat has. The service checks the signal before storing, and the user's message is marked `interrupted`. Stopping before the first analysis ends creates no application.
 - **Declared experience**: `add_evidence` ("Tenho essa experiência") turns what the user says about a requirement into an evidence answer marked `declared`, linked by the question text because requirement ids change with each diagnosis. It follows the same rules as any answer: citable in this application, in the Master Profile only after an explicit click, and no effect on the score until then. New question rounds keep it.
 - **Crash recovery**: when a thread is read, a last user message without a reply and without a running turn is marked `interrupted`, so the UI offers to send it again.
-- **Consistency**: the plan, its checkpoint and its message are stored in one transaction (`PlanStore.storePlan`). If the stored plan changed while the model was working, the edit or draft fails with a retryable 409 and nothing is overwritten; the check compares the stored plan JSON with the one the model saw, inside that same synchronous `better-sqlite3` transaction.
-- **Single process by design**: the turn lock (`ChatService.active`) and the running turns (`ChatTurns`) live in memory. The app is local-first and runs as one API process for one user, so these need no shared store; running several API processes over one database would need a lock in SQLite instead.
+- **Consistency**: the plan, its checkpoint and its message are stored in one transaction (`PlanStore.storePlan`). If the stored plan changed while the model was working, the edit or draft fails with a retryable 409 and nothing is overwritten; the check compares the stored plan JSON with the one the model saw, inside that same transaction, which first locks the application row (`SELECT … FOR UPDATE`).
+- **Single process by design**: the turn lock (`ChatService.active`) and the running turns (`ChatTurns`) live in memory. The app is local-first and runs as one API process for one user, so these need no shared store; running several API processes over one database would need that lock in Postgres instead (an advisory lock or a lock row).
 - **Module layout**: `services/chat/chat-service.ts` holds the public API, the turn lock and the dispatch; each command lives in `commands/` (`pipeline` for continue, reassess and questions, `proceed` for answers and declared evidence, `edit`, `question`, `reanalyze`, `generate`) and works on a `ChatTurn` (application, model, stop signal, event stream). `plan-store.ts` stores plans with their checkpoints, `plan-mutations.ts` runs restore, undo and manual edits, `evidence-answers.ts` saves answers and polishes at most 3 at a time, `cards.ts` builds cards, `conversation.ts` builds the history the model reads and `copy.ts` holds the pt-BR text.
 - **New job text**: `reanalyze` runs `analyzeJob` and `assessFit` on `jobText` and stores the text, title, company, analysis and diagnosis together at the end, so a failure or a stop changes nothing. The plan stays as it is; without one, new evidence questions follow.
 - **Cards**: `job`, `fit`, `questions`, `changes` (diff from `diffPlans`, rejected rewrites, `beforeCheckpointId` for "Desfazer", and the `sources` each rewrite cited), `profile_suggestion`, `documents`, `restore`, `undo`, `edit_suggestion`, `error`. The model sees the last `CHAT_HISTORY_WINDOW` (12) messages, with cards summarized in one line each and every entry cut to 1500 characters. A marker replaces the pasted job posting, so it never reads as the user's own words.
@@ -383,7 +386,7 @@ flowchart LR
 | Variable                     | Default                     | Notes                                                                                                       |
 | ---------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `PORT` / `HOST`              | `3001` / `127.0.0.1`        | Keep loopback-only                                                                                          |
-| `DATABASE_PATH`              | `./data/contrate-me.db`     | `:memory:` supported (tests); relative to repo root                                                         |
+| `DATABASE_URL`               | local Docker Postgres       | `postgres://…` for a server; `pglite:<dir>` or `pglite://memory` for in-process Postgres (PGlite)           |
 | `ARTIFACTS_DIR`              | `./data/artifacts`          | Word and PDF output                                                                                         |
 | `DEEPSEEK_API_KEY`           | —                           | Alternatively stored via Settings (DB); never returned                                                      |
 | `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  |                                                                                                             |
@@ -408,14 +411,14 @@ flowchart LR
 | SSRF             | Scheme allow-list + private/reserved IP and hostname blocking (see §4.1 limitation).                                                                                                                                                                                                                                                                                                                      |
 | Scraper ethics   | No login/anti-bot bypass; manual paste instead.                                                                                                                                                                                                                                                                                                                                                           |
 | Prompt injection | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `instructionSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
-| Secret hygiene   | `GET /api/settings` returns each provider key's source and a masked value only. A key stored in SQLite is plaintext at rest — acceptable for a local single-user DB, so protect `data/`.                                                                                                                                                                                                                  |
+| Secret hygiene   | `GET /api/settings` returns each provider key's source and a masked value only. A key stored in the database is plaintext at rest — acceptable for a local single-user DB; encrypt it before any hosted deployment.                                                                                                                                                                                       |
 | Data egress      | The only outbound destinations are the API of the chosen model (DeepSeek or OpenAI) and the job URLs the user submits. Profile contact fields are not included in prompts.                                                                                                                                                                                                                                |
 
 ---
 
 ## 8. Testing & Quality Gates
 
-- **API** (`apps/api/src/__tests__`, Vitest), grouped by layer: `routes/` (route and chat tests with in-memory SQLite and fake `ai` / `pdfExporter` / `scraper`), `services/` (workflows, documents, scraper, tracking), `ai/` (the AI client split by area: `ai-service`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (migrations, repositories) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
+- **API** (`apps/api/src/__tests__`, Vitest), grouped by layer: `routes/` (route and chat tests with in-memory Postgres (PGlite) and fake `ai` / `pdfExporter` / `scraper`), `services/` (workflows, documents, scraper, tracking), `ai/` (the AI client split by area: `ai-service`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (migrations, repositories) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, analytics and UI logic.

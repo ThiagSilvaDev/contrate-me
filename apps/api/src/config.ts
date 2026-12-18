@@ -16,10 +16,17 @@ const repoRoot = path.resolve(__dirname, '../../..');
 
 dotenv.config({ path: path.join(repoRoot, '.env') });
 
+/**
+ * The Postgres server started by `mise run db:up` (compose.yaml). Changing its port, user
+ * or password there (`POSTGRES_*`) needs a matching `DATABASE_URL` in `.env`.
+ */
+export const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/contrate_me';
+
 export interface AppConfig {
   port: number;
   host: string;
-  databasePath: string;
+  /** `postgres://…` for a Postgres server, or `pglite:…` for in-process Postgres. */
+  databaseUrl: string;
   artifactsDir: string;
   deepseekApiKey: string;
   deepseekBaseUrl: string;
@@ -45,18 +52,12 @@ export function loadConfig(): AppConfig {
       legacyModelChoice(process.env.DEEPSEEK_DEFAULT_MODEL)?.reasoning
   );
 
-  const dbPathRaw = process.env.DATABASE_PATH || './data/contrate-me.db';
   const artifactsRaw = process.env.ARTIFACTS_DIR || './data/artifacts';
 
   return {
     port: Number(process.env.PORT || 3001),
     host: process.env.HOST || '127.0.0.1',
-    databasePath:
-      dbPathRaw === ':memory:'
-        ? ':memory:'
-        : path.isAbsolute(dbPathRaw)
-          ? dbPathRaw
-          : path.resolve(repoRoot, dbPathRaw),
+    databaseUrl: process.env.DATABASE_URL || DEFAULT_DATABASE_URL,
     artifactsDir: path.isAbsolute(artifactsRaw)
       ? artifactsRaw
       : path.resolve(repoRoot, artifactsRaw),

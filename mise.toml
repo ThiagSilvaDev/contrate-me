@@ -12,8 +12,25 @@ run = "npm install"
 description = "Build the browser extension bundle into apps/extension/dist/chrome and dist/firefox"
 run = "npm run build:extension"
 
+[tasks."db:up"]
+description = "Start the local Postgres server (compose.yaml) and wait until it is ready"
+run = "docker compose up -d --wait postgres"
+
+[tasks."db:down"]
+description = "Stop the local Postgres server; its data stays in a Docker volume"
+run = "docker compose stop postgres"
+
+[tasks."db:psql"]
+description = "Open psql on the local Postgres server"
+run = "docker compose exec postgres psql -U contrate_me -d contrate_me"
+
+[tasks."db:generate"]
+description = "Generate a SQL migration in apps/api/drizzle from changes to the Drizzle schema"
+run = "npx -w @contrate-me/api drizzle-kit generate"
+
 [tasks.dev]
-description = "Build shared contracts, then watch them and run API + web dev servers"
+description = "Start Postgres, build shared contracts, then watch them and run API + web dev servers"
+depends = ["db:up"]
 run = "npm run dev"
 
 [tasks."dev:fake"]

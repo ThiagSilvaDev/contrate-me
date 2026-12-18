@@ -15,7 +15,8 @@ import { seedProfile } from './seed-profile.js';
 const HOST = '127.0.0.1';
 const PORT = 3101;
 const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../data/fake');
-const databasePath = path.join(dataDir, 'contrate-me.db');
+/** In-process Postgres (PGlite), so the fake mode needs no database server. */
+const databaseDir = path.join(dataDir, 'pgdata');
 const artifactsDir = path.join(dataDir, 'artifacts');
 
 function fakeConfig(aiUrl: string): AppConfig {
@@ -23,7 +24,7 @@ function fakeConfig(aiUrl: string): AppConfig {
     ...loadConfig(),
     host: HOST,
     port: PORT,
-    databasePath,
+    databaseUrl: `pglite:${databaseDir}`,
     artifactsDir,
     deepseekApiKey: 'fake-deepseek-key',
     deepseekBaseUrl: `${aiUrl}/deepseek`,
@@ -40,16 +41,16 @@ function fakeConfig(aiUrl: string): AppConfig {
  * begins again instead of leaving half of the samples.
  */
 async function seed(): Promise<void> {
-  if (fs.existsSync(databasePath)) return;
-  const seedingPath = path.join(dataDir, 'seeding.db');
-  for (const leftover of [seedingPath, `${seedingPath}-wal`, `${seedingPath}-shm`, artifactsDir]) {
+  if (fs.existsSync(databaseDir)) return;
+  const seedingDir = path.join(dataDir, 'seeding-pgdata');
+  for (const leftover of [seedingDir, artifactsDir]) {
     fs.rmSync(leftover, { recursive: true, force: true });
   }
   console.log('[seed] Creating the sample data. This takes about half a minute.');
   const fakeAi = createFakeAi();
   const aiUrl = await fakeAi.listen({ port: 0, host: HOST });
   const { app, dbHandle } = await buildApp({
-    config: { ...fakeConfig(aiUrl), databasePath: seedingPath }
+    config: { ...fakeConfig(aiUrl), databaseUrl: `pglite:${seedingDir}` }
   });
   try {
     await app.ready();
@@ -59,7 +60,7 @@ async function seed(): Promise<void> {
     await app.close();
     await fakeAi.close();
   }
-  fs.renameSync(seedingPath, databasePath);
+  fs.renameSync(seedingDir, databaseDir);
 }
 
 async function main(): Promise<void> {

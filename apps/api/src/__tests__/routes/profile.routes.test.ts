@@ -1,8 +1,5 @@
-import path from 'node:path';
-import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase } from '../../db/client.js';
 import { getFullProfile } from '../../repositories/profile-repository.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
@@ -305,9 +302,13 @@ describe('Profile routes', () => {
   });
 
   it('keeps a failed write out of the profile and hides the internal error', async () => {
-    ctx.db.run(
-      sql`CREATE TRIGGER fail_languages BEFORE INSERT ON languages
-          BEGIN SELECT RAISE(ABORT, 'internal detail'); END`
+    await ctx.db.execute(
+      sql.raw(`CREATE FUNCTION fail_languages() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'internal detail'; END $$`)
+    );
+    await ctx.db.execute(
+      sql.raw(`CREATE TRIGGER fail_languages BEFORE INSERT ON languages
+        FOR EACH ROW EXECUTE FUNCTION fail_languages()`)
     );
     const failed = await ctx.app.inject({
       method: 'POST',
@@ -318,64 +319,5 @@ describe('Profile routes', () => {
     expect(failed.json()).toEqual({ error: expect.any(String) });
     expect(failed.json().error).not.toContain('internal detail');
     expect((await getFullProfile(ctx.db)).languages).toEqual([]);
-  });
-
-  it('migrates legacy SQLite projects table without is_current column idempotently', async () => {
-    const legacyDbPath = path.join(ctx.tempArtifactsDir, 'legacy.sqlite');
-    const rawSqlite = new Database(legacyDbPath);
-    rawSqlite.exec(`
-      CREATE TABLE profiles (
-        id TEXT PRIMARY KEY,
-        full_name TEXT NOT NULL,
-        headline TEXT NOT NULL DEFAULT '',
-        email TEXT NOT NULL DEFAULT '',
-        phone TEXT NOT NULL DEFAULT '',
-        location TEXT NOT NULL DEFAULT '',
-        linkedin_url TEXT NOT NULL DEFAULT '',
-        github_url TEXT NOT NULL DEFAULT '',
-        portfolio_url TEXT NOT NULL DEFAULT '',
-        summary TEXT NOT NULL DEFAULT '',
-        updated_at TEXT NOT NULL
-      );
-      CREATE TABLE projects (
-        id TEXT PRIMARY KEY,
-        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        role_or_context TEXT NOT NULL DEFAULT '',
-        url TEXT NOT NULL DEFAULT '',
-        repo_url TEXT NOT NULL DEFAULT '',
-        tech_stack_json TEXT NOT NULL DEFAULT '[]',
-        start_date TEXT NOT NULL DEFAULT '',
-        end_date TEXT NOT NULL DEFAULT '',
-        sort_order INTEGER NOT NULL DEFAULT 0
-      );
-      INSERT INTO profiles (id, full_name, updated_at) VALUES ('default-profile', 'Teste', '2025-01-01T00:00:00.000Z');
-      INSERT INTO projects (id, profile_id, name, start_date, end_date) VALUES ('p-legacy', 'default-profile', 'Projeto Antigo', '2023', '2024');
-    `);
-    rawSqlite.close();
-
-    const firstOpen = await createDatabase(legacyDbPath);
-    try {
-      const profile = await getFullProfile(firstOpen.db);
-      expect(profile.projects).toHaveLength(1);
-      expect(profile.projects[0].id).toBe('p-legacy');
-      expect(profile.projects[0].isCurrent).toBe(false);
-      firstOpen.sqlite.exec('ALTER TABLE applications DROP COLUMN condensation_changes_json');
-      firstOpen.sqlite.pragma('user_version = 0');
-    } finally {
-      firstOpen.close();
-    }
-
-    // Re-opening also migrates databases created before condensation reports.
-    const secondOpen = await createDatabase(legacyDbPath);
-    try {
-      const profile = await getFullProfile(secondOpen.db);
-      expect(
-        secondOpen.sqlite.prepare('SELECT condensation_changes_json FROM applications').all()
-      ).toEqual([]);
-      expect(profile.projects[0].isCurrent).toBe(false);
-    } finally {
-      secondOpen.close();
-    }
   });
 });

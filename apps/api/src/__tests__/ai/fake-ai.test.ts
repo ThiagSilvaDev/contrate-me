@@ -13,7 +13,7 @@ import type {
   ModelChoice
 } from '@contrate-me/shared';
 import { buildApp } from '../../app.js';
-import type { DatabaseHandle } from '../../db/client.js';
+import { IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { loadConfig } from '../../config.js';
 import { createFakeAi } from '../../dev/fake-ai.js';
 import { seedApplications } from '../../dev/seed-applications.js';
@@ -39,7 +39,7 @@ describe('Fake AI server', () => {
       pdfExporter: async () => ({ buffer: Buffer.from('%PDF-1.4'), pageCount: 1 }),
       config: {
         ...loadConfig(),
-        databasePath: ':memory:',
+        databaseUrl: IN_MEMORY_DATABASE_URL,
         artifactsDir,
         deepseekApiKey: 'fake',
         deepseekBaseUrl: `${url}/deepseek`,
