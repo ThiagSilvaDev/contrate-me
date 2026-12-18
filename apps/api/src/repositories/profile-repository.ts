@@ -385,7 +385,12 @@ export async function appendRecordBullet(
   content: string
 ): Promise<boolean> {
   return withTransaction(db, async () => {
-    if (firstRow(await db.select().from(experiences).where(eq(experiences.id, recordId)))) {
+    // The parent row is locked, so two appends at once never take the same position or both add one text.
+    if (
+      firstRow(
+        await db.select().from(experiences).where(eq(experiences.id, recordId)).for('update')
+      )
+    ) {
       const rows = await db
         .select()
         .from(experienceBullets)
@@ -399,7 +404,7 @@ export async function appendRecordBullet(
       });
       return true;
     }
-    if (firstRow(await db.select().from(projects).where(eq(projects.id, recordId)))) {
+    if (firstRow(await db.select().from(projects).where(eq(projects.id, recordId)).for('update'))) {
       const rows = await db
         .select()
         .from(projectBullets)
@@ -417,24 +422,33 @@ export async function appendRecordBullet(
   });
 }
 
-/** Appends a skill to a category unless it is already listed. False when the category is missing. */
+/**
+ * Appends a skill to a category unless it is already listed. False when the category is missing.
+ * The category row stays locked until the write commits, so two appends at once both keep their skill.
+ */
 export async function appendSkill(
   db: AppDatabase,
   categoryId: string,
   skill: string
 ): Promise<boolean> {
-  const existing = firstRow(
-    await db.select().from(skillCategories).where(eq(skillCategories.id, categoryId))
-  );
-  if (!existing) return false;
-  const skills = safeParseStringArray(existing.skillsJson);
-  const key = normalizeLookupKey(skill);
-  if (skills.some((item) => normalizeLookupKey(item) === key)) return true;
-  await db
-    .update(skillCategories)
-    .set({ skillsJson: JSON.stringify([...skills, skill]) })
-    .where(eq(skillCategories.id, categoryId));
-  return true;
+  return withTransaction(db, async () => {
+    const existing = firstRow(
+      await db
+        .select()
+        .from(skillCategories)
+        .where(eq(skillCategories.id, categoryId))
+        .for('update')
+    );
+    if (!existing) return false;
+    const skills = safeParseStringArray(existing.skillsJson);
+    const key = normalizeLookupKey(skill);
+    if (skills.some((item) => normalizeLookupKey(item) === key)) return true;
+    await db
+      .update(skillCategories)
+      .set({ skillsJson: JSON.stringify([...skills, skill]) })
+      .where(eq(skillCategories.id, categoryId));
+    return true;
+  });
 }
 
 /** False when no such record exists. */
