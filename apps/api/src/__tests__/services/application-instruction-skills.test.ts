@@ -280,7 +280,7 @@ describe('Skills on applications', () => {
 
     const proposed = await propose(ctx.applications, idOf(path));
     await editInChat(idOf(path), 'Siga minhas skills.');
-    const edited = ctx.applications.getById(idOf(path));
+    const edited = await ctx.applications.getById(idOf(path));
 
     // The fake did receive the skill, under the fixed rule, and tried to obey it.
     expect(seen.length).toBeGreaterThanOrEqual(2);

@@ -15,12 +15,12 @@ const NOT_FOUND_MESSAGE = 'Skill não encontrada';
 export class InstructionSkillService {
   constructor(private readonly db: AppDatabase) {}
 
-  list(): InstructionSkill[] {
-    return skillRepo.listInstructionSkills(this.db);
+  async list(): Promise<InstructionSkill[]> {
+    return await skillRepo.listInstructionSkills(this.db);
   }
 
-  import(input: ImportInstructionSkillInput): InstructionSkill {
-    if (skillRepo.countInstructionSkills(this.db) >= MAX_SAVED_INSTRUCTION_SKILLS) {
+  async import(input: ImportInstructionSkillInput): Promise<InstructionSkill> {
+    if ((await skillRepo.countInstructionSkills(this.db)) >= MAX_SAVED_INSTRUCTION_SKILLS) {
       throw new HttpError(
         400,
         `Você já tem ${MAX_SAVED_INSTRUCTION_SKILLS} skills salvas. Exclua uma antes de importar outra.`
@@ -30,19 +30,19 @@ export class InstructionSkillService {
     if (!parsed.ok) {
       throw new HttpError(400, parsed.error);
     }
-    return skillRepo.createInstructionSkill(this.db, parsed.skill);
+    return await skillRepo.createInstructionSkill(this.db, parsed.skill);
   }
 
-  update(id: string, input: UpdateInstructionSkillInput): InstructionSkill {
-    const skill = skillRepo.updateInstructionSkill(this.db, id, input);
+  async update(id: string, input: UpdateInstructionSkillInput): Promise<InstructionSkill> {
+    const skill = await skillRepo.updateInstructionSkill(this.db, id, input);
     if (!skill) {
       throw new HttpError(404, NOT_FOUND_MESSAGE);
     }
     return skill;
   }
 
-  remove(id: string): void {
-    if (!skillRepo.deleteInstructionSkill(this.db, id)) {
+  async remove(id: string): Promise<void> {
+    if (!(await skillRepo.deleteInstructionSkill(this.db, id))) {
       throw new HttpError(404, NOT_FOUND_MESSAGE);
     }
   }

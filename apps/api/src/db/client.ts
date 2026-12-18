@@ -14,7 +14,7 @@ export interface DatabaseHandle {
   close: () => void;
 }
 
-export function createDatabase(dbPath: string): DatabaseHandle {
+export async function createDatabase(dbPath: string): Promise<DatabaseHandle> {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
@@ -32,7 +32,7 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   runMigrations(sqlite);
 
   const db = drizzle(sqlite, { schema });
-  ensureDefaultRecords(db);
+  await ensureDefaultRecords(db);
 
   return {
     sqlite,

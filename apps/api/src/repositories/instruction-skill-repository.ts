@@ -6,6 +6,7 @@ import {
   type UpdateInstructionSkillInput
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
+import { firstRow } from '../db/transaction.js';
 import { instructionSkills } from '../db/schema.js';
 
 type InstructionSkillRow = typeof instructionSkills.$inferSelect;
@@ -32,27 +33,30 @@ function toInstructionSkill(row: InstructionSkillRow): InstructionSkill {
   };
 }
 
-function getInstructionSkillRow(db: AppDatabase, id: string): InstructionSkillRow | undefined {
-  return db.select().from(instructionSkills).where(eq(instructionSkills.id, id)).get();
+async function getInstructionSkillRow(
+  db: AppDatabase,
+  id: string
+): Promise<InstructionSkillRow | undefined> {
+  return firstRow(await db.select().from(instructionSkills).where(eq(instructionSkills.id, id)));
 }
 
-export function listInstructionSkills(db: AppDatabase): InstructionSkill[] {
-  return db
-    .select()
-    .from(instructionSkills)
-    .orderBy(asc(instructionSkills.createdAt), asc(sql`rowid`))
-    .all()
-    .map(toInstructionSkill);
+export async function listInstructionSkills(db: AppDatabase): Promise<InstructionSkill[]> {
+  return (
+    await db
+      .select()
+      .from(instructionSkills)
+      .orderBy(asc(instructionSkills.createdAt), asc(sql`rowid`))
+  ).map(toInstructionSkill);
 }
 
-export function countInstructionSkills(db: AppDatabase): number {
-  return db.select({ total: count() }).from(instructionSkills).get()?.total ?? 0;
+export async function countInstructionSkills(db: AppDatabase): Promise<number> {
+  return firstRow(await db.select({ total: count() }).from(instructionSkills))?.total ?? 0;
 }
 
-export function createInstructionSkill(
+export async function createInstructionSkill(
   db: AppDatabase,
   skill: ParsedInstructionSkillMarkdown
-): InstructionSkill {
+): Promise<InstructionSkill> {
   const now = new Date().toISOString();
   const row: InstructionSkillRow = {
     id: crypto.randomUUID(),
@@ -64,27 +68,29 @@ export function createInstructionSkill(
     createdAt: now,
     updatedAt: now
   };
-  db.insert(instructionSkills).values(row).run();
+  await db.insert(instructionSkills).values(row);
   return toInstructionSkill(row);
 }
 
-export function updateInstructionSkill(
+export async function updateInstructionSkill(
   db: AppDatabase,
   id: string,
   input: UpdateInstructionSkillInput
-): InstructionSkill | null {
-  if (!getInstructionSkillRow(db, id)) return null;
-  db.update(instructionSkills)
+): Promise<InstructionSkill | null> {
+  if (!(await getInstructionSkillRow(db, id))) return null;
+  await db
+    .update(instructionSkills)
     .set({
       ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
       updatedAt: new Date().toISOString()
     })
-    .where(eq(instructionSkills.id, id))
-    .run();
-  return toInstructionSkill(getInstructionSkillRow(db, id)!);
+    .where(eq(instructionSkills.id, id));
+  return toInstructionSkill((await getInstructionSkillRow(db, id))!);
 }
 
-export function deleteInstructionSkill(db: AppDatabase, id: string): boolean {
-  return db.delete(instructionSkills).where(eq(instructionSkills.id, id)).run().changes > 0;
+export async function deleteInstructionSkill(db: AppDatabase, id: string): Promise<boolean> {
+  return (
+    (await db.delete(instructionSkills).where(eq(instructionSkills.id, id)).returning()).length > 0
+  );
 }

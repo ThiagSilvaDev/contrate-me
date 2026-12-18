@@ -19,8 +19,8 @@ describe('applicationAnalytics', () => {
   let handle: DatabaseHandle;
   let count = 0;
 
-  beforeEach(() => {
-    handle = createDatabase(':memory:');
+  beforeEach(async () => {
+    handle = await createDatabase(':memory:');
   });
 
   afterEach(() => {
@@ -28,7 +28,7 @@ describe('applicationAnalytics', () => {
   });
 
   /** Stores an application with the given assessment artifacts. */
-  function add(
+  async function add(
     options: {
       seniority?: string;
       matchScore?: number | null;
@@ -39,7 +39,7 @@ describe('applicationAnalytics', () => {
     } = {}
   ) {
     const id = `app-${++count}`;
-    insert(handle.db, {
+    await insert(handle.db, {
       id,
       profileId: DEFAULT_PROFILE_ID,
       rawJobText: 'Vaga',
@@ -65,8 +65,8 @@ describe('applicationAnalytics', () => {
     return id;
   }
 
-  it('returns empty analytics without applications', () => {
-    expect(applicationAnalytics(handle.db)).toEqual({
+  it('returns empty analytics without applications', async () => {
+    expect(await applicationAnalytics(handle.db)).toEqual({
       applications: [],
       assessedApplications: 0,
       requirements: [],
@@ -74,19 +74,19 @@ describe('applicationAnalytics', () => {
     });
   });
 
-  it('groups scored applications by normalized seniority and averages their scores', () => {
-    add({ seniority: 'Senior', matchScore: 80 });
-    add({ seniority: ' sênior. ', matchScore: 71 });
-    add({ seniority: 'Sr', matchScore: 60 });
-    add({ seniority: 'Jr', matchScore: 50 });
-    add({ seniority: 'Especialista', matchScore: 90 });
-    add({ seniority: '', matchScore: 40 });
-    add({ jobAnalysisJson: 'not json', matchScore: 30 });
+  it('groups scored applications by normalized seniority and averages their scores', async () => {
+    await add({ seniority: 'Senior', matchScore: 80 });
+    await add({ seniority: ' sênior. ', matchScore: 71 });
+    await add({ seniority: 'Sr', matchScore: 60 });
+    await add({ seniority: 'Jr', matchScore: 50 });
+    await add({ seniority: 'Especialista', matchScore: 90 });
+    await add({ seniority: '', matchScore: 40 });
+    await add({ jobAnalysisJson: 'not json', matchScore: 30 });
     // Without a score the application stays out of the seniority averages.
-    add({ seniority: 'Pleno', matchScore: null });
+    await add({ seniority: 'Pleno', matchScore: null });
 
     // Most scored first; ties in pt-BR alphabetical order.
-    expect(applicationAnalytics(handle.db).seniorities).toEqual([
+    expect((await applicationAnalytics(handle.db)).seniorities).toEqual([
       { label: 'Sênior', scored: 3, average: 70 },
       { label: 'Não informada', scored: 2, average: 35 },
       { label: 'Especialista', scored: 1, average: 90 },
@@ -94,8 +94,8 @@ describe('applicationAnalytics', () => {
     ]);
   });
 
-  it('counts each requirement once per application, keeping its strongest version', () => {
-    add({
+  it('counts each requirement once per application, keeping its strongest version', async () => {
+    await add({
       matchScore: 70,
       fit: [
         // Same requirement, written differently: the required version wins over a later one.
@@ -109,7 +109,7 @@ describe('applicationAnalytics', () => {
         requirement('   ', 'required', 'missing')
       ]
     });
-    add({
+    await add({
       matchScore: 60,
       fit: [
         requirement('Ingles', 'required', 'missing'),
@@ -117,7 +117,7 @@ describe('applicationAnalytics', () => {
       ]
     });
 
-    const analytics = applicationAnalytics(handle.db);
+    const analytics = await applicationAnalytics(handle.db);
     expect(analytics.assessedApplications).toBe(2);
     // Fully supported requirements are left out; labels come from the first application.
     expect([...analytics.requirements].sort((a, b) => a.label.localeCompare(b.label))).toEqual([
@@ -127,15 +127,15 @@ describe('applicationAnalytics', () => {
     ]);
   });
 
-  it('prefers the stored diagnosis over the plan copy and falls back to the plan', () => {
-    add({
+  it('prefers the stored diagnosis over the plan copy and falls back to the plan', async () => {
+    await add({
       fit: [requirement('Go', 'required', 'missing')],
       plan: [requirement('Rust', 'required', 'missing')]
     });
-    add({ plan: [requirement('Rust', 'required', 'partial')] });
-    add({});
+    await add({ plan: [requirement('Rust', 'required', 'partial')] });
+    await add({});
 
-    const analytics = applicationAnalytics(handle.db);
+    const analytics = await applicationAnalytics(handle.db);
     expect(analytics.assessedApplications).toBe(2);
     expect(analytics.requirements).toEqual([
       { label: 'Go', evaluated: 1, required: 1, missing: 1, partial: 0 },
@@ -143,10 +143,10 @@ describe('applicationAnalytics', () => {
     ]);
   });
 
-  it('lists every application, most recently updated first', () => {
-    const older = add({ updatedAt: '2026-01-01T00:00:00.000Z' });
-    const newer = add({ updatedAt: '2026-03-01T00:00:00.000Z' });
-    expect(applicationAnalytics(handle.db).applications.map(({ id }) => id)).toEqual([
+  it('lists every application, most recently updated first', async () => {
+    const older = await add({ updatedAt: '2026-01-01T00:00:00.000Z' });
+    const newer = await add({ updatedAt: '2026-03-01T00:00:00.000Z' });
+    expect((await applicationAnalytics(handle.db)).applications.map(({ id }) => id)).toEqual([
       newer,
       older
     ]);

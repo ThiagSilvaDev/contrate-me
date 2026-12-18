@@ -17,13 +17,13 @@ export async function reanalyze(turn: ChatTurn, jobText: string): Promise<void> 
   // Already stored, so the cards are posted even if the user stopped.
   const analysis = detail.jobAnalysis!;
   const fit = detail.fitAssessment!;
-  turn.post({
+  await turn.post({
     role: 'assistant',
     text: newJobTextRead(analysis.title, analysis.company),
     cards: [{ kind: 'job', analysis }]
   });
   const drafted = Boolean(detail.tailoringPlan);
-  turn.post({
+  await turn.post({
     role: 'assistant',
     text: drafted
       ? `${fitText(fit)} O currículo não mudou. Se quiser, peça um ajuste para o novo texto da vaga.`
@@ -35,6 +35,6 @@ export async function reanalyze(turn: ChatTurn, jobText: string): Promise<void> 
   turn.status('questions', STATUS.questions);
   const { evidenceQuestions } = await applications.generateEvidenceQuestions(id, turn.model);
   const open = openQuestions(evidenceQuestions?.questions);
-  if (open.length) postQuestions(turn, open);
+  if (open.length) await postQuestions(turn, open);
   else await draft(turn);
 }

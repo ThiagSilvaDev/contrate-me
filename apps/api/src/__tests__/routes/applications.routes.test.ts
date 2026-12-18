@@ -69,7 +69,7 @@ describe('Applications routes', () => {
         status,
         evidenceIds: status === 'partial' ? ['evidence-1'] : []
       };
-      const saved = ctx.applications.saveTailoringPlan(idOf(path), {
+      const saved = await ctx.applications.saveTailoringPlan(idOf(path), {
         ...plan,
         matchScore: status === 'missing' ? 0 : 50,
         requirementAssessments: [assessment, assessment]
@@ -199,7 +199,7 @@ describe('Applications routes', () => {
       }
     };
 
-    const patchPlanRes = ctx.applications.saveTailoringPlan(appId, proposedPlan);
+    const patchPlanRes = await ctx.applications.saveTailoringPlan(appId, proposedPlan);
     expect(patchPlanRes.tailoringPlan!.projects).toHaveLength(proposedPlan.projects.length);
     expect(patchPlanRes.tailoringPlan!.skillCategories).toHaveLength(
       proposedPlan.skillCategories.length
@@ -261,7 +261,7 @@ describe('Applications routes', () => {
     const plan = proposed.tailoringPlan as TailoringPlan;
     plan.summary.finalText += ' Atualizado.';
     plan.summary.decision = 'edited';
-    const saved = ctx.applications.saveTailoringPlan(id, plan);
+    const saved = await ctx.applications.saveTailoringPlan(id, plan);
     expect(saved).toMatchObject({ docxMatchesPlan: false, pdfMatchesPlan: false });
 
     vi.mocked(ctx.pdfExporter).mockRejectedValueOnce(new Error('Conversor indisponível'));
@@ -403,14 +403,14 @@ describe('Applications routes', () => {
       'experiences',
       'certifications'
     ];
-    const patchRes = ctx.applications.saveTailoringPlan(appId, {
+    const patchRes = await ctx.applications.saveTailoringPlan(appId, {
       ...proposedPlan,
       sectionOrder: customOrder
     });
     expect(patchRes.tailoringPlan!.sectionOrder).toEqual(customOrder);
 
     await editInChat(appId, 'Encurte o resumo.');
-    const edited = ctx.applications.getById(appId).tailoringPlan!;
+    const edited = (await ctx.applications.getById(appId)).tailoringPlan!;
     expect(edited.summary.finalText).toBe('Resumo encurtado.');
     expect(edited.sectionOrder).toEqual(customOrder);
 
@@ -492,9 +492,9 @@ describe('Applications routes', () => {
     const id = created.json().id as string;
     expect(created.json().fitAssessment).toBeNull();
 
-    expect(() => ctx.applications.saveFitFocus(id, { 'requirement-1': 'highlight' })).toThrow(
-      expect.objectContaining({ statusCode: 400 })
-    );
+    await expect(
+      ctx.applications.saveFitFocus(id, { 'requirement-1': 'highlight' })
+    ).rejects.toThrow(expect.objectContaining({ statusCode: 400 }));
 
     expect(await ctx.applications.assessFit(id, {})).toMatchObject({
       status: 'analyzed',
@@ -503,7 +503,7 @@ describe('Applications routes', () => {
       fitAssessment: { matchScore: 83, strategySummary: 'Destacar TypeScript e Node.js.' }
     });
 
-    const focused = ctx.applications.saveFitFocus(id, {
+    const focused = await ctx.applications.saveFitFocus(id, {
       'requirement-2': 'ignore',
       unknown: 'highlight'
     });
@@ -568,7 +568,7 @@ describe('Applications routes', () => {
     const { fitAssessment, matchScore } = proposed;
 
     await editInChat(idOf(path), 'Encurte o resumo.');
-    const edited = ctx.applications.getById(idOf(path));
+    const edited = await ctx.applications.getById(idOf(path));
     expect(edited.tailoringPlan!.summary.finalText).toBe('Resumo encurtado.');
     expect(edited).toMatchObject({ matchScore, fitAssessment });
   });

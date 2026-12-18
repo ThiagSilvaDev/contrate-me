@@ -23,15 +23,15 @@ export interface PlanEdit {
 }
 
 /** The facts, the plan and the latest messages, for both chat model calls. */
-export function turnContext(
+export async function turnContext(
   turn: ChatTurn,
   { text, references, userMessageId }: TurnMessage
-): ChatTurnContext {
+): Promise<ChatTurnContext> {
   const { db } = turn.deps;
-  const row = turn.row();
-  const messages = chatRepo.listMessages(db, turn.applicationId);
+  const row = await turn.row();
+  const messages = await chatRepo.listMessages(db, turn.applicationId);
   return {
-    profile: getFullProfile(db),
+    profile: await getFullProfile(db),
     jobAnalysis: requireJobAnalysis(row),
     fit: rowFit(row),
     plan: rowPlan(row),
@@ -39,15 +39,15 @@ export function turnContext(
     conversation: conversationHistory(messages, CHAT_HISTORY_WINDOW, userMessageId),
     references,
     message: text,
-    size: sizeTarget(db, row),
+    size: await sizeTarget(db, row),
     instructionSkills: rowInstructionSkills(row)
   };
 }
 
 /** Asks the model for an edit of the stored plan, remembering which plan it saw. */
 export async function runEdit(turn: ChatTurn, message: TurnMessage): Promise<PlanEdit> {
-  const basedOn = turn.row().tailoringPlanJson;
-  const context = turnContext(turn, message);
+  const basedOn = (await turn.row()).tailoringPlanJson;
+  const context = await turnContext(turn, message);
   if (!context.plan) throw new HttpError(400, NO_DRAFT_MESSAGE);
   turn.status('thinking', STATUS.editing);
   const result = await turn.deps.ai.chatEdit({ ...context, plan: context.plan }, turn.model);
@@ -56,28 +56,28 @@ export async function runEdit(turn: ChatTurn, message: TurnMessage): Promise<Pla
 }
 
 /** Posts the model's reply and, for an edit that changed the plan, stores the new plan. */
-export function applyEdit(
+export async function applyEdit(
   turn: ChatTurn,
   { result, basedOn }: PlanEdit,
   label: string,
   suggestions: ChatCard[]
-): void {
+): Promise<void> {
   if (result.action === 'answer') {
-    turn.post({ role: 'assistant', text: result.reply, cards: suggestions });
+    await turn.post({ role: 'assistant', text: result.reply, cards: suggestions });
     return;
   }
-  const current = turn.plan()!;
+  const current = (await turn.plan())!;
   const rejected = rejectedChanges(current, result.rejections);
   if (!result.plan) {
     const why = rejected.length
       ? ` Não apliquei: ${rejected.map(({ label, reason }) => `${label} (${reason})`).join('; ')}`
       : '';
-    turn.post({ role: 'assistant', text: `${result.reply}${why}`, cards: suggestions });
-    turn.post({ role: 'note', text: NOTHING_APPLIED_NOTE });
+    await turn.post({ role: 'assistant', text: `${result.reply}${why}`, cards: suggestions });
+    await turn.post({ role: 'note', text: NOTHING_APPLIED_NOTE });
     return;
   }
   turn.check();
-  turn.store.commitPlan(turn, current, result.plan, {
+  await turn.store.commitPlan(turn, current, result.plan, {
     origin: 'ai',
     label,
     role: 'assistant',
@@ -89,9 +89,8 @@ export function applyEdit(
 }
 
 /** The checkpoint label of an AI edit: the user's latest message, shortened. */
-function turnLabel(turn: ChatTurn): string {
-  const last = chatRepo
-    .recentMessages(turn.deps.db, turn.applicationId, 4)
+async function turnLabel(turn: ChatTurn): Promise<string> {
+  const last = (await chatRepo.recentMessages(turn.deps.db, turn.applicationId, 4))
     .filter(({ role }) => role === 'user')
     .at(-1);
   return clip(last?.text.replace(/\s+/g, ' ').trim() ?? 'Alteração da IA', 58);
@@ -102,16 +101,16 @@ export async function edit(turn: ChatTurn, message: TurnMessage): Promise<void> 
   const planEdit = await runEdit(turn, message);
   const { result } = planEdit;
   // The model picked these answers: an id it made up is not the user's mistake.
-  const asked = new Set(turn.questions().map(({ id }) => id));
+  const asked = new Set((await turn.questions()).map(({ id }) => id));
   const suggestions = await saveAnswers(
     turn,
     result.answers.filter(({ questionId }) => asked.has(questionId))
   );
-  const fit = rowFit(turn.row());
+  const fit = rowFit(await turn.row());
   const known = new Set(fit?.requirements.map(({ id }) => id));
   const focus = Object.fromEntries(Object.entries(result.focus).filter(([id]) => known.has(id)));
   if (Object.keys(focus).length) {
-    turn.deps.applications.saveFitFocus(turn.applicationId, focus);
+    await turn.deps.applications.saveFitFocus(turn.applicationId, focus);
   }
-  applyEdit(turn, planEdit, turnLabel(turn), suggestions);
+  await applyEdit(turn, planEdit, await turnLabel(turn), suggestions);
 }

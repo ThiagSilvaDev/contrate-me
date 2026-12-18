@@ -125,7 +125,7 @@ describe('request signal in the application service', () => {
 
     await expect(first).rejects.toThrow('Parado pelo usuário');
     const created = await second;
-    expect(ctx.applications.list().map(({ id }) => id)).toEqual([created.id]);
+    expect((await ctx.applications.list()).map(({ id }) => id)).toEqual([created.id]);
   });
 
   it('does not call the AI when the turn was already stopped', async () => {
@@ -138,6 +138,6 @@ describe('request signal in the application service', () => {
       )
     ).rejects.toThrow('Parado pelo usuário');
     expect(ctx.ai.analyzeJob).not.toHaveBeenCalled();
-    expect(ctx.applications.list()).toEqual([]);
+    expect(await ctx.applications.list()).toEqual([]);
   });
 });

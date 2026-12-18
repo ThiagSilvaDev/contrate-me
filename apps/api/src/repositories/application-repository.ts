@@ -27,6 +27,7 @@ import type {
   TailoringPlan
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
+import { firstRow } from '../db/transaction.js';
 import { applications } from '../db/schema.js';
 import { parseJsonOrNull } from '../lib/json.js';
 
@@ -189,64 +190,68 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
   };
 }
 
-export function listSummaries(db: AppDatabase): ApplicationSummary[] {
-  const rows = db
+export async function listSummaries(db: AppDatabase): Promise<ApplicationSummary[]> {
+  const rows = await db
     .select(summaryColumns)
     .from(applications)
-    .orderBy(desc(applications.updatedAt))
-    .all();
+    .orderBy(desc(applications.updatedAt));
   return rows.map(toSummary);
 }
 
-export function listAssessmentArtifacts(db: AppDatabase) {
-  return db
+export async function listAssessmentArtifacts(db: AppDatabase) {
+  return await db
     .select({
       jobAnalysisJson: applications.jobAnalysisJson,
       fitAssessmentJson: applications.fitAssessmentJson,
       tailoringPlanJson: applications.tailoringPlanJson,
       matchScore: applications.matchScore
     })
-    .from(applications)
-    .all();
+    .from(applications);
 }
 
 /** Every generated file an application points to. */
-export function hasAny(db: AppDatabase): boolean {
-  return db.select({ id: applications.id }).from(applications).limit(1).get() !== undefined;
+export async function hasAny(db: AppDatabase): Promise<boolean> {
+  return (
+    firstRow(await db.select({ id: applications.id }).from(applications).limit(1)) !== undefined
+  );
 }
 
-export function listArtifactPaths(db: AppDatabase): string[] {
-  return db
-    .select({ pdfPath: applications.pdfPath, docxPath: applications.docxPath })
-    .from(applications)
-    .all()
+export async function listArtifactPaths(db: AppDatabase): Promise<string[]> {
+  return (
+    await db
+      .select({ pdfPath: applications.pdfPath, docxPath: applications.docxPath })
+      .from(applications)
+  )
     .flatMap(({ pdfPath, docxPath }) => [pdfPath, docxPath])
     .filter((filePath): filePath is string => Boolean(filePath));
 }
 
-export function findById(db: AppDatabase, id: string): ApplicationRow | undefined {
-  return db.select().from(applications).where(eq(applications.id, id)).get();
+export async function findById(db: AppDatabase, id: string): Promise<ApplicationRow | undefined> {
+  return firstRow(await db.select().from(applications).where(eq(applications.id, id)));
 }
 
-export function findDetailById(db: AppDatabase, id: string): ApplicationDetail | null {
-  const row = findById(db, id);
+export async function findDetailById(
+  db: AppDatabase,
+  id: string
+): Promise<ApplicationDetail | null> {
+  const row = await findById(db, id);
   return row ? toDetail(row) : null;
 }
 
-export function insert(db: AppDatabase, values: NewApplicationRow): ApplicationRow {
-  db.insert(applications).values(values).run();
-  return findById(db, values.id)!;
+export async function insert(db: AppDatabase, values: NewApplicationRow): Promise<ApplicationRow> {
+  await db.insert(applications).values(values);
+  return (await findById(db, values.id))!;
 }
 
-export function updateById(
+export async function updateById(
   db: AppDatabase,
   id: string,
   values: UpdateApplicationRow
-): ApplicationRow | undefined {
-  db.update(applications).set(values).where(eq(applications.id, id)).run();
-  return findById(db, id);
+): Promise<ApplicationRow | undefined> {
+  await db.update(applications).set(values).where(eq(applications.id, id));
+  return await findById(db, id);
 }
 
-export function deleteById(db: AppDatabase, id: string): void {
-  db.delete(applications).where(eq(applications.id, id)).run();
+export async function deleteById(db: AppDatabase, id: string): Promise<void> {
+  await db.delete(applications).where(eq(applications.id, id));
 }

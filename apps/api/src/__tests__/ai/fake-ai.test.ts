@@ -35,7 +35,7 @@ describe('Fake AI server', () => {
     artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
     const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
-    ({ app, dbHandle } = buildApp({
+    ({ app, dbHandle } = await buildApp({
       pdfExporter: async () => ({ buffer: Buffer.from('%PDF-1.4'), pageCount: 1 }),
       config: {
         ...loadConfig(),

@@ -30,19 +30,19 @@ import { rowPlan, type PlanStore } from './plan-store.js';
 const silent = (applicationId: string) => ({ applicationId, emit: () => {} });
 
 /** Puts a checkpoint's plan back as a new checkpoint; later ones stay restorable. */
-export function restorePlan(
+export async function restorePlan(
   db: AppDatabase,
   store: PlanStore,
   id: string,
   checkpointId: string
-): ChatMutationResult {
-  const current = rowPlan(store.requireRow(id));
-  const target = chatRepo.findCheckpoint(db, id, checkpointId);
-  const plan = chatRepo.checkpointPlan(db, id, checkpointId);
+): Promise<ChatMutationResult> {
+  const current = rowPlan(await store.requireRow(id));
+  const target = await chatRepo.findCheckpoint(db, id, checkpointId);
+  const plan = await chatRepo.checkpointPlan(db, id, checkpointId);
   if (!target || !plan || !current) {
     throw new HttpError(404, 'Versão não encontrada.');
   }
-  const message = store.commitPlan(silent(id), current, plan, {
+  const message = await store.commitPlan(silent(id), current, plan, {
     origin: 'restore',
     label: `Restaurado: ${target.label}`,
     role: 'note',
@@ -57,15 +57,15 @@ export function restorePlan(
  * Undoes changes of one message on top of the current plan, as a new checkpoint. Items
  * that changed again later stay as they are.
  */
-export function undoChanges(
+export async function undoChanges(
   db: AppDatabase,
   store: PlanStore,
   id: string,
   { messageId, changeIndexes }: ChatUndoInput
-): ChatMutationResult {
-  const profile = getFullProfile(db);
+): Promise<ChatMutationResult> {
+  const profile = await getFullProfile(db);
   const { basics } = profile;
-  const messages = chatRepo.listMessages(db, id);
+  const messages = await chatRepo.listMessages(db, id);
   const card = messages
     .find((message) => message.id === messageId)
     ?.cards.find((item) => item.kind === 'changes');
@@ -78,9 +78,9 @@ export function undoChanges(
   }
   const before = firstDraft
     ? basePlan(profile)
-    : card.beforeCheckpointId && chatRepo.checkpointPlan(db, id, card.beforeCheckpointId);
-  const after = chatRepo.checkpointPlan(db, id, card.checkpointId);
-  const current = rowPlan(store.requireRow(id));
+    : card.beforeCheckpointId && (await chatRepo.checkpointPlan(db, id, card.beforeCheckpointId));
+  const after = await chatRepo.checkpointPlan(db, id, card.checkpointId);
+  const current = rowPlan(await store.requireRow(id));
   if (!before || !after || !current) throw new HttpError(404, 'Versão não encontrada.');
 
   const undone = undoneChanges(messages).get(messageId);
@@ -102,7 +102,7 @@ export function undoChanges(
   const stayed = keptLabels.length
     ? ` Ficou como está, porque mudou depois: ${listNames(keptLabels)}.`
     : '';
-  const message = store.storePlan(
+  const message = await store.storePlan(
     silent(id),
     plan,
     { origin: 'undo', label: `Desfeito: ${what}`, changeCount: reverted.length },
@@ -124,37 +124,37 @@ export function undoChanges(
 }
 
 /** What changed from one stored version to another. */
-export function compareCheckpoints(
+export async function compareCheckpoints(
   db: AppDatabase,
   store: PlanStore,
   id: string,
   from: string,
   to: string
-): ChatCompareResult {
-  const before = chatRepo.checkpointPlan(db, id, from);
-  const after = chatRepo.checkpointPlan(db, id, to);
+): Promise<ChatCompareResult> {
+  const before = await chatRepo.checkpointPlan(db, id, from);
+  const after = await chatRepo.checkpointPlan(db, id, to);
   if (!before || !after) throw new HttpError(404, 'Versão não encontrada.');
-  return { changes: store.planChanges(id, before, after) };
+  return { changes: await store.planChanges(id, before, after) };
 }
 
 /** A quick text fix from the preview, checkpointed like any other change. */
-export function manualEdit(
+export async function manualEdit(
   db: AppDatabase,
   store: PlanStore,
   id: string,
   input: ChatManualEditInput
-): ChatMutationResult {
-  const stored = rowPlan(store.requireRow(id));
+): Promise<ChatMutationResult> {
+  const stored = rowPlan(await store.requireRow(id));
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
   // Plans saved before the headline item show the profile headline, editable here too.
-  const profile = getFullProfile(db);
+  const profile = await getFullProfile(db);
   const current = withPlanHeadline(stored, profile.basics);
   const next = applyManualPlanEdit(current, input.itemId, input.text);
   if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
-  const changes = store.planChanges(id, current, next);
+  const changes = await store.planChanges(id, current, next);
   if (!changes.length) return store.mutationResult(id, []);
   const label = changes[0]!.label;
-  const message: ChatMessage = store.commitPlan(silent(id), current, next, {
+  const message: ChatMessage = await store.commitPlan(silent(id), current, next, {
     origin: 'manual',
     label: `Edição manual: ${label}`,
     role: 'note',
@@ -164,25 +164,25 @@ export function manualEdit(
 }
 
 /** Shows, hides or moves items without the AI, as one version. */
-export function manualItems(
+export async function manualItems(
   db: AppDatabase,
   store: PlanStore,
   id: string,
   input: ChatManualItemsInput
-): ChatMutationResult {
-  const stored = rowPlan(store.requireRow(id));
+): Promise<ChatMutationResult> {
+  const stored = rowPlan(await store.requireRow(id));
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
-  const profile = getFullProfile(db);
+  const profile = await getFullProfile(db);
   const current = withPlanHeadline(stored, profile.basics);
   const next =
     'move' in input
       ? movePlanBullet(current, input.move.itemId, input.move.direction)
       : applyPlanVisibility(current, profile, input.visibility);
   if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
-  const changes = store.planChanges(id, current, next);
+  const changes = await store.planChanges(id, current, next);
   if (!changes.length) return store.mutationResult(id, []);
   const what = changes.length === 1 ? changes[0]!.label : plural(changes.length, 'item', 'itens');
-  const message = store.commitPlan(silent(id), current, next, {
+  const message = await store.commitPlan(silent(id), current, next, {
     origin: 'manual',
     label: 'move' in input ? `Ordem manual: ${what}` : `Seleção manual: ${what}`,
     role: 'note',

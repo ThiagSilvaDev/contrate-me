@@ -88,22 +88,22 @@ export class ChatService {
   }
 
   /** Rejects a turn that cannot run, before anything is stored or streamed. */
-  assertCanRun(id: string, input: ChatTurnInput): void {
+  async assertCanRun(id: string, input: ChatTurnInput): Promise<void> {
     this.assertIdle(id);
     const needsPlan = input.intent === 'edit' || input.command === 'generate';
-    if (needsPlan && !rowPlan(this.store.requireRow(id))) {
+    if (needsPlan && !rowPlan(await this.store.requireRow(id))) {
       throw new HttpError(400, NO_DRAFT_MESSAGE);
     }
     if (input.command === 'reanalyze') assertJobText(input.jobText ?? '');
     if (input.answers?.length) {
-      assertCurrentQuestions(rowQuestions(this.store.requireRow(id)), input.answers);
+      assertCurrentQuestions(rowQuestions(await this.store.requireRow(id)), input.answers);
     }
-    if (input.evidence) this.requirementText(id, input.evidence.requirementId);
+    if (input.evidence) await this.requirementText(id, input.evidence.requirementId);
   }
 
   /** A requirement of the current diagnosis; ids change when the job is assessed again. */
-  private requirementText(id: string, requirementId: string): string {
-    const row = this.store.requireRow(id);
+  private async requirementText(id: string, requirementId: string): Promise<string> {
+    const row = await this.store.requireRow(id);
     const requirement = rowFit(row)?.requirements.find((item) => item.id === requirementId);
     if (!requirement || !row.evidenceQuestionsJson) {
       throw new HttpError(409, DIAGNOSIS_CHANGED_MESSAGE);
@@ -117,19 +117,19 @@ export class ChatService {
     return toUserError(err);
   }
 
-  getThread(id: string): ChatThread {
-    this.store.requireRow(id);
-    this.store.ensureInitialCheckpoint(id);
-    const messages = chatRepo.listMessages(this.deps.db, id);
+  async getThread(id: string): Promise<ChatThread> {
+    await this.store.requireRow(id);
+    await this.store.ensureInitialCheckpoint(id);
+    const messages = await chatRepo.listMessages(this.deps.db, id);
     const last = messages.at(-1);
     // No reply and no turn running: the server stopped halfway, so offer to send it again.
     if (last?.role === 'user' && last.status === 'ok' && !this.active.has(id)) {
-      chatRepo.updateMessageStatus(this.deps.db, last.id, 'interrupted');
+      await chatRepo.updateMessageStatus(this.deps.db, last.id, 'interrupted');
       last.status = 'interrupted';
     }
     return {
       messages,
-      checkpoints: chatRepo.listCheckpoints(this.deps.db, id)
+      checkpoints: await chatRepo.listCheckpoints(this.deps.db, id)
     };
   }
 
@@ -179,7 +179,7 @@ export class ChatService {
       emit
     );
     await this.locked(created.id, async () => {
-      const userMessage = turn.post({
+      const userMessage = await turn.post({
         role: 'user',
         text,
         // Trying again after the job was read resumes the stages that are missing.
@@ -196,7 +196,7 @@ export class ChatService {
     emit: ChatEmit,
     signal: AbortSignal
   ): Promise<void> {
-    const row = this.store.requireRow(applicationId);
+    const row = await this.store.requireRow(applicationId);
     this.assertIdle(applicationId);
     await this.locked(applicationId, () => this.runTurnLocked(row, input, emit, signal));
   }
@@ -217,7 +217,7 @@ export class ChatService {
     signal: AbortSignal
   ): Promise<void> {
     const applicationId = row.id;
-    this.store.ensureInitialCheckpoint(applicationId);
+    await this.store.ensureInitialCheckpoint(applicationId);
     const stored = applicationRepo.rowModelChoice(row);
     const turn = this.turn(
       applicationId,
@@ -231,20 +231,19 @@ export class ChatService {
 
     // A retry reuses the last user message instead of storing it again.
     const lastUser = input.retry
-      ? chatRepo
-          .recentMessages(this.deps.db, applicationId, CHAT_HISTORY_WINDOW)
+      ? (await chatRepo.recentMessages(this.deps.db, applicationId, CHAT_HISTORY_WINDOW))
           .filter(({ role }) => role === 'user')
           .at(-1)
       : undefined;
-    const request = lastUser ? this.retryRequest(row, lastUser.id) : inputRequest(input);
+    const request = lastUser ? await this.retryRequest(row, lastUser.id) : inputRequest(input);
     const references = lastUser?.references ?? input.references;
     const text =
-      lastUser?.text ?? ('command' in request ? this.commandText(row, request) : input.text);
+      lastUser?.text ?? ('command' in request ? await this.commandText(row, request) : input.text);
     let userMessage: ChatMessage | null = lastUser ?? null;
     if (lastUser) {
-      chatRepo.updateMessageStatus(this.deps.db, lastUser.id, 'ok');
+      await chatRepo.updateMessageStatus(this.deps.db, lastUser.id, 'ok');
     } else if (text) {
-      userMessage = turn.post({ role: 'user', text, references, request });
+      userMessage = await turn.post({ role: 'user', text, references, request });
     }
 
     await this.guarded(turn, userMessage, () =>
@@ -258,8 +257,8 @@ export class ChatService {
    * request, as it does for a new job text that was not stored yet; messages older
    * than the guided chat have none and never edit.
    */
-  private retryRequest(row: ApplicationRow, messageId: string): ChatRequest {
-    const request = chatRepo.messageRequest(this.deps.db, messageId);
+  private async retryRequest(row: ApplicationRow, messageId: string): Promise<ChatRequest> {
+    const request = await chatRepo.messageRequest(this.deps.db, messageId);
     const newJobText =
       request && 'command' in request && request.command === 'reanalyze'
         ? request.jobText !== row.rawJobText
@@ -271,13 +270,13 @@ export class ChatService {
   }
 
   /** What a button shows as the user's message; `continue` shows nothing. */
-  private commandText(
+  private async commandText(
     row: ApplicationRow,
     { command, answers, evidence }: Extract<ChatRequest, { command: unknown }>
-  ): string {
+  ): Promise<string> {
     if (command === 'continue') return '';
     if (evidence) {
-      const requirement = this.requirementText(row.id, evidence.requirementId);
+      const requirement = await this.requirementText(row.id, evidence.requirementId);
       return `${requirementQuestion(requirement)}\n${evidence.answer}`;
     }
     return answersText(rowQuestions(row), answers) || COMMAND_TEXT[command];
@@ -295,12 +294,12 @@ export class ChatService {
     } catch (err) {
       if (turn.signal.aborted || err instanceof ChatAbortedError) {
         if (userMessage) {
-          chatRepo.updateMessageStatus(this.deps.db, userMessage.id, 'interrupted');
+          await chatRepo.updateMessageStatus(this.deps.db, userMessage.id, 'interrupted');
         }
         return;
       }
       const { message, retryable } = this.userError(err);
-      turn.post({
+      await turn.post({
         role: 'assistant',
         text: '',
         status: 'error',
@@ -309,55 +308,60 @@ export class ChatService {
     }
     turn.emit({
       type: 'done',
-      application: this.deps.applications.getById(turn.applicationId),
-      checkpoints: chatRepo.listCheckpoints(this.deps.db, turn.applicationId)
+      application: await this.deps.applications.getById(turn.applicationId),
+      checkpoints: await chatRepo.listCheckpoints(this.deps.db, turn.applicationId)
     });
   }
 
   /** Checks shared by every mutation outside a turn. */
-  private beforeMutation(id: string): void {
-    this.store.requireRow(id);
+  private async beforeMutation(id: string): Promise<void> {
+    await this.store.requireRow(id);
     this.assertIdle(id);
-    this.store.ensureInitialCheckpoint(id);
+    await this.store.ensureInitialCheckpoint(id);
   }
 
   /** Puts a checkpoint's plan back as a new checkpoint; later ones stay restorable. */
-  restore(id: string, checkpointId: string): ChatMutationResult {
-    this.beforeMutation(id);
+  async restore(id: string, checkpointId: string): Promise<ChatMutationResult> {
+    await this.beforeMutation(id);
     return restorePlan(this.deps.db, this.store, id, checkpointId);
   }
 
   /** Undoes changes of one message on top of the current plan, as a new checkpoint. */
-  undo(id: string, input: ChatUndoInput): ChatMutationResult {
-    this.beforeMutation(id);
+  async undo(id: string, input: ChatUndoInput): Promise<ChatMutationResult> {
+    await this.beforeMutation(id);
     return undoChanges(this.deps.db, this.store, id, input);
   }
 
   /** What changed from one stored version to another. */
-  compare(id: string, from: string, to: string): ChatCompareResult {
-    this.store.requireRow(id);
+  async compare(id: string, from: string, to: string): Promise<ChatCompareResult> {
+    await this.store.requireRow(id);
     return compareCheckpoints(this.deps.db, this.store, id, from, to);
   }
 
   /** A quick text fix from the preview, checkpointed like any other change. */
-  manualEdit(id: string, input: ChatManualEditInput): ChatMutationResult {
-    this.beforeMutation(id);
+  async manualEdit(id: string, input: ChatManualEditInput): Promise<ChatMutationResult> {
+    await this.beforeMutation(id);
     return manualEdit(this.deps.db, this.store, id, input);
   }
 
   /** Shows, hides or moves items without the AI, as one version. */
-  manualItems(id: string, input: ChatManualItemsInput): ChatMutationResult {
-    this.beforeMutation(id);
+  async manualItems(id: string, input: ChatManualItemsInput): Promise<ChatMutationResult> {
+    await this.beforeMutation(id);
     return manualItems(this.deps.db, this.store, id, input);
   }
 
   /** The user's priority for a requirement; the next draft or edit follows it. */
-  setFocus(id: string, { requirementId, focus }: RequirementFocusInput): ApplicationDetail {
-    this.store.requireRow(id);
+  async setFocus(
+    id: string,
+    { requirementId, focus }: RequirementFocusInput
+  ): Promise<ApplicationDetail> {
+    await this.store.requireRow(id);
     // A diagnosis running now would store its own copy over this choice.
     this.assertIdle(id);
     if (
-      !rowFit(this.store.requireRow(id))?.requirements.some((item) => item.id === requirementId)
+      !rowFit(await this.store.requireRow(id))?.requirements.some(
+        (item) => item.id === requirementId
+      )
     ) {
       throw new HttpError(404, 'Requisito não encontrado. Recarregue a página.');
     }

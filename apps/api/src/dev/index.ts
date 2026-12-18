@@ -48,7 +48,7 @@ async function seed(): Promise<void> {
   console.log('[seed] Creating the sample data. This takes about half a minute.');
   const fakeAi = createFakeAi();
   const aiUrl = await fakeAi.listen({ port: 0, host: HOST });
-  const { app, dbHandle } = buildApp({
+  const { app, dbHandle } = await buildApp({
     config: { ...fakeConfig(aiUrl), databasePath: seedingPath }
   });
   try {
@@ -66,15 +66,15 @@ async function main(): Promise<void> {
   await seed();
   const fakeAi = createFakeAi({ delayMs: 700, log: console.log });
   const aiUrl = await fakeAi.listen({ port: 0, host: HOST });
-  const { app } = buildApp({ config: fakeConfig(aiUrl) });
+  const { app } = await buildApp({ config: fakeConfig(aiUrl) });
 
   const shutdown = async () => {
     await app.close();
     await fakeAi.close();
     process.exit(0);
   };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
 
   await app.ready();
   await app.listen({ port: PORT, host: HOST });

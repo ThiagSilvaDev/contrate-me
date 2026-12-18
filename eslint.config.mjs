@@ -68,6 +68,22 @@ export default defineConfig(
     }
   },
 
+  // API: database calls are async, so a promise left without `await` is a silent bug.
+  {
+    files: ['apps/api/src/**/*.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname
+      }
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error'
+    }
+  },
+
   // Disable formatting-related ESLint rules last
   prettier,
   svelte.configs.prettier

@@ -157,7 +157,7 @@ const chatQuestionSchema = z.object({
 });
 
 export interface AiServiceOptions {
-  getApiKey: (provider: AiProvider) => string;
+  getApiKey: (provider: AiProvider) => string | Promise<string>;
   baseUrls: Readonly<Record<AiProvider, string>>;
   clientFactory?: (apiKey: string, baseUrl: string) => ChatClient;
   /** Clock for the reference date sent with assessments; defaults to the system clock. */

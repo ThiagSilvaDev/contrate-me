@@ -82,14 +82,16 @@ export class DocumentService {
     onProgress?: (event: GenerateProgressEvent) => void
   ): Promise<GenerateApplicationResult> {
     const { db, config } = this.deps;
-    const row = requireApplicationRow(db, id);
+    const row = await requireApplicationRow(db, id);
     const plan = parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
     if (!plan) {
       throw new HttpError(400, 'Aprove um plano de revisão antes de gerar o currículo.');
     }
 
-    const sectionOrder = plan.sectionOrder?.length ? plan.sectionOrder : getDefaultSectionOrder(db);
-    const tailoredData = buildResumeDataFromPlan(getFullProfile(db), plan);
+    const sectionOrder = plan.sectionOrder?.length
+      ? plan.sectionOrder
+      : await getDefaultSectionOrder(db);
+    const tailoredData = buildResumeDataFromPlan(await getFullProfile(db), plan);
     const planHash = applicationRepo.planHash(row.tailoringPlanJson);
     // An explicit layout wins; otherwise Normal, switching to Compacto past one page.
     const fixed = input.densityPreset;
@@ -133,7 +135,7 @@ export class DocumentService {
 
     let application: ApplicationDetail;
     try {
-      const updated = applicationRepo.updateById(db, id, {
+      const updated = await applicationRepo.updateById(db, id, {
         tailoredDataJson: JSON.stringify(tailoredData),
         docxPath,
         docxPlanHash: planHash,
@@ -188,15 +190,15 @@ export class DocumentService {
    * between writing a file and storing its path, into the artifacts trash folder.
    * Meant for startup, when nothing generates. See `sweepOrphanArtifacts` for the safeguards.
    */
-  sweepOrphans(): Promise<SweepResult> {
+  async sweepOrphans(): Promise<SweepResult> {
     const { db, config } = this.deps;
-    return sweepOrphanArtifacts(config.artifactsDir, applicationRepo.listArtifactPaths(db), {
-      hasApplications: applicationRepo.hasAny(db)
+    return sweepOrphanArtifacts(config.artifactsDir, await applicationRepo.listArtifactPaths(db), {
+      hasApplications: await applicationRepo.hasAny(db)
     });
   }
 
   async getDocxDownload(id: string): Promise<ResumeDownload> {
-    const row = requireApplicationRow(this.deps.db, id);
+    const row = await requireApplicationRow(this.deps.db, id);
     const buffer = row.docxPath ? await readArtifact(row.docxPath) : null;
     if (!buffer) {
       throw new HttpError(404, 'Documento Word ainda não foi gerado.');
@@ -205,7 +207,7 @@ export class DocumentService {
   }
 
   async getPdfDownload(id: string): Promise<ResumeDownload> {
-    const row = requireApplicationRow(this.deps.db, id);
+    const row = await requireApplicationRow(this.deps.db, id);
     if (!row.pdfPath) {
       throw new HttpError(404, 'PDF ainda não foi gerado.');
     }

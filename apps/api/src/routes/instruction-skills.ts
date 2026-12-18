@@ -38,7 +38,7 @@ export function registerInstructionSkillRoutes(
       request.body,
       'Envie um arquivo .md ou cole o conteúdo da skill.'
     );
-    return reply.code(201).send(service.import(input));
+    return reply.code(201).send(await service.import(input));
   });
 
   app.patch<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
@@ -51,7 +51,7 @@ export function registerInstructionSkillRoutes(
   });
 
   app.delete<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
-    service.remove(request.params.id);
+    await service.remove(request.params.id);
     return { ok: true };
   });
 }

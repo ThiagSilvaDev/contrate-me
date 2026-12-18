@@ -52,7 +52,10 @@ export function registerChatRoutes(
 
   app.get<{ Params: { id: string } }>('/api/applications/:id/chat', async (request) => {
     const activeTurnId = turns.activeFor(request.params.id);
-    return { ...chat.getThread(request.params.id), ...(activeTurnId ? { activeTurnId } : {}) };
+    return {
+      ...(await chat.getThread(request.params.id)),
+      ...(activeTurnId ? { activeTurnId } : {})
+    };
   });
 
   // Follows a running turn again, from its first event.
@@ -85,8 +88,8 @@ export function registerChatRoutes(
     );
     // Unknown applications and turns that cannot run fail as plain JSON before the stream opens.
     const { id } = request.params;
-    chat.getThread(id);
-    chat.assertCanRun(id, input);
+    await chat.getThread(id);
+    await chat.assertCanRun(id, input);
     const turnId = turns.start(
       reporting((emit, signal) => chat.runTurn(id, input, emit, signal)),
       { id: input.turnId, applicationId: id }

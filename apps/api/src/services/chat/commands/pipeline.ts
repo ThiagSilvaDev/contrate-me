@@ -21,10 +21,10 @@ export function openQuestions(questions: EvidenceQuestion[] | undefined): Eviden
   return (questions ?? []).filter(({ answer }) => !answer.trim());
 }
 
-export function postQuestions(turn: ChatTurn, questions: EvidenceQuestion[]): void {
-  turn.post({
+export async function postQuestions(turn: ChatTurn, questions: EvidenceQuestion[]): Promise<void> {
+  await turn.post({
     role: 'assistant',
-    text: questionsIntro(Boolean(turn.plan())),
+    text: questionsIntro(Boolean(await turn.plan())),
     cards: [questionsCard(questions)]
   });
 }
@@ -33,8 +33,8 @@ export function postQuestions(turn: ChatTurn, questions: EvidenceQuestion[]): vo
 export async function continuePipeline(turn: ChatTurn): Promise<void> {
   const { applications, db } = turn.deps;
   const id = turn.applicationId;
-  let row = turn.row();
-  const messages = chatRepo.listMessages(db, id);
+  let row = await turn.row();
+  const messages = await chatRepo.listMessages(db, id);
 
   const analysis = requireJobAnalysis(row);
   if (!hasCard(messages, 'job')) {
@@ -45,7 +45,7 @@ export async function continuePipeline(turn: ChatTurn): Promise<void> {
       : storedFit
         ? ''
         : 'Agora vou comparar com o seu Perfil mestre.';
-    turn.post({
+    await turn.post({
       role: 'assistant',
       text: jobReadText(analysis.title, analysis.company, next),
       cards: [{ kind: 'job', analysis }, ...(storedFit ? [fitCard(storedFit)] : [])]
@@ -57,9 +57,9 @@ export async function continuePipeline(turn: ChatTurn): Promise<void> {
     const detail = await applications.assessFit(id, turn.model);
     // The stage is already stored, so its card is posted even if the user stopped.
     const fit = detail.fitAssessment!;
-    turn.post({ role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
+    await turn.post({ role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
     turn.check();
-    row = turn.row();
+    row = await turn.row();
   }
 
   if (rowPlan(row)) return;
@@ -72,7 +72,7 @@ export async function continuePipeline(turn: ChatTurn): Promise<void> {
   }
   const open = openQuestions(questions);
   if (open.length && !hasCard(messages, 'questions')) {
-    postQuestions(turn, open);
+    await postQuestions(turn, open);
     return;
   }
   turn.check();
@@ -84,12 +84,12 @@ export async function draft(turn: ChatTurn): Promise<void> {
   const { applications, db } = turn.deps;
   const id = turn.applicationId;
   turn.status('drafting', STATUS.drafting);
-  const basedOn = turn.row().tailoringPlanJson;
+  const basedOn = (await turn.row()).tailoringPlanJson;
   const proposal = await applications.draftProposal(id, turn.model);
   turn.check();
   const { plan } = proposal;
-  const changes = turn.store.planChanges(id, basePlan(getFullProfile(db)), plan);
-  turn.store.storePlan(
+  const changes = await turn.store.planChanges(id, basePlan(await getFullProfile(db)), plan);
+  await turn.store.storePlan(
     turn,
     plan,
     { origin: 'ai', label: 'Primeiro rascunho', changeCount: changes.length },
@@ -98,7 +98,12 @@ export async function draft(turn: ChatTurn): Promise<void> {
       text: draftText(changes),
       cards: [{ kind: 'changes', ...checkpoints, draft: true, changes, rejected: [] }]
     }),
-    { save: () => applications.saveProposal(id, proposal), basedOn }
+    {
+      save: async () => {
+        await applications.saveProposal(id, proposal);
+      },
+      basedOn
+    }
   );
 }
 
@@ -107,11 +112,11 @@ export async function reassess(turn: ChatTurn): Promise<void> {
   const detail = await turn.deps.applications.assessFit(turn.applicationId, turn.model);
   // Already stored, so its card is posted even if the user stopped.
   const fit = detail.fitAssessment!;
-  turn.post({ role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
+  await turn.post({ role: 'assistant', text: fitText(fit), cards: [fitCard(fit)] });
 }
 
 export async function askQuestions(turn: ChatTurn): Promise<void> {
-  if (!rowFit(turn.row())) return continuePipeline(turn);
+  if (!rowFit(await turn.row())) return continuePipeline(turn);
   turn.status('questions', STATUS.questions);
   const detail = await turn.deps.applications.generateEvidenceQuestions(
     turn.applicationId,
@@ -119,8 +124,8 @@ export async function askQuestions(turn: ChatTurn): Promise<void> {
   );
   const open = openQuestions(detail.evidenceQuestions?.questions);
   if (open.length) {
-    postQuestions(turn, open);
+    await postQuestions(turn, open);
     return;
   }
-  turn.post({ role: 'assistant', text: NO_MORE_QUESTIONS_MESSAGE });
+  await turn.post({ role: 'assistant', text: NO_MORE_QUESTIONS_MESSAGE });
 }

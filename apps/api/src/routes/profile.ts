@@ -33,7 +33,7 @@ function registerProfileCollectionCrud<K extends ProfileCollectionKey>(
 
   app.post(path, async (request, reply) => {
     const input = parseBodyOrThrow(schema, request.body, invalidMessage);
-    return reply.code(201).send(service.create(key, input));
+    return reply.code(201).send(await service.create(key, input));
   });
 
   app.put<{ Params: { id: string } }>(`${path}/:id`, async (request) => {
@@ -59,7 +59,7 @@ export function registerProfileRoutes(app: FastifyInstance, service: ProfileServ
   // TEMPORARY scaffolding for the SQLite -> Postgres migration: download and restore a
   // database-agnostic backup of the Master Profile. Remove once the migration is done.
   app.get('/api/profile/backup', async (_request, reply) => {
-    const backup = service.exportBackup();
+    const backup = await service.exportBackup();
     const fileName = `perfil-mestre-${backup.exportedAt.slice(0, 10)}.json`;
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')

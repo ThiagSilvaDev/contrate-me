@@ -19,6 +19,7 @@ import {
   type TailoringPlan
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
+import { firstRow } from '../db/transaction.js';
 import { applicationCheckpoints, applicationMessages } from '../db/schema.js';
 
 type MessageRow = typeof applicationMessages.$inferSelect;
@@ -70,43 +71,45 @@ function toCheckpoint(row: CheckpointRow): ChatCheckpoint {
   };
 }
 
-export function listMessages(db: AppDatabase, applicationId: string): ChatMessage[] {
-  return db
-    .select()
-    .from(applicationMessages)
-    .where(eq(applicationMessages.applicationId, applicationId))
-    .orderBy(asc(applicationMessages.seq))
-    .all()
-    .map(toMessage);
+export async function listMessages(db: AppDatabase, applicationId: string): Promise<ChatMessage[]> {
+  return (
+    await db
+      .select()
+      .from(applicationMessages)
+      .where(eq(applicationMessages.applicationId, applicationId))
+      .orderBy(asc(applicationMessages.seq))
+  ).map(toMessage);
 }
 
 /** The latest messages, oldest first: the window the model sees each turn. */
-export function recentMessages(
+export async function recentMessages(
   db: AppDatabase,
   applicationId: string,
   limit: number
-): ChatMessage[] {
-  return db
-    .select()
-    .from(applicationMessages)
-    .where(eq(applicationMessages.applicationId, applicationId))
-    .orderBy(desc(applicationMessages.seq))
-    .limit(limit)
-    .all()
+): Promise<ChatMessage[]> {
+  return (
+    await db
+      .select()
+      .from(applicationMessages)
+      .where(eq(applicationMessages.applicationId, applicationId))
+      .orderBy(desc(applicationMessages.seq))
+      .limit(limit)
+  )
     .reverse()
     .map(toMessage);
 }
 
-function nextSeq(
+async function nextSeq(
   db: AppDatabase,
   table: typeof applicationMessages | typeof applicationCheckpoints,
   applicationId: string
-): number {
-  const row = db
-    .select({ value: max(table.seq) })
-    .from(table)
-    .where(eq(table.applicationId, applicationId))
-    .get();
+): Promise<number> {
+  const row = firstRow(
+    await db
+      .select({ value: max(table.seq) })
+      .from(table)
+      .where(eq(table.applicationId, applicationId))
+  );
   return (row?.value ?? 0) + 1;
 }
 
@@ -120,38 +123,40 @@ export interface NewChatMessage {
   request?: ChatRequest;
 }
 
-export function insertMessage(
+export async function insertMessage(
   db: AppDatabase,
   applicationId: string,
   message: NewChatMessage
-): ChatMessage {
+): Promise<ChatMessage> {
   const id = crypto.randomUUID();
-  db.insert(applicationMessages)
-    .values({
-      id,
-      applicationId,
-      seq: nextSeq(db, applicationMessages, applicationId),
-      role: message.role,
-      text: message.text,
-      status: message.status ?? 'ok',
-      cardsJson: JSON.stringify(message.cards ?? []),
-      referencesJson: JSON.stringify(message.references ?? []),
-      requestJson: message.request ? JSON.stringify(message.request) : null,
-      createdAt: new Date().toISOString()
-    })
-    .run();
+  await db.insert(applicationMessages).values({
+    id,
+    applicationId,
+    seq: await nextSeq(db, applicationMessages, applicationId),
+    role: message.role,
+    text: message.text,
+    status: message.status ?? 'ok',
+    cardsJson: JSON.stringify(message.cards ?? []),
+    referencesJson: JSON.stringify(message.references ?? []),
+    requestJson: message.request ? JSON.stringify(message.request) : null,
+    createdAt: new Date().toISOString()
+  });
   return toMessage(
-    db.select().from(applicationMessages).where(eq(applicationMessages.id, id)).get()!
+    firstRow(await db.select().from(applicationMessages).where(eq(applicationMessages.id, id)))!
   );
 }
 
 /** What a stored message asked for; null for messages older than the guided chat. */
-export function messageRequest(db: AppDatabase, messageId: string): ChatRequest | null {
-  const row = db
-    .select({ requestJson: applicationMessages.requestJson })
-    .from(applicationMessages)
-    .where(eq(applicationMessages.id, messageId))
-    .get();
+export async function messageRequest(
+  db: AppDatabase,
+  messageId: string
+): Promise<ChatRequest | null> {
+  const row = firstRow(
+    await db
+      .select({ requestJson: applicationMessages.requestJson })
+      .from(applicationMessages)
+      .where(eq(applicationMessages.id, messageId))
+  );
   if (!row?.requestJson) return null;
   try {
     const parsed = ChatRequestSchema.safeParse(JSON.parse(row.requestJson));
@@ -161,50 +166,58 @@ export function messageRequest(db: AppDatabase, messageId: string): ChatRequest 
   }
 }
 
-export function updateMessageStatus(
+export async function updateMessageStatus(
   db: AppDatabase,
   messageId: string,
   status: ChatMessageStatus
-): void {
-  db.update(applicationMessages).set({ status }).where(eq(applicationMessages.id, messageId)).run();
+): Promise<void> {
+  await db.update(applicationMessages).set({ status }).where(eq(applicationMessages.id, messageId));
 }
 
-export function listCheckpoints(db: AppDatabase, applicationId: string): ChatCheckpoint[] {
-  return db
-    .select()
-    .from(applicationCheckpoints)
-    .where(eq(applicationCheckpoints.applicationId, applicationId))
-    .orderBy(asc(applicationCheckpoints.seq))
-    .all()
-    .map(toCheckpoint);
+export async function listCheckpoints(
+  db: AppDatabase,
+  applicationId: string
+): Promise<ChatCheckpoint[]> {
+  return (
+    await db
+      .select()
+      .from(applicationCheckpoints)
+      .where(eq(applicationCheckpoints.applicationId, applicationId))
+      .orderBy(asc(applicationCheckpoints.seq))
+  ).map(toCheckpoint);
 }
 
-export function latestCheckpoint(db: AppDatabase, applicationId: string): ChatCheckpoint | null {
-  const row = db
-    .select()
-    .from(applicationCheckpoints)
-    .where(eq(applicationCheckpoints.applicationId, applicationId))
-    .orderBy(desc(applicationCheckpoints.seq))
-    .limit(1)
-    .get();
+export async function latestCheckpoint(
+  db: AppDatabase,
+  applicationId: string
+): Promise<ChatCheckpoint | null> {
+  const row = firstRow(
+    await db
+      .select()
+      .from(applicationCheckpoints)
+      .where(eq(applicationCheckpoints.applicationId, applicationId))
+      .orderBy(desc(applicationCheckpoints.seq))
+      .limit(1)
+  );
   return row ? toCheckpoint(row) : null;
 }
 
-export function checkpointPlan(
+export async function checkpointPlan(
   db: AppDatabase,
   applicationId: string,
   checkpointId: string
-): TailoringPlan | null {
-  const row = db
-    .select()
-    .from(applicationCheckpoints)
-    .where(
-      and(
-        eq(applicationCheckpoints.id, checkpointId),
-        eq(applicationCheckpoints.applicationId, applicationId)
+): Promise<TailoringPlan | null> {
+  const row = firstRow(
+    await db
+      .select()
+      .from(applicationCheckpoints)
+      .where(
+        and(
+          eq(applicationCheckpoints.id, checkpointId),
+          eq(applicationCheckpoints.applicationId, applicationId)
+        )
       )
-    )
-    .get();
+  );
   if (!row) return null;
   try {
     const parsed = TailoringPlanSchema.safeParse(JSON.parse(row.planJson));
@@ -214,21 +227,22 @@ export function checkpointPlan(
   }
 }
 
-export function findCheckpoint(
+export async function findCheckpoint(
   db: AppDatabase,
   applicationId: string,
   checkpointId: string
-): ChatCheckpoint | null {
-  const row = db
-    .select()
-    .from(applicationCheckpoints)
-    .where(
-      and(
-        eq(applicationCheckpoints.id, checkpointId),
-        eq(applicationCheckpoints.applicationId, applicationId)
+): Promise<ChatCheckpoint | null> {
+  const row = firstRow(
+    await db
+      .select()
+      .from(applicationCheckpoints)
+      .where(
+        and(
+          eq(applicationCheckpoints.id, checkpointId),
+          eq(applicationCheckpoints.applicationId, applicationId)
+        )
       )
-    )
-    .get();
+  );
   return row ? toCheckpoint(row) : null;
 }
 
@@ -240,36 +254,34 @@ export interface NewCheckpoint {
   messageId?: string | null;
 }
 
-export function insertCheckpoint(
+export async function insertCheckpoint(
   db: AppDatabase,
   applicationId: string,
   checkpoint: NewCheckpoint
-): ChatCheckpoint {
+): Promise<ChatCheckpoint> {
   const id = crypto.randomUUID();
-  db.insert(applicationCheckpoints)
-    .values({
-      id,
-      applicationId,
-      messageId: checkpoint.messageId ?? null,
-      seq: nextSeq(db, applicationCheckpoints, applicationId),
-      origin: checkpoint.origin,
-      label: checkpoint.label,
-      changeCount: checkpoint.changeCount,
-      planJson: JSON.stringify(checkpoint.plan),
-      createdAt: new Date().toISOString()
-    })
-    .run();
-  return findCheckpoint(db, applicationId, id)!;
+  await db.insert(applicationCheckpoints).values({
+    id,
+    applicationId,
+    messageId: checkpoint.messageId ?? null,
+    seq: await nextSeq(db, applicationCheckpoints, applicationId),
+    origin: checkpoint.origin,
+    label: checkpoint.label,
+    changeCount: checkpoint.changeCount,
+    planJson: JSON.stringify(checkpoint.plan),
+    createdAt: new Date().toISOString()
+  });
+  return (await findCheckpoint(db, applicationId, id))!;
 }
 
 /** Links a checkpoint to the message that announced it (stored after the checkpoint). */
-export function linkCheckpointMessage(
+export async function linkCheckpointMessage(
   db: AppDatabase,
   checkpointId: string,
   messageId: string
-): void {
-  db.update(applicationCheckpoints)
+): Promise<void> {
+  await db
+    .update(applicationCheckpoints)
     .set({ messageId })
-    .where(eq(applicationCheckpoints.id, checkpointId))
-    .run();
+    .where(eq(applicationCheckpoints.id, checkpointId));
 }

@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ChatThread, ChatTurnEvent } from '@contrate-me/shared';
-import { listMessages } from '../../repositories/chat-repository.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
 import {
   createTestApp,
@@ -214,13 +213,18 @@ describe('Turns that ended or never existed', () => {
 
 describe('Closing the server with a turn running', () => {
   /** Records the stored messages at the moment the database closes. */
-  function messagesWhenDbCloses(): () => ChatMessage[] | undefined {
+  function messagesWhenDbCloses(): () => Array<Pick<ChatMessage, 'role' | 'status'>> | undefined {
     // Drizzle keeps the driver it wraps; the app's own type leaves it out.
     const sqlite = (ctx.db as typeof ctx.db & { $client: Database.Database }).$client;
     const close = sqlite.close.bind(sqlite);
-    let seen: ChatMessage[] | undefined;
+    let seen: Array<Pick<ChatMessage, 'role' | 'status'>> | undefined;
     vi.spyOn(sqlite, 'close').mockImplementation(() => {
-      seen = listMessages(ctx.db, id);
+      // Read synchronously: an awaited query would only run after the close.
+      seen = sqlite
+        .prepare(
+          'SELECT role, status FROM application_messages WHERE application_id = ? ORDER BY seq'
+        )
+        .all(id) as Array<Pick<ChatMessage, 'role' | 'status'>>;
       return close();
     });
     return () => seen;

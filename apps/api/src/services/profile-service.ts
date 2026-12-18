@@ -11,15 +11,16 @@ import type {
 } from '@contrate-me/shared';
 import { PROFILE_BACKUP_FORMAT_VERSION } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
+import { withTransaction } from '../db/transaction.js';
 import { HttpError } from '../lib/http-error.js';
 import * as profileRepo from '../repositories/profile-repository.js';
 
 /** How one list section of the Master Profile is stored, and what a missing record is called. */
 interface ProfileCollection<I> {
   notFoundMessage: string;
-  create: (db: AppDatabase, input: I) => string;
-  update: (db: AppDatabase, id: string, input: I) => boolean;
-  remove: (db: AppDatabase, id: string) => boolean;
+  create: (db: AppDatabase, input: I) => Promise<string>;
+  update: (db: AppDatabase, id: string, input: I) => Promise<boolean>;
+  remove: (db: AppDatabase, id: string) => Promise<boolean>;
 }
 
 function collection<I>(config: ProfileCollection<I>): ProfileCollection<I> {
@@ -76,44 +77,47 @@ export type ProfileCollectionInput<K extends ProfileCollectionKey> =
 export class ProfileService {
   constructor(private readonly db: AppDatabase) {}
 
-  get(): FullProfile {
-    return profileRepo.getFullProfile(this.db);
+  async get(): Promise<FullProfile> {
+    return await profileRepo.getFullProfile(this.db);
   }
 
-  updateBasics(input: ProfileInput): FullProfile {
-    return this.change(() => profileRepo.updateBasicProfile(this.db, input));
+  async updateBasics(input: ProfileInput): Promise<FullProfile> {
+    return await this.change(() => profileRepo.updateBasicProfile(this.db, input));
   }
 
-  reorderSkillCategories(categoryIds: string[]): FullProfile {
-    return this.change(() => {
-      if (!profileRepo.reorderSkillCategories(this.db, categoryIds)) {
+  async reorderSkillCategories(categoryIds: string[]): Promise<FullProfile> {
+    return await this.change(async () => {
+      if (!(await profileRepo.reorderSkillCategories(this.db, categoryIds))) {
         throw new HttpError(400, 'Ordem de categorias inválida');
       }
     });
   }
 
-  create<K extends ProfileCollectionKey>(key: K, input: ProfileCollectionInput<K>): FullProfile {
+  async create<K extends ProfileCollectionKey>(
+    key: K,
+    input: ProfileCollectionInput<K>
+  ): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key] as ProfileCollection<ProfileCollectionInput<K>>;
-    return this.change(() => target.create(this.db, input));
+    return await this.change(() => target.create(this.db, input));
   }
 
-  update<K extends ProfileCollectionKey>(
+  async update<K extends ProfileCollectionKey>(
     key: K,
     id: string,
     input: ProfileCollectionInput<K>
-  ): FullProfile {
+  ): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key] as ProfileCollection<ProfileCollectionInput<K>>;
-    return this.change(() => {
-      if (!target.update(this.db, id, input)) {
+    return await this.change(async () => {
+      if (!(await target.update(this.db, id, input))) {
         throw new HttpError(404, target.notFoundMessage);
       }
     });
   }
 
-  remove(key: ProfileCollectionKey, id: string): FullProfile {
+  async remove(key: ProfileCollectionKey, id: string): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key];
-    return this.change(() => {
-      if (!target.remove(this.db, id)) {
+    return await this.change(async () => {
+      if (!(await target.remove(this.db, id))) {
         throw new HttpError(404, target.notFoundMessage);
       }
     });
@@ -123,8 +127,8 @@ export class ProfileService {
    * TEMPORARY scaffolding for the SQLite -> Postgres migration: the Master Profile as a
    * database-agnostic document, without record ids.
    */
-  exportBackup(): ProfileBackup {
-    const profile = this.get();
+  async exportBackup(): Promise<ProfileBackup> {
+    const profile = await this.get();
     const { id: _id, updatedAt: _updatedAt, ...basics } = profile.basics;
     return {
       formatVersion: PROFILE_BACKUP_FORMAT_VERSION,
@@ -153,24 +157,26 @@ export class ProfileService {
    * TEMPORARY scaffolding for the SQLite -> Postgres migration: replaces the whole Master
    * Profile with a backup in one transaction. Records get new ids.
    */
-  restoreBackup(backup: ProfileBackup): FullProfile {
-    return this.change(() => {
-      profileRepo.updateBasicProfile(this.db, backup.basics);
-      profileRepo.clearProfileSections(this.db);
-      for (const item of backup.experiences) profileRepo.createExperience(this.db, item);
-      for (const item of backup.projects) profileRepo.createProject(this.db, item);
-      for (const item of backup.educations) profileRepo.createEducation(this.db, item);
-      for (const item of backup.skillCategories) profileRepo.createSkillCategory(this.db, item);
-      for (const item of backup.certifications) profileRepo.createCertification(this.db, item);
-      for (const item of backup.languages) profileRepo.createLanguage(this.db, item);
+  async restoreBackup(backup: ProfileBackup): Promise<FullProfile> {
+    return await this.change(async () => {
+      await profileRepo.updateBasicProfile(this.db, backup.basics);
+      await profileRepo.clearProfileSections(this.db);
+      for (const item of backup.experiences) await profileRepo.createExperience(this.db, item);
+      for (const item of backup.projects) await profileRepo.createProject(this.db, item);
+      for (const item of backup.educations) await profileRepo.createEducation(this.db, item);
+      for (const item of backup.skillCategories)
+        await profileRepo.createSkillCategory(this.db, item);
+      for (const item of backup.certifications)
+        await profileRepo.createCertification(this.db, item);
+      for (const item of backup.languages) await profileRepo.createLanguage(this.db, item);
     });
   }
 
   /** Runs a write and reads the result atomically; a thrown error rolls the write back. */
-  private change(write: () => unknown): FullProfile {
-    return this.db.transaction(() => {
-      write();
-      return profileRepo.getFullProfile(this.db);
+  private async change(write: () => Promise<unknown>): Promise<FullProfile> {
+    return await withTransaction(this.db, async () => {
+      await write();
+      return await profileRepo.getFullProfile(this.db);
     });
   }
 }

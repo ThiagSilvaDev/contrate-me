@@ -211,7 +211,7 @@ export async function createTestApp(): Promise<TestAppContext> {
     buffer: Buffer.from('%PDF-1.4 test'),
     pageCount: 2
   }));
-  const { app, dbHandle } = buildApp({ config, ai, scraper, pdfExporter });
+  const { app, dbHandle } = await buildApp({ config, ai, scraper, pdfExporter });
   await app.ready();
   const applications = new ApplicationService({
     db: dbHandle.db,

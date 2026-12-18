@@ -28,7 +28,7 @@ describe('repositories and helpers', () => {
   let tempDir: string;
 
   beforeEach(async () => {
-    dbHandle = createDatabase(':memory:');
+    dbHandle = await createDatabase(':memory:');
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-unit-'));
   });
 
@@ -59,8 +59,8 @@ describe('repositories and helpers', () => {
     expect(parseJobAnalysis('{"title":""}')).toBeNull();
   });
 
-  it('rolls back createExperience and updateExperience atomically when a bullet write fails', () => {
-    expect(() =>
+  it('rolls back createExperience and updateExperience atomically when a bullet write fails', async () => {
+    await expect(
       createExperience(dbHandle.db, {
         company: 'Acme',
         role: 'Engineer',
@@ -74,11 +74,11 @@ describe('repositories and helpers', () => {
           { id: 'dup-bullet', content: 'Bullet duplicado', sortOrder: 1 }
         ]
       })
-    ).toThrow();
+    ).rejects.toThrow();
 
-    expect(getFullProfile(dbHandle.db).experiences).toHaveLength(0);
+    expect((await getFullProfile(dbHandle.db)).experiences).toHaveLength(0);
 
-    const expId = createExperience(dbHandle.db, {
+    const expId = await createExperience(dbHandle.db, {
       company: 'Original Co',
       role: 'Dev',
       location: '',
@@ -89,7 +89,7 @@ describe('repositories and helpers', () => {
       bullets: [{ id: 'b-1', content: 'Bullet intacto', sortOrder: 0 }]
     });
 
-    expect(() =>
+    await expect(
       updateExperience(dbHandle.db, expId, {
         company: 'Corrupted Co',
         role: 'Lead',
@@ -103,17 +103,17 @@ describe('repositories and helpers', () => {
           { id: 'dup-update', content: 'B', sortOrder: 1 }
         ]
       })
-    ).toThrow();
+    ).rejects.toThrow();
 
-    const profile = getFullProfile(dbHandle.db);
+    const profile = await getFullProfile(dbHandle.db);
     expect(profile.experiences).toHaveLength(1);
     expect(profile.experiences[0].company).toBe('Original Co');
     expect(profile.experiences[0].bullets).toHaveLength(1);
     expect(profile.experiences[0].bullets[0].content).toBe('Bullet intacto');
   });
 
-  it('rolls back createProject and updateProject atomically when a bullet write fails', () => {
-    expect(() =>
+  it('rolls back createProject and updateProject atomically when a bullet write fails', async () => {
+    await expect(
       createProject(dbHandle.db, {
         name: 'Projeto Falho',
         roleOrContext: '',
@@ -129,11 +129,11 @@ describe('repositories and helpers', () => {
           { id: 'dup-proj', content: 'Bullet 2', sortOrder: 1 }
         ]
       })
-    ).toThrow();
+    ).rejects.toThrow();
 
-    expect(getFullProfile(dbHandle.db).projects).toHaveLength(0);
+    expect((await getFullProfile(dbHandle.db)).projects).toHaveLength(0);
 
-    const projId = createProject(dbHandle.db, {
+    const projId = await createProject(dbHandle.db, {
       name: 'Projeto Bom',
       roleOrContext: '',
       url: '',
@@ -146,7 +146,7 @@ describe('repositories and helpers', () => {
       bullets: [{ id: 'pb-1', content: 'Bullet preservado', sortOrder: 0 }]
     });
 
-    expect(() =>
+    await expect(
       updateProject(dbHandle.db, projId, {
         name: 'Projeto Corrompido',
         roleOrContext: '',
@@ -162,9 +162,9 @@ describe('repositories and helpers', () => {
           { id: 'dup-pb', content: 'B', sortOrder: 1 }
         ]
       })
-    ).toThrow();
+    ).rejects.toThrow();
 
-    const profile = getFullProfile(dbHandle.db);
+    const profile = await getFullProfile(dbHandle.db);
     expect(profile.projects).toHaveLength(1);
     expect(profile.projects[0].name).toBe('Projeto Bom');
     expect(profile.projects[0].bullets).toHaveLength(1);

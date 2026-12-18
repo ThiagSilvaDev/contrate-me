@@ -317,10 +317,10 @@ describe('Profile routes', () => {
     expect(failed.statusCode).toBe(500);
     expect(failed.json()).toEqual({ error: expect.any(String) });
     expect(failed.json().error).not.toContain('internal detail');
-    expect(getFullProfile(ctx.db).languages).toEqual([]);
+    expect((await getFullProfile(ctx.db)).languages).toEqual([]);
   });
 
-  it('migrates legacy SQLite projects table without is_current column idempotently', () => {
+  it('migrates legacy SQLite projects table without is_current column idempotently', async () => {
     const legacyDbPath = path.join(ctx.tempArtifactsDir, 'legacy.sqlite');
     const rawSqlite = new Database(legacyDbPath);
     rawSqlite.exec(`
@@ -354,9 +354,9 @@ describe('Profile routes', () => {
     `);
     rawSqlite.close();
 
-    const firstOpen = createDatabase(legacyDbPath);
+    const firstOpen = await createDatabase(legacyDbPath);
     try {
-      const profile = getFullProfile(firstOpen.db);
+      const profile = await getFullProfile(firstOpen.db);
       expect(profile.projects).toHaveLength(1);
       expect(profile.projects[0].id).toBe('p-legacy');
       expect(profile.projects[0].isCurrent).toBe(false);
@@ -367,9 +367,9 @@ describe('Profile routes', () => {
     }
 
     // Re-opening also migrates databases created before condensation reports.
-    const secondOpen = createDatabase(legacyDbPath);
+    const secondOpen = await createDatabase(legacyDbPath);
     try {
-      const profile = getFullProfile(secondOpen.db);
+      const profile = await getFullProfile(secondOpen.db);
       expect(
         secondOpen.sqlite.prepare('SELECT condensation_changes_json FROM applications').all()
       ).toEqual([]);

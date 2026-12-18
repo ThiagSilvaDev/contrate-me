@@ -29,12 +29,12 @@ export class SettingsService {
     this.pdfHealth = cachedHealthCheck(deps.pdfHealth ?? (() => pdfExportHealth()));
   }
 
-  get(): SettingsResponse {
-    return getSettingsResponse(this.deps.db, this.deps.config);
+  async get(): Promise<SettingsResponse> {
+    return await getSettingsResponse(this.deps.db, this.deps.config);
   }
 
-  update(input: UpdateSettingsInput): SettingsResponse {
-    return updateSettings(this.deps.db, this.deps.config, input);
+  async update(input: UpdateSettingsInput): Promise<SettingsResponse> {
+    return await updateSettings(this.deps.db, this.deps.config, input);
   }
 
   /** The API answers while running; the database and the PDF converter are checked for real. */

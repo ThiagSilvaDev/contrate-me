@@ -78,9 +78,9 @@ export interface BuiltApp {
   dbHandle: DatabaseHandle;
 }
 
-export function buildApp(options: BuildAppOptions = {}): BuiltApp {
+export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const config = options.config ?? loadConfig();
-  const dbHandle = options.dbHandle ?? createDatabase(config.databasePath);
+  const dbHandle = options.dbHandle ?? (await createDatabase(config.databasePath));
   const scraper = options.scraper ?? new JobScraperService();
   const ai =
     options.ai ??

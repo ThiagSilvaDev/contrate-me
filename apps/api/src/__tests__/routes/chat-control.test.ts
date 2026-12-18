@@ -197,16 +197,18 @@ describe('Requirements the user corrects', () => {
     expect(told[0]!.text).toBe('Qual é a sua experiência com “TypeScript”?\nUsei por 3 anos.');
     expect(ctx.ai.proposeTailoring).not.toHaveBeenCalled();
     await declare('Usei por 4 anos.');
-    const declared = () =>
-      ctx.applications.getById(id).evidenceQuestions!.questions.filter((item) => item.declared);
-    expect(declared()).toEqual([
+    const declared = async () =>
+      (await ctx.applications.getById(id)).evidenceQuestions!.questions.filter(
+        (item) => item.declared
+      );
+    expect(await declared()).toEqual([
       expect.objectContaining({ answer: 'Usei por 4 anos.', requirementId: 'requirement-1' })
     ]);
     expect((await ctx.app.inject({ method: 'GET', url: '/api/profile' })).json()).toEqual(profile);
 
     // A new round of questions does not drop it.
     await ctx.applications.generateEvidenceQuestions(id, {});
-    expect(declared()).toHaveLength(1);
+    expect(await declared()).toHaveLength(1);
   });
 
   it('updates the résumé with a declared experience once there is a draft', async () => {
@@ -223,13 +225,13 @@ describe('Items the user picks by hand', () => {
 
   it('hides, shows and moves items as versions that can be undone', async () => {
     await propose(ctx.applications, id);
-    const plan = () => ctx.applications.getById(id).tailoringPlan as TailoringPlan;
-    const record = plan().experiences.find(({ bullets }) => bullets.length)!;
+    const plan = async () => (await ctx.applications.getById(id)).tailoringPlan as TailoringPlan;
+    const record = (await plan()).experiences.find(({ bullets }) => bullets.length)!;
     const bullet = record.bullets[0]!;
 
     const hidden = await items({ visibility: [{ itemId: bullet.id, included: false }] });
     expect(hidden.statusCode).toBe(200);
-    expect(plan().experiences.flatMap(({ bullets }) => bullets)).toContainEqual(
+    expect((await plan()).experiences.flatMap(({ bullets }) => bullets)).toContainEqual(
       expect.objectContaining({ id: bullet.id, included: false })
     );
     const body = hidden.json();
@@ -242,7 +244,7 @@ describe('Items the user picks by hand', () => {
     expect(undone.json().messages[0].cards[0].checkpointId).toBe(
       undone.json().checkpoints.at(-1).id
     );
-    expect(plan().experiences.flatMap(({ bullets }) => bullets)).toContainEqual(
+    expect((await plan()).experiences.flatMap(({ bullets }) => bullets)).toContainEqual(
       expect.objectContaining({ id: bullet.id, included: true })
     );
 

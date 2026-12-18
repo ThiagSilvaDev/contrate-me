@@ -10,7 +10,7 @@ export async function generate(turn: ChatTurn): Promise<void> {
     }
   });
   const { application } = result;
-  turn.post({
+  await turn.post({
     role: 'assistant',
     text: result.finalEvent.message,
     cards: [

@@ -6,11 +6,11 @@ import { turnContext } from './edit.js';
 export async function question(turn: ChatTurn, message: TurnMessage): Promise<void> {
   turn.status('thinking', STATUS.thinking);
   const { reply, suggestedEdit } = await turn.deps.ai.chatQuestion(
-    turnContext(turn, message),
+    await turnContext(turn, message),
     turn.model
   );
   turn.check();
-  turn.post({
+  await turn.post({
     role: 'assistant',
     text: reply,
     cards: suggestedEdit

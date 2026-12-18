@@ -93,9 +93,9 @@ function modelColumns(choice: ModelChoice): Pick<ApplicationRow, 'modelUsed' | '
 }
 
 /** The configured length goal, measured in the density this application last used. */
-export function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarget {
+export async function sizeTarget(db: AppDatabase, row: ApplicationRow): Promise<ResumeSizeTarget> {
   return {
-    targetPages: getTargetPages(db),
+    targetPages: await getTargetPages(db),
     densityPreset: row.densityPreset === 'compact' ? 'compact' : 'normal'
   };
 }
@@ -104,11 +104,11 @@ export function sizeTarget(db: AppDatabase, row: ApplicationRow): ResumeSizeTarg
  * Freezes the skills a new application uses. Without a choice it takes the enabled
  * skills, up to the per-application limit; an explicit list must name saved skills.
  */
-function chooseInstructionSkills(
+async function chooseInstructionSkills(
   db: AppDatabase,
   instructionSkillIds?: string[]
-): AppliedInstructionSkillSnapshot[] {
-  const saved = listInstructionSkills(db);
+): Promise<AppliedInstructionSkillSnapshot[]> {
+  const saved = await listInstructionSkills(db);
   const snapshot = ({ id, name, body }: AppliedInstructionSkillSnapshot) => ({ id, name, body });
   if (instructionSkillIds === undefined) {
     return saved
@@ -232,20 +232,23 @@ export class ApplicationService {
     });
   }
 
-  private requireRow(id: string): ApplicationRow {
-    return requireApplicationRow(this.deps.db, id);
+  private async requireRow(id: string): Promise<ApplicationRow> {
+    return await requireApplicationRow(this.deps.db, id);
   }
 
-  list(): ApplicationSummary[] {
-    return applicationRepo.listSummaries(this.deps.db);
+  async list(): Promise<ApplicationSummary[]> {
+    return await applicationRepo.listSummaries(this.deps.db);
   }
 
   analytics() {
     return applicationAnalytics(this.deps.db);
   }
 
-  updateTracking(id: string, status: ApplicationTrackingStatus): ApplicationTracking {
-    const row = this.requireRow(id);
+  async updateTracking(
+    id: string,
+    status: ApplicationTrackingStatus
+  ): Promise<ApplicationTracking> {
+    const row = await this.requireRow(id);
     const tracking = nextTracking(
       {
         status: row.status as ApplicationStatus,
@@ -263,12 +266,12 @@ export class ApplicationService {
       status,
       new Date().toISOString()
     );
-    applicationRepo.updateById(this.deps.db, id, tracking);
+    await applicationRepo.updateById(this.deps.db, id, tracking);
     return tracking;
   }
 
-  getById(id: string): ApplicationDetail {
-    const detail = applicationRepo.findDetailById(this.deps.db, id);
+  async getById(id: string): Promise<ApplicationDetail> {
+    const detail = await applicationRepo.findDetailById(this.deps.db, id);
     if (!detail) {
       throw new HttpError(404, APPLICATION_NOT_FOUND_MESSAGE);
     }
@@ -277,8 +280,8 @@ export class ApplicationService {
 
   async deleteById(id: string): Promise<void> {
     await this.artifactLocks.run(id, async () => {
-      const row = this.requireRow(id);
-      applicationRepo.deleteById(this.deps.db, id);
+      const row = await this.requireRow(id);
+      await applicationRepo.deleteById(this.deps.db, id);
       await Promise.all([deleteArtifact(row.pdfPath), deleteArtifact(row.docxPath)]);
     });
   }
@@ -286,9 +289,9 @@ export class ApplicationService {
   async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
     const { db, config, scraper, ai } = this.deps;
     // Resolved before any network call, so an invalid choice fails fast.
-    const skills = chooseInstructionSkills(db, input.instructionSkillIds);
+    const skills = await chooseInstructionSkills(db, input.instructionSkillIds);
 
-    const model = withDefaults(input, getEffectiveDefaultModel(db, config));
+    const model = withDefaults(input, await getEffectiveDefaultModel(db, config));
     let rawJobText = input.rawJobText;
     let jobUrl = input.jobUrl || null;
     if (jobUrl) {
@@ -315,7 +318,7 @@ export class ApplicationService {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    const created = applicationRepo.insert(db, {
+    const created = await applicationRepo.insert(db, {
       id,
       profileId: DEFAULT_PROFILE_ID,
       jobUrl,
@@ -346,44 +349,47 @@ export class ApplicationService {
     onAnalyzed: () => void = () => {}
   ): Promise<ApplicationDetail> {
     const { db, ai } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     assertJobText(jobText);
     const model = resolveModel(input, row);
     const analysis = await ai.analyzeJob(jobText, model);
     stopIfAborted();
     onAnalyzed();
-    const assessed = await ai.assessFit(getFullProfile(db), analysis, model);
+    const assessed = await ai.assessFit(await getFullProfile(db), analysis, model);
     stopIfAborted();
-    const updated = applicationRepo.updateById(db, id, {
+    const updated = (await applicationRepo.updateById(db, id, {
       jobTitle: analysis.title || row.jobTitle,
       companyName: analysis.company || row.companyName,
       rawJobText: jobText,
       jobAnalysisJson: JSON.stringify(analysis),
-      ...applicationRepo.fitColumns(carryFocus(assessed, rowFit(this.requireRow(id)))),
+      ...applicationRepo.fitColumns(carryFocus(assessed, rowFit(await this.requireRow(id)))),
       ...modelColumns(model),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 
   async assessFit(id: string, input: Partial<ModelChoice>): Promise<ApplicationDetail> {
     const { db, ai } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const model = resolveModel(input, row);
-    const assessed = await ai.assessFit(getFullProfile(db), jobAnalysis, model);
+    const assessed = await ai.assessFit(await getFullProfile(db), jobAnalysis, model);
     const fit = carryFocus(assessed, rowFit(row));
 
-    const updated = applicationRepo.updateById(db, row.id, {
+    const updated = (await applicationRepo.updateById(db, row.id, {
       ...applicationRepo.fitColumns(fit),
       ...modelColumns(model),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 
-  saveFitFocus(id: string, focus: Record<string, RequirementFocus>): ApplicationDetail {
-    const row = this.requireRow(id);
+  async saveFitFocus(
+    id: string,
+    focus: Record<string, RequirementFocus>
+  ): Promise<ApplicationDetail> {
+    const row = await this.requireRow(id);
     const fit = rowFit(row);
     if (!fit) {
       throw new HttpError(400, 'Faça o diagnóstico da vaga antes de definir o foco.');
@@ -395,10 +401,10 @@ export class ApplicationService {
         focus: focus[item.id] ?? item.focus
       }))
     };
-    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
       fitAssessmentJson: JSON.stringify(next),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 
@@ -407,16 +413,21 @@ export class ApplicationService {
     input: Partial<ModelChoice>
   ): Promise<ApplicationDetail> {
     const { db, ai } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const fit = rowFit(row);
     if (!fit) {
       throw new HttpError(400, 'Faça o diagnóstico da vaga antes de gerar perguntas.');
     }
     const model = resolveModel(input, row);
-    const questions = await ai.askEvidenceQuestions(getFullProfile(db), jobAnalysis, fit, model);
+    const questions = await ai.askEvidenceQuestions(
+      await getFullProfile(db),
+      jobAnalysis,
+      fit,
+      model
+    );
     // Answers saved while the model was running belong to the current row, not the stale one.
-    const current = this.requireRow(id);
+    const current = await this.requireRow(id);
     const set: EvidenceQuestionSet = {
       questions: carryQuestions(
         questions,
@@ -424,19 +435,19 @@ export class ApplicationService {
       ),
       generatedAt: new Date().toISOString()
     };
-    const updated = applicationRepo.updateById(db, row.id, {
+    const updated = (await applicationRepo.updateById(db, row.id, {
       evidenceQuestionsJson: JSON.stringify(set),
       ...modelColumns(model),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 
-  private updateEvidenceQuestion(
+  private async updateEvidenceQuestion(
     row: ApplicationRow,
     questionId: string,
     change: (question: EvidenceQuestion) => EvidenceQuestion
-  ): ApplicationDetail {
+  ): Promise<ApplicationDetail> {
     const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
     if (!set?.questions.some(({ id }) => id === questionId)) {
       throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
@@ -445,15 +456,19 @@ export class ApplicationService {
       ...set,
       questions: set.questions.map((item) => (item.id === questionId ? change(item) : item))
     };
-    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
       evidenceQuestionsJson: JSON.stringify(next),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 
-  saveEvidenceAnswer(id: string, questionId: string, answer: string): ApplicationDetail {
-    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => {
+  async saveEvidenceAnswer(
+    id: string,
+    questionId: string,
+    answer: string
+  ): Promise<ApplicationDetail> {
+    return this.updateEvidenceQuestion(await this.requireRow(id), questionId, (item) => {
       if (item.answer === answer) return item;
       // What came from another answer, in the suggestion or the profile, no longer matches it.
       const { suggestion: _stale, addedAt: _addedAt, addedAs: _addedAs, ...rest } = item;
@@ -465,8 +480,8 @@ export class ApplicationService {
    * The question behind an experience the user declares for a requirement the diagnosis
    * missed. Declaring the same requirement again reuses it, and so replaces the answer.
    */
-  declaredQuestion(id: string, requirementId: string): EvidenceQuestion {
-    const row = this.requireRow(id);
+  async declaredQuestion(id: string, requirementId: string): Promise<EvidenceQuestion> {
+    const row = await this.requireRow(id);
     const requirement = rowFit(row)?.requirements.find((item) => item.id === requirementId);
     const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
     if (!requirement || !set) {
@@ -485,7 +500,7 @@ export class ApplicationService {
       answer: '',
       declared: true
     };
-    applicationRepo.updateById(this.deps.db, id, {
+    await applicationRepo.updateById(this.deps.db, id, {
       evidenceQuestionsJson: JSON.stringify({
         ...set,
         questions: [...set.questions, declared]
@@ -505,7 +520,7 @@ export class ApplicationService {
     input: Partial<ModelChoice> & { answer: string }
   ): Promise<ApplicationDetail> {
     const { db, ai } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const question = applicationRepo
       .parseEvidenceQuestions(row.evidenceQuestionsJson)
@@ -515,7 +530,7 @@ export class ApplicationService {
     }
     const model = resolveModel(input, row);
     const suggestion = await ai.polishEvidenceAnswer(
-      getFullProfile(db),
+      await getFullProfile(db),
       jobAnalysis,
       question,
       input.answer,
@@ -523,7 +538,7 @@ export class ApplicationService {
       model
     );
     // Re-read: other answers may have been saved while the model was running.
-    return this.updateEvidenceQuestion(this.requireRow(id), questionId, (item) => {
+    return this.updateEvidenceQuestion(await this.requireRow(id), questionId, (item) => {
       const { addedAt, addedAs, ...rest } = item;
       const added = item.answer === input.answer && { addedAt, addedAs };
       return { ...rest, ...added, answer: input.answer, suggestion };
@@ -534,21 +549,21 @@ export class ApplicationService {
    * Writes the text the user confirmed (their answer, possibly polished by the
    * AI and edited) to the Master Profile, the only way an answer becomes evidence.
    */
-  addEvidenceAnswer(
+  async addEvidenceAnswer(
     id: string,
     questionId: string,
     input: AddEvidenceAnswerInput
-  ): EvidenceAnswerAddedResult {
+  ): Promise<EvidenceAnswerAddedResult> {
     const { db } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     const set = applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson);
     if (!set?.questions.some(({ id: itemId }) => itemId === questionId)) {
       throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
     }
     const added =
       input.target === 'bullet'
-        ? appendRecordBullet(db, input.recordId, input.text)
-        : appendSkill(db, input.categoryId, input.text);
+        ? await appendRecordBullet(db, input.recordId, input.text)
+        : await appendSkill(db, input.categoryId, input.text);
     if (!added) {
       throw new HttpError(
         404,
@@ -557,7 +572,7 @@ export class ApplicationService {
           : 'Categoria de habilidades não encontrada no Perfil mestre.'
       );
     }
-    const application = this.updateEvidenceQuestion(row, questionId, (item) => ({
+    const application = await this.updateEvidenceQuestion(row, questionId, (item) => ({
       ...item,
       addedAt: new Date().toISOString(),
       addedAs: {
@@ -566,23 +581,23 @@ export class ApplicationService {
         text: input.text.trim()
       }
     }));
-    return { application, profile: getFullProfile(db) };
+    return { application, profile: await getFullProfile(db) };
   }
 
   /** Writes a proposal without storing it: the chat first checks that nothing changed meanwhile. */
   async draftProposal(id: string, input: Partial<ModelChoice>): Promise<TailoringProposal> {
     const { db, ai } = this.deps;
-    const row = this.requireRow(id);
+    const row = await this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
 
     const model = resolveModel(input, row);
-    const fullProfile = getFullProfile(db);
+    const fullProfile = await getFullProfile(db);
     const plan = await ai.proposeTailoring(
       {
         profile: fullProfile,
         jobAnalysis,
         fit: rowFit(row) ?? undefined,
-        size: sizeTarget(db, row),
+        size: await sizeTarget(db, row),
         instructionSkills: rowInstructionSkills(row),
         answers: candidateAnswers(
           applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
@@ -593,31 +608,31 @@ export class ApplicationService {
     return { plan, model };
   }
 
-  saveProposal(id: string, { plan, model }: TailoringProposal): ApplicationDetail {
-    const row = this.requireRow(id);
+  async saveProposal(id: string, { plan, model }: TailoringProposal): Promise<ApplicationDetail> {
+    const row = await this.requireRow(id);
     const storedFit = rowFit(row);
     // Without a prior diagnosis the proposal assessed the requirements itself.
     const legacyFit = fitFromPlan(plan);
     const fit =
       storedFit ?? (legacyFit ? { ...legacyFit, assessedAt: new Date().toISOString() } : null);
 
-    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
       ...applicationRepo.planColumns(plan, fit),
       ...(fit && !storedFit ? { fitAssessmentJson: JSON.stringify(fit) } : {}),
       ...modelColumns(model),
       status: 'reviewing',
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
 
     return applicationRepo.toDetail(updated);
   }
 
-  saveTailoringPlan(id: string, plan: TailoringPlan): ApplicationDetail {
-    const row = this.requireRow(id);
-    const updated = applicationRepo.updateById(this.deps.db, row.id, {
+  async saveTailoringPlan(id: string, plan: TailoringPlan): Promise<ApplicationDetail> {
+    const row = await this.requireRow(id);
+    const updated = (await applicationRepo.updateById(this.deps.db, row.id, {
       ...applicationRepo.planColumns(plan, rowFit(row)),
       updatedAt: new Date().toISOString()
-    })!;
+    }))!;
     return applicationRepo.toDetail(updated);
   }
 

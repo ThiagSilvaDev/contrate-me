@@ -28,7 +28,7 @@ export const rejectedRewrites = (rejections: RewriteRejection[]): RetryFeedback 
 });
 
 export interface JsonCompletionOptions {
-  getApiKey: (provider: AiProvider) => string;
+  getApiKey: (provider: AiProvider) => string | Promise<string>;
   baseUrls: Readonly<Record<AiProvider, string>>;
   clientFactory: (apiKey: string, baseUrl: string) => ChatClient;
   logUsage: (usage: AiCallUsage) => void;
@@ -62,9 +62,9 @@ export interface JsonResult<T> {
 export class JsonCompletion {
   constructor(private readonly options: JsonCompletionOptions) {}
 
-  private client(provider: AiProvider): ChatClient {
+  private async client(provider: AiProvider): Promise<ChatClient> {
     const adapter = providerAdapter(provider);
-    const apiKey = this.options.getApiKey(provider).trim();
+    const apiKey = (await this.options.getApiKey(provider)).trim();
     if (!apiKey) {
       throw new HttpError(
         400,
@@ -86,7 +86,7 @@ export class JsonCompletion {
     const { logUsage, policy } = this.options;
     const model = stepModel(step, choice);
     const adapter = adapterFor(model.model);
-    const client = this.client(adapter.provider);
+    const client = await this.client(adapter.provider);
     const limits = adapter.thinks(model) ? policy.thinking : policy.direct;
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: systemPrompt },

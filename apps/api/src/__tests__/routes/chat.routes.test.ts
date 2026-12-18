@@ -345,7 +345,11 @@ describe('Chat routes', () => {
     const { id } = await startApplication();
     const url = `/api/applications/${id}/chat`;
     await send(url, { command: 'proceed' });
-    insertMessage(ctx.db, id, { role: 'user', text: 'encurte o resumo', status: 'interrupted' });
+    await insertMessage(ctx.db, id, {
+      role: 'user',
+      text: 'encurte o resumo',
+      status: 'interrupted'
+    });
     const retried = messagesOf(await send(url, { retry: true }));
     expect(cardsOf(retried, 'changes')).toEqual([]);
     expect(ctx.ai.chatQuestion).toHaveBeenCalledTimes(1);
@@ -742,7 +746,7 @@ describe('Chat service', () => {
         ai
       });
       const chat = new ChatService({ db: ctx.db, ai, applications });
-      const [initial] = chat.getThread(id).checkpoints;
+      const [initial] = (await chat.getThread(id)).checkpoints;
       const running = chat.runTurn(
         id,
         { text: 'encurte o resumo', intent: 'edit', references: [] },
@@ -751,8 +755,8 @@ describe('Chat service', () => {
       );
       await vi.waitFor(() => expect(ai.chatEdit).toHaveBeenCalled());
 
-      expect(() => chat.restore(id, initial!.id)).toThrow(/ainda está respondendo/);
-      expect(() => chat.manualEdit(id, { itemId: 'summary', text: 'x' })).toThrow(/ainda/);
+      await expect(chat.restore(id, initial!.id)).rejects.toThrow(/ainda está respondendo/);
+      await expect(chat.manualEdit(id, { itemId: 'summary', text: 'x' })).rejects.toThrow(/ainda/);
       await expect(
         chat.runTurn(
           id,
@@ -764,7 +768,7 @@ describe('Chat service', () => {
 
       release();
       await running;
-      expect(chat.restore(id, initial!.id).checkpoints.at(-1)?.origin).toBe('restore');
+      expect((await chat.restore(id, initial!.id)).checkpoints.at(-1)?.origin).toBe('restore');
     } finally {
       await ctx.cleanup();
     }
@@ -807,12 +811,12 @@ describe('Chat service', () => {
         controller.signal
       );
 
-      const stored = chat.getThread(id);
+      const stored = await chat.getThread(id);
       expect(stored.messages).toEqual([
         expect.objectContaining({ role: 'user', status: 'interrupted' })
       ]);
       expect(stored.checkpoints.map(({ origin }) => origin)).toEqual(['initial']);
-      expect(applications.getById(id).tailoringPlan?.summary.finalText).not.toBe(
+      expect((await applications.getById(id)).tailoringPlan?.summary.finalText).not.toBe(
         'Resumo encurtado.'
       );
       expect(events.some(({ type }) => type === 'done')).toBe(false);
@@ -869,7 +873,9 @@ describe('Chat service', () => {
 
       expect(create).toHaveBeenCalledTimes(1);
       expect(() => chat.assertIdle(id)).not.toThrow();
-      expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['interrupted']);
+      expect((await chat.getThread(id)).messages.map(({ status }) => status)).toEqual([
+        'interrupted'
+      ]);
     } finally {
       await ctx.cleanup();
     }
@@ -917,7 +923,7 @@ describe('Chat service', () => {
       );
 
       expect(ai.polishEvidenceAnswer).toHaveBeenCalled();
-      const stored = applications.getById(id).evidenceQuestions!.questions;
+      const stored = (await applications.getById(id)).evidenceQuestions!.questions;
       expect(stored.every(({ answer }) => answer === '')).toBe(true);
     } finally {
       await ctx.cleanup();
@@ -963,7 +969,7 @@ describe('Chat service', () => {
         controller.signal
       );
       expect(events.map(({ type }) => type)).toEqual(['status']);
-      expect(applications.list()).toEqual([]);
+      expect(await applications.list()).toEqual([]);
     } finally {
       await ctx.cleanup();
     }
@@ -984,7 +990,7 @@ describe('Chat service', () => {
         controller.signal
       );
       expect(ctx.ai.analyzeJob).not.toHaveBeenCalled();
-      expect(applications.list()).toEqual([]);
+      expect(await applications.list()).toEqual([]);
     } finally {
       await ctx.cleanup();
     }
@@ -998,14 +1004,20 @@ describe('Chat service', () => {
       const answer = vi.mocked(ctx.ai.chatQuestion).getMockImplementation()!;
       const { chat } = chatWith(ctx, {
         chatQuestion: async (...args) => {
-          statuses.push(chat.getThread(id).messages.map(({ status }) => status));
+          statuses.push((await chat.getThread(id)).messages.map(({ status }) => status));
           return answer(...args);
         }
       });
       const id = await drafted(ctx);
-      insertMessage(ctx.db, id, { role: 'user', text: 'Oi?', request: { intent: 'question' } });
+      await insertMessage(ctx.db, id, {
+        role: 'user',
+        text: 'Oi?',
+        request: { intent: 'question' }
+      });
       for (let i = 0; i < 2; i++) {
-        expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['interrupted']);
+        expect((await chat.getThread(id)).messages.map(({ status }) => status)).toEqual([
+          'interrupted'
+        ]);
       }
       await chat.runTurn(
         id,
@@ -1014,7 +1026,7 @@ describe('Chat service', () => {
         new AbortController().signal
       );
       expect(statuses).toEqual([['ok']]);
-      expect(chat.getThread(id).messages.map(({ status }) => status)).toEqual(['ok', 'ok']);
+      expect((await chat.getThread(id)).messages.map(({ status }) => status)).toEqual(['ok', 'ok']);
     } finally {
       await ctx.cleanup();
     }
@@ -1024,9 +1036,9 @@ describe('Chat service', () => {
     const ctx = await createTestApp();
     try {
       const id = await drafted(ctx);
-      const change = (summary: string) => {
-        const plan = applications.getById(id).tailoringPlan ?? draftedPlan;
-        applications.saveTailoringPlan(id, {
+      const change = async (summary: string) => {
+        const plan = (await applications.getById(id)).tailoringPlan ?? draftedPlan;
+        await applications.saveTailoringPlan(id, {
           ...plan,
           summary: { ...plan.summary, finalText: summary }
         });
@@ -1035,15 +1047,15 @@ describe('Chat service', () => {
       const propose = vi.mocked(ctx.ai.proposeTailoring).getMockImplementation()!;
       const { chat, applications } = chatWith(ctx, {
         chatEdit: async (...args) => {
-          change('Mudou no meio.');
+          await change('Mudou no meio.');
           return edit(...args);
         },
         proposeTailoring: async (...args) => {
-          change('Mudou no rascunho.');
+          await change('Mudou no rascunho.');
           return propose(...args);
         }
       });
-      const draftedPlan = applications.getById(id).tailoringPlan!;
+      const draftedPlan = (await applications.getById(id)).tailoringPlan!;
       const run = async (input: Parameters<ChatService['runTurn']>[1]) => {
         const events: ChatTurnEvent[] = [];
         await chat.runTurn(id, input, (event) => events.push(event), new AbortController().signal);
@@ -1054,11 +1066,15 @@ describe('Chat service', () => {
       ];
 
       expect(await run({ text: 'encurte', intent: 'edit', references: [] })).toEqual(refused);
-      expect(applications.getById(id).tailoringPlan?.summary.finalText).toBe('Mudou no meio.');
+      expect((await applications.getById(id)).tailoringPlan?.summary.finalText).toBe(
+        'Mudou no meio.'
+      );
 
-      updateById(ctx.db, id, { tailoringPlanJson: null });
+      await updateById(ctx.db, id, { tailoringPlanJson: null });
       expect(await run({ text: '', command: 'proceed', references: [] })).toEqual(refused);
-      expect(applications.getById(id).tailoringPlan?.summary.finalText).toBe('Mudou no rascunho.');
+      expect((await applications.getById(id)).tailoringPlan?.summary.finalText).toBe(
+        'Mudou no rascunho.'
+      );
     } finally {
       await ctx.cleanup();
     }

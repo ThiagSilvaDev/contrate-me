@@ -270,14 +270,14 @@ describe('evidence questions routes', () => {
     expect(call[2].requirements.map(({ id }) => id)).toEqual(['requirement-1', 'requirement-2']);
     expect(call[3]).toEqual({ model: 'deepseek-flash', reasoning: 'high' });
 
-    ctx.applications.saveEvidenceAnswer(
+    await ctx.applications.saveEvidenceAnswer(
       idOf(path),
       'question-1',
       'Sim, na Acme para empacotar as APIs.'
     );
-    expect(() => ctx.applications.saveEvidenceAnswer(idOf(path), 'question-9', 'x')).toThrow(
-      expect.objectContaining({ statusCode: 404 })
-    );
+    await expect(
+      ctx.applications.saveEvidenceAnswer(idOf(path), 'question-9', 'x')
+    ).rejects.toThrow(expect.objectContaining({ statusCode: 404 }));
 
     const reloaded = await ctx.app.inject({ method: 'GET', url: path });
     expect(reloaded.json().evidenceQuestions.questions[0]).toMatchObject({
@@ -387,7 +387,7 @@ describe('evidence questions routes', () => {
     );
 
     // Changing the answer drops the suggestion made from the old one.
-    const edited = ctx.applications.saveEvidenceAnswer(
+    const edited = await ctx.applications.saveEvidenceAnswer(
       idOf(path),
       'question-2',
       'Cerca de 20 mil usuários por dia.'

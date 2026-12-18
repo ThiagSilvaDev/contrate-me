@@ -25,13 +25,12 @@ export async function saveAnswers(turn: ChatTurn, answers: ChatAnswer[]): Promis
   if (!answers.length) return [];
   const { applications, db, logError } = turn.deps;
   const id = turn.applicationId;
-  const questions = turn.questions();
+  const questions = await turn.questions();
   assertCurrentQuestions(questions, answers);
   const byId = new Map(questions.map((question) => [question.id, question]));
   const suggestionKey = (questionId: string, text: string) => `${questionId}:${text}`;
   const shown = new Set(
-    chatRepo
-      .listMessages(db, id)
+    (await chatRepo.listMessages(db, id))
       .flatMap(({ cards }) => cards)
       .flatMap((card) =>
         card.kind === 'profile_suggestion'
@@ -46,7 +45,7 @@ export async function saveAnswers(turn: ChatTurn, answers: ChatAnswer[]): Promis
     async ({ questionId, answer }) => {
       const stored = byId.get(questionId)!;
       if (stored.answer === answer && stored.suggestion) {
-        return { questionId, detail: applications.getById(id) };
+        return { questionId, detail: await applications.getById(id) };
       }
       try {
         const detail = await applications.polishEvidenceAnswer(id, questionId, {
@@ -58,14 +57,14 @@ export async function saveAnswers(turn: ChatTurn, answers: ChatAnswer[]): Promis
         turn.check();
         logError?.(err);
         // The answer still counts for this application even without a suggestion.
-        applications.saveEvidenceAnswer(id, questionId, answer);
+        await applications.saveEvidenceAnswer(id, questionId, answer);
         return null;
       }
     }
   );
   turn.check();
   const unpolished = polished.filter((item) => !item).length;
-  if (unpolished) turn.post({ role: 'note', text: unpolishedNote(unpolished) });
+  if (unpolished) await turn.post({ role: 'note', text: unpolishedNote(unpolished) });
   return polished.flatMap((item) => {
     if (!item) return [];
     const question = item.detail.evidenceQuestions?.questions.find(

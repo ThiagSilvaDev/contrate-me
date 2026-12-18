@@ -53,21 +53,21 @@ export class ChatTurn {
     readonly emit: ChatEmit
   ) {}
 
-  row(): ApplicationRow {
-    return this.store.requireRow(this.applicationId);
+  async row(): Promise<ApplicationRow> {
+    return await this.store.requireRow(this.applicationId);
   }
 
-  plan(): TailoringPlan | null {
-    return rowPlan(this.row());
+  async plan(): Promise<TailoringPlan | null> {
+    return rowPlan(await this.row());
   }
 
-  questions(): EvidenceQuestion[] {
-    return rowQuestions(this.row());
+  async questions(): Promise<EvidenceQuestion[]> {
+    return rowQuestions(await this.row());
   }
 
   /** Stores a message and streams it. */
-  post(message: NewChatMessage): ChatMessage {
-    const stored = chatRepo.insertMessage(this.deps.db, this.applicationId, message);
+  async post(message: NewChatMessage): Promise<ChatMessage> {
+    const stored = await chatRepo.insertMessage(this.deps.db, this.applicationId, message);
     this.emit({ type: 'message', message: stored });
     return stored;
   }

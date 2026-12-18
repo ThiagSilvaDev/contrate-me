@@ -24,6 +24,7 @@ import {
   skillCategories
 } from '../db/schema.js';
 import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
+import { firstRow, withTransaction } from '../db/transaction.js';
 import { safeParseStringArray } from '../lib/json.js';
 
 function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
@@ -60,75 +61,67 @@ function toProjectColumns({ bullets: _bullets, techStack, ...fields }: ProjectIn
   };
 }
 
-function readDefaultProfileRow(db: AppDatabase) {
-  return db.select().from(profiles).where(eq(profiles.id, DEFAULT_PROFILE_ID)).get();
+async function readDefaultProfileRow(db: AppDatabase) {
+  return firstRow(await db.select().from(profiles).where(eq(profiles.id, DEFAULT_PROFILE_ID)));
 }
 
-export function getFullProfile(db: AppDatabase): FullProfile {
+export async function getFullProfile(db: AppDatabase): Promise<Promise<FullProfile>> {
   // `createDatabase` creates the default profile; this only heals a database edited by hand.
-  let profileRow = readDefaultProfileRow(db);
+  let profileRow = await readDefaultProfileRow(db);
   if (!profileRow) {
-    ensureDefaultRecords(db);
-    profileRow = readDefaultProfileRow(db)!;
+    await ensureDefaultRecords(db);
+    profileRow = (await readDefaultProfileRow(db))!;
   }
 
-  const expRows = db
+  const expRows = await db
     .select()
     .from(experiences)
     .where(eq(experiences.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(experiences.sortOrder))
-    .all();
+    .orderBy(asc(experiences.sortOrder));
 
-  const expBulletRows = db
+  const expBulletRows = await db
     .select()
     .from(experienceBullets)
-    .orderBy(asc(experienceBullets.sortOrder))
-    .all();
+    .orderBy(asc(experienceBullets.sortOrder));
 
   const expBulletsByExp = groupBy(expBulletRows, (row) => row.experienceId);
 
-  const projRows = db
+  const projRows = await db
     .select()
     .from(projects)
     .where(eq(projects.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(projects.sortOrder))
-    .all();
+    .orderBy(asc(projects.sortOrder));
 
-  const projBulletRows = db
+  const projBulletRows = await db
     .select()
     .from(projectBullets)
-    .orderBy(asc(projectBullets.sortOrder))
-    .all();
+    .orderBy(asc(projectBullets.sortOrder));
 
   const projBulletsByProj = groupBy(projBulletRows, (row) => row.projectId);
 
-  const eduRows = db
+  const eduRows = await db
     .select()
     .from(educations)
     .where(eq(educations.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(educations.sortOrder))
-    .all();
+    .orderBy(asc(educations.sortOrder));
 
-  const skillRows = db
+  const skillRows = await db
     .select()
     .from(skillCategories)
     .where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(skillCategories.sortOrder))
-    .all();
+    .orderBy(asc(skillCategories.sortOrder));
 
-  const certRows = db
+  const certRows = await db
     .select()
     .from(certifications)
     .where(eq(certifications.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(certifications.sortOrder))
-    .all();
+    .orderBy(asc(certifications.sortOrder));
 
-  const langRows = db
+  const langRows = await db
     .select()
     .from(languages)
     .where(eq(languages.profileId, DEFAULT_PROFILE_ID))
-    .orderBy(asc(languages.sortOrder))
-    .all();
+    .orderBy(asc(languages.sortOrder));
 
   return {
     basics: {
@@ -217,53 +210,51 @@ export function getFullProfile(db: AppDatabase): FullProfile {
   };
 }
 
-export function updateBasicProfile(db: AppDatabase, input: ProfileInput): void {
-  db.update(profiles)
+export async function updateBasicProfile(db: AppDatabase, input: ProfileInput): Promise<void> {
+  await db
+    .update(profiles)
     .set({
       ...input,
       updatedAt: new Date().toISOString()
     })
-    .where(eq(profiles.id, DEFAULT_PROFILE_ID))
-    .run();
+    .where(eq(profiles.id, DEFAULT_PROFILE_ID));
 }
 
-export function createExperience(db: AppDatabase, input: ExperienceInput): string {
+export async function createExperience(db: AppDatabase, input: ExperienceInput): Promise<string> {
   const expId = crypto.randomUUID();
   const { bullets, ...expData } = input;
 
-  db.transaction((tx) => {
-    tx.insert(experiences)
-      .values({
-        id: expId,
-        profileId: DEFAULT_PROFILE_ID,
-        ...expData
-      })
-      .run();
+  await withTransaction(db, async () => {
+    await db.insert(experiences).values({
+      id: expId,
+      profileId: DEFAULT_PROFILE_ID,
+      ...expData
+    });
 
     for (const row of toBulletRows(bullets)) {
-      tx.insert(experienceBullets)
-        .values({ ...row, experienceId: expId })
-        .run();
+      await db.insert(experienceBullets).values({ ...row, experienceId: expId });
     }
   });
 
   return expId;
 }
 
-export function updateExperience(db: AppDatabase, id: string, input: ExperienceInput): boolean {
+export async function updateExperience(
+  db: AppDatabase,
+  id: string,
+  input: ExperienceInput
+): Promise<boolean> {
   const { bullets, ...expData } = input;
 
-  return db.transaction((tx) => {
-    const existing = tx.select().from(experiences).where(eq(experiences.id, id)).get();
+  return withTransaction(db, async () => {
+    const existing = firstRow(await db.select().from(experiences).where(eq(experiences.id, id)));
     if (!existing) return false;
 
-    tx.update(experiences).set(expData).where(eq(experiences.id, id)).run();
+    await db.update(experiences).set(expData).where(eq(experiences.id, id));
 
-    tx.delete(experienceBullets).where(eq(experienceBullets.experienceId, id)).run();
+    await db.delete(experienceBullets).where(eq(experienceBullets.experienceId, id));
     for (const row of toBulletRows(bullets)) {
-      tx.insert(experienceBullets)
-        .values({ ...row, experienceId: id })
-        .run();
+      await db.insert(experienceBullets).values({ ...row, experienceId: id });
     }
 
     return true;
@@ -271,41 +262,41 @@ export function updateExperience(db: AppDatabase, id: string, input: ExperienceI
 }
 
 /** False when no such record exists. */
-export function deleteExperience(db: AppDatabase, id: string): boolean {
-  return db.delete(experiences).where(eq(experiences.id, id)).run().changes > 0;
+export async function deleteExperience(db: AppDatabase, id: string): Promise<boolean> {
+  return (await db.delete(experiences).where(eq(experiences.id, id)).returning()).length > 0;
 }
 
-export function createProject(db: AppDatabase, input: ProjectInput): string {
+export async function createProject(db: AppDatabase, input: ProjectInput): Promise<string> {
   const projId = crypto.randomUUID();
 
-  db.transaction((tx) => {
-    tx.insert(projects)
-      .values({ id: projId, profileId: DEFAULT_PROFILE_ID, ...toProjectColumns(input) })
-      .run();
+  await withTransaction(db, async () => {
+    await db
+      .insert(projects)
+      .values({ id: projId, profileId: DEFAULT_PROFILE_ID, ...toProjectColumns(input) });
 
     for (const row of toBulletRows(input.bullets)) {
-      tx.insert(projectBullets)
-        .values({ ...row, projectId: projId })
-        .run();
+      await db.insert(projectBullets).values({ ...row, projectId: projId });
     }
   });
 
   return projId;
 }
 
-export function updateProject(db: AppDatabase, id: string, input: ProjectInput): boolean {
-  return db.transaction((tx) => {
-    const existing = tx.select().from(projects).where(eq(projects.id, id)).get();
+export async function updateProject(
+  db: AppDatabase,
+  id: string,
+  input: ProjectInput
+): Promise<boolean> {
+  return withTransaction(db, async () => {
+    const existing = firstRow(await db.select().from(projects).where(eq(projects.id, id)));
     if (!existing) return false;
 
-    tx.update(projects).set(toProjectColumns(input)).where(eq(projects.id, id)).run();
+    await db.update(projects).set(toProjectColumns(input)).where(eq(projects.id, id));
 
     // Bullets are replaced wholesale; ids the client sends are preserved.
-    tx.delete(projectBullets).where(eq(projectBullets.projectId, id)).run();
+    await db.delete(projectBullets).where(eq(projectBullets.projectId, id));
     for (const row of toBulletRows(input.bullets)) {
-      tx.insert(projectBullets)
-        .values({ ...row, projectId: id })
-        .run();
+      await db.insert(projectBullets).values({ ...row, projectId: id });
     }
 
     return true;
@@ -313,65 +304,70 @@ export function updateProject(db: AppDatabase, id: string, input: ProjectInput):
 }
 
 /** False when no such record exists. */
-export function deleteProject(db: AppDatabase, id: string): boolean {
-  return db.delete(projects).where(eq(projects.id, id)).run().changes > 0;
+export async function deleteProject(db: AppDatabase, id: string): Promise<boolean> {
+  return (await db.delete(projects).where(eq(projects.id, id)).returning()).length > 0;
 }
 
-export function createEducation(db: AppDatabase, input: EducationInput): string {
+export async function createEducation(db: AppDatabase, input: EducationInput): Promise<string> {
   const id = crypto.randomUUID();
-  db.insert(educations)
-    .values({
-      id,
-      profileId: DEFAULT_PROFILE_ID,
-      ...input
-    })
-    .run();
+  await db.insert(educations).values({
+    id,
+    profileId: DEFAULT_PROFILE_ID,
+    ...input
+  });
   return id;
 }
 
-export function updateEducation(db: AppDatabase, id: string, input: EducationInput): boolean {
-  const existing = db.select().from(educations).where(eq(educations.id, id)).get();
+export async function updateEducation(
+  db: AppDatabase,
+  id: string,
+  input: EducationInput
+): Promise<boolean> {
+  const existing = firstRow(await db.select().from(educations).where(eq(educations.id, id)));
   if (!existing) return false;
 
-  db.update(educations).set(input).where(eq(educations.id, id)).run();
+  await db.update(educations).set(input).where(eq(educations.id, id));
   return true;
 }
 
 /** False when no such record exists. */
-export function deleteEducation(db: AppDatabase, id: string): boolean {
-  return db.delete(educations).where(eq(educations.id, id)).run().changes > 0;
+export async function deleteEducation(db: AppDatabase, id: string): Promise<boolean> {
+  return (await db.delete(educations).where(eq(educations.id, id)).returning()).length > 0;
 }
 
-export function createSkillCategory(db: AppDatabase, input: SkillCategoryInput): string {
+export async function createSkillCategory(
+  db: AppDatabase,
+  input: SkillCategoryInput
+): Promise<string> {
   const id = crypto.randomUUID();
-  db.insert(skillCategories)
-    .values({
-      id,
-      profileId: DEFAULT_PROFILE_ID,
-      name: input.name,
-      skillsJson: JSON.stringify(input.skills),
-      sortOrder: input.sortOrder
-    })
-    .run();
+  await db.insert(skillCategories).values({
+    id,
+    profileId: DEFAULT_PROFILE_ID,
+    name: input.name,
+    skillsJson: JSON.stringify(input.skills),
+    sortOrder: input.sortOrder
+  });
   return id;
 }
 
-export function updateSkillCategory(
+export async function updateSkillCategory(
   db: AppDatabase,
   id: string,
   input: SkillCategoryInput
-): boolean {
-  const existing = db.select().from(skillCategories).where(eq(skillCategories.id, id)).get();
+): Promise<boolean> {
+  const existing = firstRow(
+    await db.select().from(skillCategories).where(eq(skillCategories.id, id))
+  );
   if (!existing) return false;
 
-  db.update(skillCategories)
+  await db
+    .update(skillCategories)
     .set({
       name: input.name,
       skillsJson: JSON.stringify(input.skills),
       sortOrder: input.sortOrder
     })
-    .where(eq(skillCategories.id, id))
-    .run();
+    .where(eq(skillCategories.id, id));
   return true;
 }
 
@@ -383,40 +379,38 @@ const hasContent = (rows: Array<{ content: string }>, content: string) =>
  * order of the existing bullets; the same text is not added twice. Returns false
  * when no such record exists.
  */
-export function appendRecordBullet(db: AppDatabase, recordId: string, content: string): boolean {
-  return db.transaction((tx) => {
-    if (tx.select().from(experiences).where(eq(experiences.id, recordId)).get()) {
-      const rows = tx
+export async function appendRecordBullet(
+  db: AppDatabase,
+  recordId: string,
+  content: string
+): Promise<boolean> {
+  return withTransaction(db, async () => {
+    if (firstRow(await db.select().from(experiences).where(eq(experiences.id, recordId)))) {
+      const rows = await db
         .select()
         .from(experienceBullets)
-        .where(eq(experienceBullets.experienceId, recordId))
-        .all();
+        .where(eq(experienceBullets.experienceId, recordId));
       if (hasContent(rows, content)) return true;
-      tx.insert(experienceBullets)
-        .values({
-          id: crypto.randomUUID(),
-          experienceId: recordId,
-          content,
-          sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
-        })
-        .run();
+      await db.insert(experienceBullets).values({
+        id: crypto.randomUUID(),
+        experienceId: recordId,
+        content,
+        sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
+      });
       return true;
     }
-    if (tx.select().from(projects).where(eq(projects.id, recordId)).get()) {
-      const rows = tx
+    if (firstRow(await db.select().from(projects).where(eq(projects.id, recordId)))) {
+      const rows = await db
         .select()
         .from(projectBullets)
-        .where(eq(projectBullets.projectId, recordId))
-        .all();
+        .where(eq(projectBullets.projectId, recordId));
       if (hasContent(rows, content)) return true;
-      tx.insert(projectBullets)
-        .values({
-          id: crypto.randomUUID(),
-          projectId: recordId,
-          content,
-          sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
-        })
-        .run();
+      await db.insert(projectBullets).values({
+        id: crypto.randomUUID(),
+        projectId: recordId,
+        content,
+        sortOrder: Math.max(-1, ...rows.map(({ sortOrder }) => sortOrder)) + 1
+      });
       return true;
     }
     return false;
@@ -424,35 +418,41 @@ export function appendRecordBullet(db: AppDatabase, recordId: string, content: s
 }
 
 /** Appends a skill to a category unless it is already listed. False when the category is missing. */
-export function appendSkill(db: AppDatabase, categoryId: string, skill: string): boolean {
-  const existing = db
-    .select()
-    .from(skillCategories)
-    .where(eq(skillCategories.id, categoryId))
-    .get();
+export async function appendSkill(
+  db: AppDatabase,
+  categoryId: string,
+  skill: string
+): Promise<boolean> {
+  const existing = firstRow(
+    await db.select().from(skillCategories).where(eq(skillCategories.id, categoryId))
+  );
   if (!existing) return false;
   const skills = safeParseStringArray(existing.skillsJson);
   const key = normalizeLookupKey(skill);
   if (skills.some((item) => normalizeLookupKey(item) === key)) return true;
-  db.update(skillCategories)
+  await db
+    .update(skillCategories)
     .set({ skillsJson: JSON.stringify([...skills, skill]) })
-    .where(eq(skillCategories.id, categoryId))
-    .run();
+    .where(eq(skillCategories.id, categoryId));
   return true;
 }
 
 /** False when no such record exists. */
-export function deleteSkillCategory(db: AppDatabase, id: string): boolean {
-  return db.delete(skillCategories).where(eq(skillCategories.id, id)).run().changes > 0;
+export async function deleteSkillCategory(db: AppDatabase, id: string): Promise<boolean> {
+  return (
+    (await db.delete(skillCategories).where(eq(skillCategories.id, id)).returning()).length > 0
+  );
 }
 
-export function reorderSkillCategories(db: AppDatabase, categoryIds: string[]): boolean {
-  return db.transaction((tx) => {
-    const current = tx
+export async function reorderSkillCategories(
+  db: AppDatabase,
+  categoryIds: string[]
+): Promise<boolean> {
+  return withTransaction(db, async () => {
+    const current = await db
       .select({ id: skillCategories.id })
       .from(skillCategories)
-      .where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID))
-      .all();
+      .where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID));
     const currentIds = new Set(current.map(({ id }) => id));
     if (
       categoryIds.length !== current.length ||
@@ -461,68 +461,73 @@ export function reorderSkillCategories(db: AppDatabase, categoryIds: string[]): 
     ) {
       return false;
     }
-    categoryIds.forEach((id, sortOrder) => {
-      tx.update(skillCategories)
+    for (const [sortOrder, id] of categoryIds.entries()) {
+      await db
+        .update(skillCategories)
         .set({ sortOrder })
-        .where(and(eq(skillCategories.profileId, DEFAULT_PROFILE_ID), eq(skillCategories.id, id)))
-        .run();
-    });
+        .where(and(eq(skillCategories.profileId, DEFAULT_PROFILE_ID), eq(skillCategories.id, id)));
+    }
     return true;
   });
 }
 
-export function createCertification(db: AppDatabase, input: CertificationInput): string {
+export async function createCertification(
+  db: AppDatabase,
+  input: CertificationInput
+): Promise<string> {
   const id = crypto.randomUUID();
-  db.insert(certifications)
-    .values({
-      id,
-      profileId: DEFAULT_PROFILE_ID,
-      ...input
-    })
-    .run();
+  await db.insert(certifications).values({
+    id,
+    profileId: DEFAULT_PROFILE_ID,
+    ...input
+  });
   return id;
 }
 
-export function updateCertification(
+export async function updateCertification(
   db: AppDatabase,
   id: string,
   input: CertificationInput
-): boolean {
-  const existing = db.select().from(certifications).where(eq(certifications.id, id)).get();
+): Promise<boolean> {
+  const existing = firstRow(
+    await db.select().from(certifications).where(eq(certifications.id, id))
+  );
   if (!existing) return false;
 
-  db.update(certifications).set(input).where(eq(certifications.id, id)).run();
+  await db.update(certifications).set(input).where(eq(certifications.id, id));
   return true;
 }
 
 /** False when no such record exists. */
-export function deleteCertification(db: AppDatabase, id: string): boolean {
-  return db.delete(certifications).where(eq(certifications.id, id)).run().changes > 0;
+export async function deleteCertification(db: AppDatabase, id: string): Promise<boolean> {
+  return (await db.delete(certifications).where(eq(certifications.id, id)).returning()).length > 0;
 }
 
-export function createLanguage(db: AppDatabase, input: LanguageInput): string {
+export async function createLanguage(db: AppDatabase, input: LanguageInput): Promise<string> {
   const id = crypto.randomUUID();
-  db.insert(languages)
-    .values({
-      id,
-      profileId: DEFAULT_PROFILE_ID,
-      ...input
-    })
-    .run();
+  await db.insert(languages).values({
+    id,
+    profileId: DEFAULT_PROFILE_ID,
+    ...input
+  });
   return id;
 }
 
-export function updateLanguage(db: AppDatabase, id: string, input: LanguageInput): boolean {
-  const existing = db.select().from(languages).where(eq(languages.id, id)).get();
+export async function updateLanguage(
+  db: AppDatabase,
+  id: string,
+  input: LanguageInput
+): Promise<boolean> {
+  const existing = firstRow(await db.select().from(languages).where(eq(languages.id, id)));
   if (!existing) return false;
 
-  db.update(languages).set(input).where(eq(languages.id, id)).run();
+  await db.update(languages).set(input).where(eq(languages.id, id));
   return true;
 }
 
 /** False when no such record exists. */
-export function deleteLanguage(db: AppDatabase, id: string): boolean {
-  return db.delete(languages).where(eq(languages.id, id)).run().changes > 0;
+export async function deleteLanguage(db: AppDatabase, id: string): Promise<boolean> {
+  return (await db.delete(languages).where(eq(languages.id, id)).returning()).length > 0;
 }
 
 /**
@@ -530,11 +535,11 @@ export function deleteLanguage(db: AppDatabase, id: string): boolean {
  * removes every list section of the Master Profile, keeping its basics. Bullets go
  * with their experience or project through the foreign key cascade.
  */
-export function clearProfileSections(db: AppDatabase): void {
-  db.delete(experiences).where(eq(experiences.profileId, DEFAULT_PROFILE_ID)).run();
-  db.delete(projects).where(eq(projects.profileId, DEFAULT_PROFILE_ID)).run();
-  db.delete(educations).where(eq(educations.profileId, DEFAULT_PROFILE_ID)).run();
-  db.delete(skillCategories).where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID)).run();
-  db.delete(certifications).where(eq(certifications.profileId, DEFAULT_PROFILE_ID)).run();
-  db.delete(languages).where(eq(languages.profileId, DEFAULT_PROFILE_ID)).run();
+export async function clearProfileSections(db: AppDatabase): Promise<void> {
+  await db.delete(experiences).where(eq(experiences.profileId, DEFAULT_PROFILE_ID));
+  await db.delete(projects).where(eq(projects.profileId, DEFAULT_PROFILE_ID));
+  await db.delete(educations).where(eq(educations.profileId, DEFAULT_PROFILE_ID));
+  await db.delete(skillCategories).where(eq(skillCategories.profileId, DEFAULT_PROFILE_ID));
+  await db.delete(certifications).where(eq(certifications.profileId, DEFAULT_PROFILE_ID));
+  await db.delete(languages).where(eq(languages.profileId, DEFAULT_PROFILE_ID));
 }
