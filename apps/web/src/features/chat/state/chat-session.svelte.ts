@@ -6,6 +6,7 @@ import {
   undoneChanges,
   type ApplicationDetail,
   type ApplicationTrackingStatus,
+  type ApplicationUsageSummary,
   type ChatCheckpoint,
   type ChatCommand,
   type ChatIntent,
@@ -115,6 +116,7 @@ export class ChatSession {
   // The application this page shows; a new chat adopts the one its first message creates.
   loadedId = $state<string | null>(null);
   application = $state<ApplicationDetail | null>(null);
+  usage = $state<ApplicationUsageSummary | null>(null);
   messages = $state<ChatMessage[]>([]);
   checkpoints = $state<ChatCheckpoint[]>([]);
   loading = $state(true);
@@ -304,6 +306,7 @@ export class ChatSession {
   #resetState() {
     this.#detachTurn();
     this.application = null;
+    this.usage = null;
     this.messages = [];
     this.checkpoints = [];
     this.drafts = emptyDrafts();
@@ -352,6 +355,7 @@ export class ChatSession {
         this.messages = thread.messages;
         this.checkpoints = thread.checkpoints;
         activeTurnId = thread.activeTurnId;
+        void this.#loadUsage(detail.id);
       }
       const typed = loadDrafts(id);
       if (typed) {
@@ -644,10 +648,25 @@ export class ChatSession {
             this.messages = upsertMessage(this.messages, { ...own, status: 'interrupted' });
           }
         }
+        if (this.loadedId) {
+          void this.#loadUsage(this.loadedId);
+        }
         void this.#adoptCreatedApplication();
       }
     }
     return started;
+  }
+
+  /** Loads per-application spend; failures stay silent so usage never blocks the chat. */
+  async #loadUsage(id: string) {
+    const token = this.#loadSeq;
+    try {
+      const summary = await api.getApplicationUsage(id);
+      if (token !== this.#loadSeq || this.loadedId !== id) return;
+      this.usage = summary;
+    } catch {
+      // Usage is informational.
+    }
   }
 
   /**

@@ -31,6 +31,7 @@
   import ChatComposer from '../features/chat/thread/ChatComposer.svelte';
   import ChatMessageItem from '../features/chat/thread/ChatMessageItem.svelte';
   import ChatProgress from '../features/chat/thread/ChatProgress.svelte';
+  import { formatApplicationCostLine } from '../features/settings/general/usage-format.js';
   import { router } from '../lib/router.svelte.js';
 
   interface Props {
@@ -150,7 +151,7 @@
   ]}
 >
   <section class="bg-card flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
-    <header class="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
+    <header class="flex min-h-14 shrink-0 items-center gap-2 px-3 py-1.5 sm:px-4">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -164,20 +165,33 @@
       {#if session.loading && applicationId}
         <Skeleton class="h-5 w-1/2 rounded-md" />
       {:else}
-        <div class="flex min-w-0 flex-1 items-baseline gap-2">
-          <h1
-            class="text-foreground min-w-0 truncate text-[15px] font-semibold"
-            title={session.application?.jobTitle}
-          >
-            {session.application ? session.application.jobTitle : 'Nova candidatura'}
-          </h1>
-          {#if session.application}
-            <p
-              class="text-muted-foreground hidden min-w-0 shrink-[2] truncate text-[13px] sm:block"
+        <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 items-baseline gap-2">
+            <h1
+              class="text-foreground min-w-0 truncate text-[15px] font-semibold"
+              title={session.application?.jobTitle}
             >
-              {[session.application.companyName, session.application.jobAnalysis?.seniority]
-                .filter(Boolean)
-                .join(' · ')}
+              {session.application ? session.application.jobTitle : 'Nova candidatura'}
+            </h1>
+            {#if session.application}
+              <p
+                class="text-muted-foreground hidden min-w-0 shrink-[2] truncate text-[13px] sm:block"
+              >
+                {[session.application.companyName, session.application.jobAnalysis?.seniority]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            {/if}
+          </div>
+          {#if session.application && session.usage && session.usage.totals.calls > 0}
+            <p
+              class="text-muted-foreground truncate text-xs tabular-nums"
+              data-testid="application-usage-line"
+            >
+              {formatApplicationCostLine(
+                session.usage.totals.estCostMicros,
+                session.usage.totals.calls
+              )}
             </p>
           {/if}
         </div>

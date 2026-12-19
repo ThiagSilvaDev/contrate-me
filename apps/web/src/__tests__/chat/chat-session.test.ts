@@ -58,6 +58,23 @@ async function sessionFollowingTurn(
 ) {
   let reads = 0;
   vi.spyOn(api, 'getApplication').mockResolvedValue(application);
+  vi.spyOn(api, 'getApplicationUsage').mockResolvedValue({
+    applicationId: 'app',
+    totals: {
+      calls: 2,
+      failedCalls: 0,
+      abortedCalls: 0,
+      retriedCalls: 0,
+      promptTokens: 1000,
+      cachedTokens: 0,
+      completionTokens: 200,
+      reasoningTokens: 0,
+      estCostMicros: 540,
+      estCostUsd: 0.00054
+    },
+    rows: [],
+    pricingAsOf: '2026-12-19'
+  });
   vi.spyOn(api, 'getChat').mockImplementation(
     async () => threads[Math.min(reads++, threads.length - 1)]
   );
@@ -191,5 +208,70 @@ describe('ChatSession turn lifecycle', () => {
     await vi.waitFor(() => expect(session.running).toBe(false));
     await vi.waitFor(() => expect(session.messages.at(-1)?.status).toBe('interrupted'));
     expect(session.announcement).toBe('Resposta interrompida.');
+  });
+
+  it('loads per-application usage and refreshes it once a turn ends', async () => {
+    const usageSpy = vi
+      .spyOn(api, 'getApplicationUsage')
+      .mockResolvedValueOnce({
+        applicationId: 'app',
+        totals: {
+          calls: 2,
+          failedCalls: 0,
+          abortedCalls: 0,
+          retriedCalls: 0,
+          promptTokens: 1000,
+          cachedTokens: 0,
+          completionTokens: 200,
+          reasoningTokens: 0,
+          estCostMicros: 50_000,
+          estCostUsd: 0.05
+        },
+        rows: [],
+        pricingAsOf: '2026-12-19'
+      })
+      .mockResolvedValueOnce({
+        applicationId: 'app',
+        totals: {
+          calls: 5,
+          failedCalls: 0,
+          abortedCalls: 0,
+          retriedCalls: 0,
+          promptTokens: 3000,
+          cachedTokens: 500,
+          completionTokens: 600,
+          reasoningTokens: 0,
+          estCostMicros: 120_000,
+          estCostUsd: 0.12
+        },
+        rows: [],
+        pricingAsOf: '2026-12-19'
+      });
+
+    vi.spyOn(api, 'getApplication').mockResolvedValue(application);
+    vi.spyOn(api, 'getChat').mockResolvedValue({
+      messages: [question],
+      checkpoints: [],
+      activeTurnId: 'turn-1'
+    });
+    let emit!: OnEvent;
+    let finish!: () => void;
+    vi.spyOn(api, 'followTurn').mockImplementation(
+      (_turnId, onEvent) =>
+        new Promise<void>((resolve) => {
+          emit = onEvent;
+          finish = resolve;
+        })
+    );
+
+    const session = new ChatSession({ routeId: () => 'app', view });
+    await session.load('app');
+    await vi.waitFor(() => expect(session.usage?.totals.calls).toBe(2));
+
+    emit({ type: 'done', application, checkpoints: [] });
+    finish();
+    await vi.waitFor(() => expect(session.usage?.totals.calls).toBe(5));
+    expect(session.usage?.totals.estCostMicros).toBe(120_000);
+    expect(usageSpy).toHaveBeenCalledTimes(2);
   });
 });
