@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase, IN_MEMORY_DATABASE_URL } from '../../db/client.js';
+import { aiCalls } from '../../db/schema.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createLanguage, getFullProfile } from '../../repositories/profile-repository.js';
 
@@ -16,6 +17,21 @@ describe('createDatabase', () => {
     const handle = await createDatabase(IN_MEMORY_DATABASE_URL);
     try {
       expect((await getFullProfile(handle.db)).basics.id).toBe('default-profile');
+      await handle.db.insert(aiCalls).values({
+        id: 'call-1',
+        createdAt: '2026-12-19T12:00:00.000Z',
+        applicationId: 'missing-app-id',
+        step: 'analyzeJob',
+        provider: 'deepseek',
+        model: 'deepseek-flash',
+        reasoning: 'off',
+        attempt: 1,
+        outcome: 'accepted',
+        durationMs: 120
+      });
+      const rows = await handle.db.select().from(aiCalls);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.applicationId).toBe('missing-app-id');
     } finally {
       await handle.close();
     }
