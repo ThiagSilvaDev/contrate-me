@@ -75,3 +75,74 @@ export const AiCallRecordSchema = z.object({
 });
 
 export type AiCallRecord = z.infer<typeof AiCallRecordSchema>;
+
+export const USAGE_GROUP_BY = ['model', 'step', 'application', 'day'] as const;
+export type UsageGroupBy = (typeof USAGE_GROUP_BY)[number];
+export const UsageGroupBySchema = z.enum(USAGE_GROUP_BY);
+
+const ISO_DATE_OR_DATETIME =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+const UsageDateParamSchema = z
+  .string()
+  .trim()
+  .refine((value) => ISO_DATE_OR_DATETIME.test(value) && !Number.isNaN(Date.parse(value)), {
+    message: 'Data inválida. Use formato ISO (AAAA-MM-DD ou timestamp ISO).'
+  });
+
+export const UsageQuerySchema = z
+  .object({
+    from: UsageDateParamSchema.optional(),
+    to: UsageDateParamSchema.optional(),
+    groupBy: UsageGroupBySchema.default('model')
+  })
+  .refine(
+    ({ from, to }) => {
+      if (!from || !to) return true;
+      const fromMs = Date.parse(from.length === 10 ? `${from}T00:00:00.000Z` : from);
+      const toMs = Date.parse(to.length === 10 ? `${to}T23:59:59.999Z` : to);
+      return fromMs <= toMs;
+    },
+    {
+      message: 'A data inicial deve ser anterior ou igual à data final.',
+      path: ['from']
+    }
+  );
+export type UsageQuery = z.infer<typeof UsageQuerySchema>;
+
+export const UsageTotalsSchema = z.object({
+  calls: z.number().int().nonnegative(),
+  failedCalls: z.number().int().nonnegative(),
+  abortedCalls: z.number().int().nonnegative(),
+  retriedCalls: z.number().int().nonnegative(),
+  promptTokens: z.number().int().nonnegative(),
+  cachedTokens: z.number().int().nonnegative(),
+  completionTokens: z.number().int().nonnegative(),
+  reasoningTokens: z.number().int().nonnegative(),
+  estCostMicros: z.number().int().nonnegative(),
+  estCostUsd: z.number().nonnegative()
+});
+export type UsageTotals = z.infer<typeof UsageTotalsSchema>;
+
+export const UsageRowSchema = UsageTotalsSchema.extend({
+  key: z.string()
+});
+export type UsageRow = z.infer<typeof UsageRowSchema>;
+
+export const UsageSummarySchema = z.object({
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  groupBy: UsageGroupBySchema,
+  totals: UsageTotalsSchema,
+  rows: z.array(UsageRowSchema),
+  pricingAsOf: z.string()
+});
+export type UsageSummary = z.infer<typeof UsageSummarySchema>;
+
+export const ApplicationUsageSummarySchema = z.object({
+  applicationId: z.string(),
+  totals: UsageTotalsSchema,
+  rows: z.array(UsageRowSchema),
+  pricingAsOf: z.string()
+});
+export type ApplicationUsageSummary = z.infer<typeof ApplicationUsageSummarySchema>;

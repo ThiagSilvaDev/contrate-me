@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_CALL_OUTCOMES,
   AiCallRecordSchema,
+  ApplicationUsageSummarySchema,
   RETRY_REASONS,
-  RetryReasonSchema
+  RetryReasonSchema,
+  UsageQuerySchema,
+  UsageSummarySchema
 } from '../index.js';
 
 describe('AI usage schemas', () => {
@@ -69,5 +72,53 @@ describe('AI usage schemas', () => {
       estCostMicros: 9100
     });
     expect(failed.rejections).toEqual({ number: 2, evidence: 1 });
+  });
+
+  it('validates usage queries and rejects inverted or malformed date ranges', () => {
+    expect(UsageQuerySchema.parse({})).toEqual({ groupBy: 'model' });
+    expect(
+      UsageQuerySchema.parse({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        groupBy: 'day'
+      })
+    ).toEqual({ from: '2026-12-01', to: '2026-12-31', groupBy: 'day' });
+    expect(UsageQuerySchema.safeParse({ from: '2026-12-31', to: '2026-12-01' }).success).toBe(
+      false
+    );
+    expect(UsageQuerySchema.safeParse({ from: 'not-a-date' }).success).toBe(false);
+    expect(UsageQuerySchema.safeParse({ groupBy: 'invalid' }).success).toBe(false);
+  });
+
+  it('validates usage summary and application usage summary responses', () => {
+    const totals = {
+      calls: 4,
+      failedCalls: 1,
+      abortedCalls: 0,
+      retriedCalls: 1,
+      promptTokens: 5000,
+      cachedTokens: 2000,
+      completionTokens: 800,
+      reasoningTokens: 200,
+      estCostMicros: 12500,
+      estCostUsd: 0.0125
+    };
+    const summary = UsageSummarySchema.parse({
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-31T23:59:59.999Z',
+      groupBy: 'model',
+      totals,
+      rows: [{ key: 'deepseek-flash', ...totals }],
+      pricingAsOf: '2026-12-19'
+    });
+    expect(summary.rows[0]?.key).toBe('deepseek-flash');
+
+    const appSummary = ApplicationUsageSummarySchema.parse({
+      applicationId: 'app-1',
+      totals,
+      rows: [{ key: 'deepseek-flash', ...totals }],
+      pricingAsOf: '2026-12-19'
+    });
+    expect(appSummary.applicationId).toBe('app-1');
   });
 });
