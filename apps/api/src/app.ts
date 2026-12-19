@@ -14,6 +14,7 @@ import { ApplicationService } from './services/application-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
 import { ProfileService } from './services/profile-service.js';
 import { SettingsService } from './services/settings-service.js';
+import { UsageService } from './services/usage-service.js';
 import { ChatService } from './services/chat/chat-service.js';
 import { ChatTurns } from './services/chat/chat-turns.js';
 import { JobScraperService } from './services/scraper/index.js';
@@ -22,6 +23,7 @@ import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
+import { registerUsageRoutes } from './routes/usage.js';
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i,
@@ -114,6 +116,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   });
   const profileService = new ProfileService(dbHandle.db);
   const settingsService = new SettingsService({ db: dbHandle.db, config });
+  const usageService = new UsageService(dbHandle.db);
   const instructionSkillService = new InstructionSkillService(dbHandle.db);
 
   const app = Fastify({
@@ -176,6 +179,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
 
   registerProfileRoutes(app, profileService);
   registerSettingsRoutes(app, settingsService);
+  registerUsageRoutes(app, usageService);
   registerInstructionSkillRoutes(app, instructionSkillService);
   registerApplicationRoutes(app, applicationService);
   registerChatRoutes(app, chatService, chatTurns);
