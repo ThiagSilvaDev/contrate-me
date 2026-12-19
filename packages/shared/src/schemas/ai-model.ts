@@ -47,14 +47,17 @@ export const MODEL_INFO: Readonly<Record<AiModel, ModelInfo>> = {
   'gpt-6.2-sol': { provider: 'openai', label: 'GPT-6.2 Sol', reasoning: ['medium', 'high'] }
 };
 
-export type AiStep =
-  | 'analyzeJob'
-  | 'assessFit'
-  | 'askEvidenceQuestions'
-  | 'polishEvidenceAnswer'
-  | 'proposeTailoring'
-  | 'chatEdit'
-  | 'chatQuestion';
+export const AI_STEPS = [
+  'analyzeJob',
+  'assessFit',
+  'askEvidenceQuestions',
+  'polishEvidenceAnswer',
+  'proposeTailoring',
+  'chatEdit',
+  'chatQuestion'
+] as const;
+
+export type AiStep = (typeof AI_STEPS)[number];
 
 /**
  * The `auto` option: Sol only where judgment decides the result and the step runs
@@ -120,6 +123,8 @@ export const AiModelSchema = z.preprocess(
   (value) => legacyModelChoice(value)?.model ?? value,
   z.enum(MODEL_OPTIONS)
 );
+export const AiModelIdSchema = z.enum(AI_MODELS);
+export const AiStepSchema = z.enum(AI_STEPS);
 export const AiProviderSchema = z.enum(AI_PROVIDERS);
 export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS);
 

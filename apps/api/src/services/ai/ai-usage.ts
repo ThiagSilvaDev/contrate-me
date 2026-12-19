@@ -1,16 +1,8 @@
 import type OpenAI from 'openai';
-import type { AiStep, StepModel } from '@contrate-me/shared';
+import type { AiStep, RetryReason, StepModel } from '@contrate-me/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
-/** Why an attempt was not good enough and the model is asked again (or the step fails). */
-export type RetryReason =
-  | 'truncated'
-  | 'empty'
-  | 'invalid_json'
-  | 'schema'
-  | 'rejected_rewrites'
-  | 'no_changes'
-  | 'unsupported_numbers';
+export type { RetryReason };
 
 /** What one model call cost and how it ended. Never holds prompt, résumé or answer text. */
 export interface AiCallUsage {
