@@ -123,6 +123,8 @@ async function nextSeq(
 }
 
 export interface NewChatMessage {
+  /** Pre-generated id so calls made before storing the message can still link to it. */
+  id?: string;
   role: ChatRole;
   text: string;
   status?: ChatMessageStatus;
@@ -137,7 +139,7 @@ export async function insertMessage(
   applicationId: string,
   message: NewChatMessage
 ): Promise<ChatMessage> {
-  const id = crypto.randomUUID();
+  const id = message.id ?? crypto.randomUUID();
   await withTransaction(db, async () =>
     db.insert(applicationMessages).values({
       id,

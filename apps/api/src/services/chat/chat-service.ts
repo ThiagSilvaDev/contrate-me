@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   normalizeModelChoice,
   CHAT_HISTORY_WINDOW,
@@ -19,6 +20,7 @@ import { toUserError, type UserError } from '../../lib/user-error.js';
 import * as applicationRepo from '../../repositories/application-repository.js';
 import type { ApplicationRow } from '../../repositories/application-repository.js';
 import * as chatRepo from '../../repositories/chat-repository.js';
+import { withAiContext } from '../ai/ai-context.js';
 import { requestSignal } from '../ai/request-signal.js';
 import { assertJobText, rowFit } from '../application-service.js';
 import { runCommand } from './commands/index.js';
@@ -156,15 +158,18 @@ export class ChatService {
       stage: isUrl ? 'reading' : 'analyzing',
       message: isUrl ? STATUS.readingUrl : STATUS.analyzing
     });
+    const userMessageId = crypto.randomUUID();
     let created: ApplicationDetail;
     try {
-      created = await requestSignal.run(signal, () =>
-        this.deps.applications.createAndAnalyze({
-          jobUrl: isUrl ? text : '',
-          rawJobText: isUrl ? '' : text,
-          ...(input.model ? { model: input.model } : {}),
-          ...(input.reasoning ? { reasoning: input.reasoning } : {})
-        })
+      created = await withAiContext({ chatMessageId: userMessageId }, () =>
+        requestSignal.run(signal, () =>
+          this.deps.applications.createAndAnalyze({
+            jobUrl: isUrl ? text : '',
+            rawJobText: isUrl ? '' : text,
+            ...(input.model ? { model: input.model } : {}),
+            ...(input.reasoning ? { reasoning: input.reasoning } : {})
+          })
+        )
       );
     } catch (err) {
       if (signal.aborted) return;
@@ -180,6 +185,7 @@ export class ChatService {
     );
     await this.locked(created.id, async () => {
       const userMessage = await turn.post({
+        id: userMessageId,
         role: 'user',
         text,
         // Trying again after the job was read resumes the stages that are missing.
@@ -289,8 +295,11 @@ export class ChatService {
     body: () => Promise<void>
   ): Promise<void> {
     try {
-      // The AI client reads the stop signal from here (see `request-signal.ts`).
-      await requestSignal.run(turn.signal, body);
+      // The AI client reads the stop signal and usage identifiers from AsyncLocalStorage.
+      await withAiContext(
+        { applicationId: turn.applicationId, chatMessageId: userMessage?.id },
+        () => requestSignal.run(turn.signal, body)
+      );
     } catch (err) {
       if (turn.signal.aborted || err instanceof ChatAbortedError) {
         if (userMessage) {
