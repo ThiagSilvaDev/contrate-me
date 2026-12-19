@@ -1,5 +1,12 @@
 import type OpenAI from 'openai';
-import type { AiStep, RetryReason, StepModel } from '@contrate-me/shared';
+import type {
+  AiCallOutcome,
+  AiProvider,
+  AiProviderErrorKind,
+  AiStep,
+  RetryReason,
+  StepModel
+} from '@contrate-me/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
 export type { RetryReason };
@@ -7,10 +14,14 @@ export type { RetryReason };
 /** What one model call cost and how it ended. Never holds prompt, résumé or answer text. */
 export interface AiCallUsage {
   step: AiStep;
+  provider: AiProvider;
   model: StepModel['model'];
   reasoning: StepModel['reasoning'];
   /** 1 for the first call of the step, 2 for its retry. */
   attempt: number;
+  outcome: AiCallOutcome;
+  errorKind?: AiProviderErrorKind;
+  httpStatus?: number;
   durationMs: number;
   promptTokens?: number;
   /** Part of `promptTokens` served from the provider's prompt cache. */

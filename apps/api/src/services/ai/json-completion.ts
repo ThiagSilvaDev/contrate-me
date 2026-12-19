@@ -101,6 +101,12 @@ export class JsonCompletion {
     for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
       const startedAt = performance.now();
       const signal = requestSignal.getStore();
+      const base = {
+        step,
+        provider: adapter.provider,
+        ...model,
+        attempt: attempt + 1
+      };
       let completion: OpenAI.Chat.Completions.ChatCompletion;
       try {
         completion = await client.chat.completions.create(
@@ -108,14 +114,28 @@ export class JsonCompletion {
           { signal, timeout: limits.timeoutMs, maxRetries: limits.maxRetries }
         );
       } catch (err) {
-        // A stop is not a provider failure: the caller sees it as it was thrown.
-        if (signal?.aborted) throw err;
-        throw classifyProviderError(err) ?? err;
+        const durationMs = Math.round(performance.now() - startedAt);
+        // A stop is not a provider failure: record the abort and let the caller see it as thrown.
+        if (signal?.aborted) {
+          logUsage({ ...base, outcome: 'aborted', durationMs });
+          throw err;
+        }
+        const classified = classifyProviderError(err);
+        logUsage({
+          ...base,
+          outcome: 'failed',
+          ...(classified
+            ? {
+                errorKind: classified.kind,
+                ...(classified.status !== undefined ? { httpStatus: classified.status } : {})
+              }
+            : {}),
+          durationMs
+        });
+        throw classified ?? err;
       }
-      const usage: AiCallUsage = {
-        step,
-        ...model,
-        attempt: attempt + 1,
+      const usage = {
+        ...base,
         durationMs: Math.round(performance.now() - startedAt),
         ...tokenUsage(completion.usage)
       };
@@ -128,11 +148,13 @@ export class JsonCompletion {
         content: answer.content.trim() ? answer.content : '(empty response)'
       };
 
+      const canRetry = attempt + 1 < policy.maxAttempts;
       const parsed = parseModelJson(answer.content, schema, { truncated });
       if (!parsed.ok) {
         lastError = parsed.userError;
         logUsage({
           ...usage,
+          outcome: canRetry ? 'retried' : 'failed',
           retryReason: parsed.reason,
           ...(parsed.reason === 'schema' ? { schemaIssues: parsed.detail } : {})
         });
@@ -140,16 +162,16 @@ export class JsonCompletion {
         continue;
       }
 
-      const canRetry = attempt + 1 < policy.maxAttempts;
       const feedback = attempt === 0 && canRetry ? retryFeedback?.(parsed.value) : undefined;
       if (!feedback) {
-        logUsage(usage);
+        logUsage({ ...usage, outcome: 'accepted' });
         return { data: parsed.value, reasoningContent: answer.reasoning, previous: first?.data };
       }
       first = { data: parsed.value, reasoningContent: answer.reasoning };
       messages.push(assistant, { role: 'user', content: feedback.message });
       logUsage({
         ...usage,
+        outcome: 'retried',
         retryReason: feedback.reason,
         ...(feedback.rejections ? { rejections: countRejections(feedback.rejections) } : {})
       });

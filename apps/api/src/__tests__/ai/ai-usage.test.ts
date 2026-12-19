@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type OpenAI from 'openai';
+import OpenAI from 'openai';
 import type { JobAnalysis, ModelChoice } from '@contrate-me/shared';
+import { AiProviderError } from '../../lib/ai-errors.js';
 import { basePlan, AiService } from '../../services/ai/index.js';
 import { countRejections, tokenUsage } from '../../services/ai/ai-usage.js';
+import { requestSignal } from '../../services/ai/request-signal.js';
 import { buildProfile } from '../fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
@@ -162,8 +164,10 @@ describe('AI usage log', () => {
     expect(logged()).toEqual([
       {
         step: 'analyzeJob',
+        provider: 'deepseek',
         ...FLASH,
         attempt: 1,
+        outcome: 'accepted',
         durationMs: expect.any(Number),
         promptTokens: 300,
         cachedTokens: 128,
@@ -187,8 +191,20 @@ describe('AI usage log', () => {
       /não retornou JSON válido após retry/
     );
     expect(logged()).toEqual([
-      expect.objectContaining({ step: 'analyzeJob', attempt: 1, retryReason: 'truncated' }),
-      expect.objectContaining({ step: 'analyzeJob', attempt: 2, retryReason: 'empty' })
+      expect.objectContaining({
+        step: 'analyzeJob',
+        provider: 'deepseek',
+        attempt: 1,
+        outcome: 'retried',
+        retryReason: 'truncated'
+      }),
+      expect.objectContaining({
+        step: 'analyzeJob',
+        provider: 'deepseek',
+        attempt: 2,
+        outcome: 'failed',
+        retryReason: 'empty'
+      })
     ]);
   });
 
@@ -196,9 +212,9 @@ describe('AI usage log', () => {
     const { service, logged } = loggedService(completion('not json'), completion(jobAnalysis));
     await service.analyzeJob('Vaga em Node.js', FLASH);
     const [failed, accepted] = logged();
-    expect(failed).toMatchObject({ attempt: 1, retryReason: 'invalid_json' });
+    expect(failed).toMatchObject({ attempt: 1, outcome: 'retried', retryReason: 'invalid_json' });
     expect(failed).not.toHaveProperty('schemaIssues');
-    expect(accepted).toMatchObject({ attempt: 2 });
+    expect(accepted).toMatchObject({ attempt: 2, outcome: 'accepted' });
     expect(accepted).not.toHaveProperty('retryReason');
   });
 
@@ -216,17 +232,81 @@ describe('AI usage log', () => {
     expect(logged()).toEqual([
       expect.objectContaining({
         step: 'chatEdit',
+        provider: 'deepseek',
         attempt: 1,
+        outcome: 'retried',
         retryReason: 'rejected_rewrites',
         rejections: { number: 1 }
       }),
-      expect.objectContaining({ step: 'chatEdit', attempt: 2, retryReason: 'invalid_json' })
+      expect.objectContaining({
+        step: 'chatEdit',
+        provider: 'deepseek',
+        attempt: 2,
+        outcome: 'failed',
+        retryReason: 'invalid_json'
+      })
     ]);
   });
 
-  it('logs nothing for a request the provider rejected', async () => {
-    const { service, logUsage } = loggedService(new Error('network down'));
-    await expect(service.analyzeJob('Vaga em Node.js', FLASH)).rejects.toThrow('network down');
-    expect(logUsage).not.toHaveBeenCalled();
+  it('logs a failed record with kind and status when the provider rejects a request', async () => {
+    const apiError = OpenAI.APIError.generate(
+      401,
+      { error: { message: 'invalid key' } },
+      'invalid key',
+      {}
+    );
+    const { service, logged } = loggedService(apiError);
+    await expect(service.analyzeJob('Vaga em Node.js', FLASH)).rejects.toBeInstanceOf(
+      AiProviderError
+    );
+    expect(logged()).toEqual([
+      {
+        step: 'analyzeJob',
+        provider: 'deepseek',
+        ...FLASH,
+        attempt: 1,
+        outcome: 'failed',
+        errorKind: 'auth',
+        httpStatus: 401,
+        durationMs: expect.any(Number)
+      }
+    ]);
+  });
+
+  it('logs an aborted record when the request signal cancels the call', async () => {
+    const controller = new AbortController();
+    const create = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+            once: true
+          });
+        })
+    );
+    const logUsage = vi.fn();
+    const service = new AiService({
+      getApiKey: () => 'sk-test',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
+      clientFactory: () =>
+        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
+      logUsage
+    });
+
+    const pending = requestSignal.run(controller.signal, () =>
+      service.analyzeJob('Vaga em Node.js', FLASH)
+    );
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    controller.abort(new Error('Parado pelo usuário'));
+
+    await expect(pending).rejects.toThrow('Parado pelo usuário');
+    expect(logUsage).toHaveBeenCalledTimes(1);
+    expect(logUsage).toHaveBeenCalledWith({
+      step: 'analyzeJob',
+      provider: 'deepseek',
+      ...FLASH,
+      attempt: 1,
+      outcome: 'aborted',
+      durationMs: expect.any(Number)
+    });
   });
 });
