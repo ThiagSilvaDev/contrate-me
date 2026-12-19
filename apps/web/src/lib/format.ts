@@ -9,6 +9,14 @@
 const LOCALE = 'pt-BR';
 
 const integerFormat = new Intl.NumberFormat(LOCALE);
+const decimal2Format = new Intl.NumberFormat(LOCALE, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+const percentFormat = new Intl.NumberFormat(LOCALE, {
+  style: 'percent',
+  maximumFractionDigits: 1
+});
 const shortDateFormat = new Intl.DateTimeFormat(LOCALE);
 const dayMonthFormat = new Intl.DateTimeFormat(LOCALE, { day: '2-digit', month: '2-digit' });
 const dayShortMonthFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
@@ -40,6 +48,16 @@ function formatDate(format: Intl.DateTimeFormat, value: DateInput): string {
 /** "12.345". */
 export function formatNumber(value: number): string {
   return integerFormat.format(value);
+}
+
+/** "1,23" (fixed two decimal places in pt-BR). */
+export function formatDecimal(value: number): string {
+  return decimal2Format.format(value);
+}
+
+/** "12,5%" for a ratio in [0, 1]. */
+export function formatPercent(ratio: number): string {
+  return percentFormat.format(ratio);
 }
 
 /** "15/12/2026". */

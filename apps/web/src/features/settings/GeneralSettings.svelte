@@ -25,6 +25,7 @@
   import { API_KEY_ENV } from './general/api-keys.js';
   import AppearanceCard from './general/AppearanceCard.svelte';
   import HealthCard from './general/HealthCard.svelte';
+  import UsageCard from './general/UsageCard.svelte';
 
   const TARGET_PAGE_OPTIONS: readonly { value: string; label: string; description: string }[] = [
     {
@@ -142,6 +143,8 @@
   <AppearanceCard />
 
   <HealthCard />
+
+  <UsageCard />
 
   <!-- AI Settings -->
   <Card.Root class="rounded-2xl py-6">
