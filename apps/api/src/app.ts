@@ -8,6 +8,7 @@ import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
+import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
@@ -82,12 +83,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const config = options.config ?? loadConfig();
   const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
   const scraper = options.scraper ?? new JobScraperService();
+  const usageRecorder = new AiUsageRecorder({
+    db: dbHandle.db,
+    logWarn: (err, msg) => app.log.warn({ err }, msg)
+  });
   const ai =
     options.ai ??
     new AiService({
       getApiKey: (provider) => getEffectiveApiKey(dbHandle.db, config, provider),
       baseUrls: { deepseek: config.deepseekBaseUrl, openai: config.openaiBaseUrl },
-      logUsage: (usage) => app.log.info({ ai: usage }, 'AI call'),
+      logUsage: (usage) => {
+        app.log.info({ ai: usage }, 'AI call');
+        usageRecorder.record(usage);
+      },
       requestPolicy: config.aiRequestPolicy
     });
 
@@ -175,6 +183,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Before waiting for open connections, which a running turn would hold.
   app.addHook('preClose', () => chatTurns.shutdown());
   app.addHook('onClose', async () => {
+    await usageRecorder.flush();
     await dbHandle.close();
   });
 
