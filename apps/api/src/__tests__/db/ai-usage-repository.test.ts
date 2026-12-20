@@ -2,11 +2,13 @@ import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import {
+  deleteAiCallsOlderThan,
   insertAiCall,
   summarizeUsage,
   summaryForApplication,
   type NewAiCallRow
 } from '../../repositories/ai-usage-repository.js';
+import { UsageService } from '../../services/usage-service.js';
 
 function callRow(overrides: Partial<NewAiCallRow> = {}): NewAiCallRow {
   return {
@@ -251,5 +253,35 @@ describe('ai-usage-repository queries', () => {
         rejections: { number: 3, evidence: 1 }
       }
     ]);
+  });
+
+  it('deletes rows older than the retention cut-off while keeping newer rows', async () => {
+    await insertAiCall(
+      dbHandle.db,
+      callRow({ id: 'old-1', createdAt: '2025-11-01T00:00:00.000Z' })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({ id: 'edge-old', createdAt: '2025-12-18T23:59:59.999Z' })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({ id: 'keep-1', createdAt: '2025-12-19T12:00:00.000Z' })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({ id: 'keep-2', createdAt: '2026-12-19T10:00:00.000Z' })
+    );
+
+    const service = new UsageService(dbHandle.db);
+    const purged = await service.purgeOlderThanMonths(12, new Date('2026-12-19T12:00:00.000Z'));
+    expect(purged).toBe(2);
+
+    const remaining = await summarizeUsage(dbHandle.db, { groupBy: 'model' });
+    expect(remaining.totals.calls).toBe(2);
+
+    // Direct repository helper removes everything strictly before cutoffIso.
+    expect(await deleteAiCallsOlderThan(dbHandle.db, '2026-01-01T00:00:00.000Z')).toBe(1);
+    expect((await summarizeUsage(dbHandle.db, { groupBy: 'model' })).totals.calls).toBe(1);
   });
 });

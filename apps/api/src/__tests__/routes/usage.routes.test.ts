@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApplicationUsageSummarySchema, UsageSummarySchema } from '@contrate-me/shared';
+import { buildApp } from '../../app.js';
+import { createDatabase, IN_MEMORY_DATABASE_URL } from '../../db/client.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
@@ -161,5 +163,49 @@ describe('usage routes', () => {
         rejections: { term: 2 }
       }
     ]);
+  });
+
+  it('purges expired ai_calls rows during startup onReady using aiUsageRetentionMonths', async () => {
+    const dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    await insertAiCall(dbHandle.db, {
+      id: crypto.randomUUID(),
+      createdAt: '2020-01-01T00:00:00.000Z',
+      step: 'analyzeJob',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      reasoning: 'off',
+      attempt: 1,
+      transportAttempt: 1,
+      outcome: 'accepted',
+      durationMs: 200,
+      estCostMicros: 100
+    });
+    await insertAiCall(dbHandle.db, {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      step: 'analyzeJob',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      reasoning: 'off',
+      attempt: 1,
+      transportAttempt: 1,
+      outcome: 'accepted',
+      durationMs: 200,
+      estCostMicros: 150
+    });
+
+    const built = await buildApp({
+      dbHandle,
+      config: { ...ctx.config, aiUsageRetentionMonths: 6 }
+    });
+    try {
+      await built.app.ready();
+      const res = await built.app.inject({ method: 'GET', url: '/api/usage' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().totals.calls).toBe(1);
+      expect(res.json().totals.estCostMicros).toBe(150);
+    } finally {
+      await built.app.close();
+    }
   });
 });

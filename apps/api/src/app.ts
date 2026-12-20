@@ -2,7 +2,7 @@ import path from 'node:path';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import type { ApiErrorBody } from '@contrate-me/shared';
-import { loadConfig, type AppConfig } from './config.js';
+import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
@@ -185,6 +185,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       }
     } catch (err) {
       app.log.warn({ err }, 'Could not sweep the generated files folder');
+    }
+    try {
+      const retentionMonths = config.aiUsageRetentionMonths ?? DEFAULT_AI_USAGE_RETENTION_MONTHS;
+      const purgedCalls = await usageService.purgeOlderThanMonths(retentionMonths);
+      if (purgedCalls > 0) {
+        app.log.info(
+          { purgedCalls, retentionMonths },
+          'Deleted AI usage records past their retention period'
+        );
+      }
+    } catch (err) {
+      app.log.warn({ err }, 'Could not purge expired AI usage records');
     }
   });
 

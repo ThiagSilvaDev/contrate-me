@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, lt, lte, sql, type SQL } from 'drizzle-orm';
 import {
   AiCallRecordSchema,
   MICROS_PER_USD,
@@ -318,4 +318,13 @@ export async function sumCostMicrosInRange(
     .from(aiCalls)
     .where(and(gte(aiCalls.createdAt, fromIso), lte(aiCalls.createdAt, toIso)));
   return Number(rows[0]?.total ?? 0);
+}
+
+/** Deletes `ai_calls` rows older than `cutoffIso` and returns how many rows were removed. */
+export async function deleteAiCallsOlderThan(db: AppDatabase, cutoffIso: string): Promise<number> {
+  const deleted = await db
+    .delete(aiCalls)
+    .where(lt(aiCalls.createdAt, cutoffIso))
+    .returning({ id: aiCalls.id });
+  return deleted.length;
 }

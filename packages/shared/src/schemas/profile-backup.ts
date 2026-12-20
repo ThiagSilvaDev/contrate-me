@@ -1,6 +1,6 @@
 // TEMPORARY scaffolding for the SQLite -> Postgres migration: a database-agnostic
-// backup of the Master Profile. Delete this file (and its API/web consumers) once
-// the migration is done.
+// backup of the Master Profile. Intentionally excludes AI usage records (`ai_calls`).
+// Delete this file (and its API/web consumers) once the migration is done.
 import { z } from 'zod';
 import {
   BulletInputSchema,
