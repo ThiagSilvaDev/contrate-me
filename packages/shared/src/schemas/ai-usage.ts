@@ -129,12 +129,26 @@ export const UsageRowSchema = UsageTotalsSchema.extend({
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 
+export const UsageQualityRowSchema = z.object({
+  step: AiStepSchema,
+  model: AiModelIdSchema,
+  calls: z.number().int().nonnegative(),
+  retriedCalls: z.number().int().nonnegative(),
+  invalidJsonCalls: z.number().int().nonnegative(),
+  retryRate: z.number().min(0).max(1),
+  invalidJsonRate: z.number().min(0).max(1),
+  rejections: AiCallRejectionsSchema
+});
+export type UsageQualityRow = z.infer<typeof UsageQualityRowSchema>;
+
 export const UsageSummarySchema = z.object({
   from: z.string().nullable(),
   to: z.string().nullable(),
   groupBy: UsageGroupBySchema,
   totals: UsageTotalsSchema,
   rows: z.array(UsageRowSchema),
+  /** Present when `groupBy` is `'step'`: retry, invalid-JSON, and guard rejection metrics. */
+  quality: z.array(UsageQualityRowSchema).optional(),
   pricingAsOf: z.string()
 });
 export type UsageSummary = z.infer<typeof UsageSummarySchema>;

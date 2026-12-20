@@ -1,14 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Activity, RefreshCw } from '@lucide/svelte';
-  import type { UsageSummary } from '@contrate-me/shared';
+  import { Activity, ChevronDown, RefreshCw } from '@lucide/svelte';
+  import type { UsageQualityRow, UsageSummary } from '@contrate-me/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
+  import * as Collapsible from '$lib/components/ui/collapsible/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { api } from '$lib/api/index.js';
-  import { formatNumber } from '$lib/format.js';
+  import { formatNumber, formatPercent } from '$lib/format.js';
   import { toast } from '$lib/toast.svelte.js';
   import {
     currentMonthRange,
@@ -16,13 +17,31 @@
     formatCostEstimate,
     formatIsoCalendarDate,
     formatMicrosUsd,
-    modelDisplayName
+    formatRejections,
+    modelDisplayName,
+    stepDisplayName
   } from './usage-format.js';
 
   let summary = $state<UsageSummary | null>(null);
+  let qualityRows = $state<UsageQualityRow[] | null>(null);
+  let qualityOpen = $state(false);
+  let loadingQuality = $state(false);
   let loading = $state(true);
   let refreshing = $state(false);
   let loadError = $state('');
+
+  async function loadQuality() {
+    loadingQuality = true;
+    try {
+      const { from, to } = currentMonthRange();
+      const stepSummary = await api.getUsage({ from, to, groupBy: 'step' });
+      qualityRows = stepSummary.quality ?? [];
+    } catch {
+      qualityRows = [];
+    } finally {
+      loadingQuality = false;
+    }
+  }
 
   async function loadUsage(manual = false) {
     if (manual) refreshing = true;
@@ -31,6 +50,11 @@
     try {
       const { from, to } = currentMonthRange();
       summary = await api.getUsage({ from, to, groupBy: 'model' });
+      if (qualityOpen) {
+        await loadQuality();
+      } else {
+        qualityRows = null;
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Não foi possível carregar o uso de IA.';
       loadError = message;
@@ -38,6 +62,13 @@
     } finally {
       loading = false;
       refreshing = false;
+    }
+  }
+
+  function onQualityOpenChange(open: boolean) {
+    qualityOpen = open;
+    if (open && qualityRows === null && !loadingQuality) {
+      void loadQuality();
     }
   }
 
@@ -156,6 +187,70 @@
         <p class="text-muted-foreground mt-4 text-sm">
           Nenhuma chamada de IA registrada neste mês.
         </p>
+      {/if}
+
+      {#if summary.totals.calls > 0}
+        <Collapsible.Root
+          open={qualityOpen}
+          onOpenChange={onQualityOpenChange}
+          class="border-border mt-5 rounded-xl border"
+        >
+          <Collapsible.Trigger
+            class="text-foreground hover:bg-muted/50 flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium transition"
+          >
+            <span>Qualidade das respostas</span>
+            <ChevronDown
+              class={`text-muted-foreground size-4 transition-transform ${qualityOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </Collapsible.Trigger>
+          <Collapsible.Content class="border-border border-t px-4 py-3">
+            {#if loadingQuality && qualityRows === null}
+              <Skeleton class="h-24 rounded-lg" />
+            {:else if qualityRows && qualityRows.length > 0}
+              <div class="overflow-x-auto">
+                <Table.Root>
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.Head>Etapa</Table.Head>
+                      <Table.Head>Modelo</Table.Head>
+                      <Table.Head class="text-right">Chamadas</Table.Head>
+                      <Table.Head class="text-right">Retry</Table.Head>
+                      <Table.Head class="text-right">JSON inválido</Table.Head>
+                      <Table.Head>Rejeições</Table.Head>
+                    </Table.Row>
+                  </Table.Header>
+                  <Table.Body>
+                    {#each qualityRows as item (`${item.step}:${item.model}`)}
+                      <Table.Row>
+                        <Table.Cell class="font-medium">{stepDisplayName(item.step)}</Table.Cell>
+                        <Table.Cell class="text-muted-foreground">
+                          {modelDisplayName(item.model)}
+                        </Table.Cell>
+                        <Table.Cell class="text-right tabular-nums">
+                          {formatNumber(item.calls)}
+                        </Table.Cell>
+                        <Table.Cell class="text-right tabular-nums">
+                          {formatPercent(item.retryRate)}
+                        </Table.Cell>
+                        <Table.Cell class="text-right tabular-nums">
+                          {formatPercent(item.invalidJsonRate)}
+                        </Table.Cell>
+                        <Table.Cell class="text-muted-foreground text-xs">
+                          {formatRejections(item.rejections)}
+                        </Table.Cell>
+                      </Table.Row>
+                    {/each}
+                  </Table.Body>
+                </Table.Root>
+              </div>
+            {:else}
+              <p class="text-muted-foreground text-xs">
+                Nenhum dado de qualidade disponível neste período.
+              </p>
+            {/if}
+          </Collapsible.Content>
+        </Collapsible.Root>
       {/if}
 
       <p class="text-muted-foreground mt-4 text-xs">

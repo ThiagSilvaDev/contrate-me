@@ -6,7 +6,9 @@ import {
   formatCostEstimate,
   formatIsoCalendarDate,
   formatMicrosUsd,
-  modelDisplayName
+  formatRejections,
+  modelDisplayName,
+  stepDisplayName
 } from '../../features/settings/general/usage-format.js';
 
 describe('usage formatting helpers', () => {
@@ -45,5 +47,12 @@ describe('usage formatting helpers', () => {
     expect(modelDisplayName('deepseek-flash')).toBe('DeepSeek Flash');
     expect(modelDisplayName('gpt-6.2-sol')).toBe('GPT-6.2 Sol');
     expect(modelDisplayName('unknown-model')).toBe('unknown-model');
+    expect(stepDisplayName('proposeTailoring')).toBe('Rascunho do currículo');
+    expect(stepDisplayName('unknownStep')).toBe('unknownStep');
+  });
+
+  it('formats guard rejection summaries in pt-BR', () => {
+    expect(formatRejections({})).toBe('—');
+    expect(formatRejections({ number: 2, evidence: 1 })).toBe('1 evidência, 2 número');
   });
 });

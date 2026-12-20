@@ -199,4 +199,57 @@ describe('ai-usage-repository queries', () => {
     expect(missing.totals.calls).toBe(0);
     expect(missing.rows).toEqual([]);
   });
+
+  it('computes retry rate, invalid-JSON rate, and rejection counts per step and model when groupBy=step', async () => {
+    await insertAiCall(
+      dbHandle.db,
+      callRow({
+        step: 'chatEdit',
+        model: 'deepseek-flash',
+        outcome: 'retried',
+        retryReason: 'rejected_rewrites',
+        rejectionsJson: JSON.stringify({ number: 2, evidence: 1 })
+      })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({
+        step: 'chatEdit',
+        model: 'deepseek-flash',
+        outcome: 'retried',
+        retryReason: 'invalid_json',
+        rejectionsJson: JSON.stringify({ number: 1 })
+      })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({
+        step: 'chatEdit',
+        model: 'deepseek-flash',
+        outcome: 'accepted'
+      })
+    );
+    await insertAiCall(
+      dbHandle.db,
+      callRow({
+        step: 'chatEdit',
+        model: 'deepseek-flash',
+        outcome: 'accepted'
+      })
+    );
+
+    const byStep = await summarizeUsage(dbHandle.db, { groupBy: 'step' });
+    expect(byStep.quality).toEqual([
+      {
+        step: 'chatEdit',
+        model: 'deepseek-flash',
+        calls: 4,
+        retriedCalls: 2,
+        invalidJsonCalls: 1,
+        retryRate: 0.5,
+        invalidJsonRate: 0.25,
+        rejections: { number: 3, evidence: 1 }
+      }
+    ]);
+  });
 });

@@ -1,4 +1,12 @@
-import { MICROS_PER_USD, MODEL_INFO, type AiModel } from '@contrate-me/shared';
+import {
+  MICROS_PER_USD,
+  MODEL_INFO,
+  REWRITE_REJECTION_REASONS,
+  type AiCallRejections,
+  type AiModel,
+  type AiStep,
+  type RewriteRejectionReason
+} from '@contrate-me/shared';
 import { formatDecimal, formatNumber } from '$lib/format.js';
 
 /** Formats integer micro-dollars as pt-BR USD currency, e.g. "US$ 0,12". */
@@ -44,4 +52,34 @@ export function currentMonthRange(now: Date = new Date()): { from: string; to: s
 /** Friendly label for a model id, falling back to the raw key for unknown/legacy models. */
 export function modelDisplayName(key: string): string {
   return MODEL_INFO[key as AiModel]?.label ?? key;
+}
+
+const STEP_LABELS: Readonly<Record<AiStep, string>> = {
+  analyzeJob: 'Análise da vaga',
+  assessFit: 'Diagnóstico',
+  askEvidenceQuestions: 'Perguntas de evidência',
+  polishEvidenceAnswer: 'Polir resposta',
+  proposeTailoring: 'Rascunho do currículo',
+  chatEdit: 'Edição no chat',
+  chatQuestion: 'Pergunta no chat'
+};
+
+export function stepDisplayName(step: string): string {
+  return STEP_LABELS[step as AiStep] ?? step;
+}
+
+const REJECTION_LABELS: Readonly<Record<RewriteRejectionReason, string>> = {
+  evidence: 'evidência',
+  number: 'número',
+  term: 'termo',
+  length: 'tamanho'
+};
+
+/** Formats guard rejection counts as "2 número, 1 evidência", or "—" when empty. */
+export function formatRejections(rejections: AiCallRejections): string {
+  const parts = REWRITE_REJECTION_REASONS.flatMap((reason) => {
+    const count = rejections[reason];
+    return count && count > 0 ? [`${formatNumber(count)} ${REJECTION_LABELS[reason]}`] : [];
+  });
+  return parts.length ? parts.join(', ') : '—';
 }

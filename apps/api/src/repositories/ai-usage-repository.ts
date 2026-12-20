@@ -1,12 +1,16 @@
-import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
 import {
   AiCallRecordSchema,
   MICROS_PER_USD,
   MODEL_PRICING,
+  REWRITE_REJECTION_REASONS,
   type AiCallRecord,
   type AiCallRejections,
+  type AiModel,
+  type AiStep,
   type ApplicationUsageSummary,
   type UsageGroupBy,
+  type UsageQualityRow,
   type UsageQuery,
   type UsageRow,
   type UsageSummary,
@@ -201,6 +205,71 @@ export async function listAiCallsByApplication(
   return rows.map(toRecord);
 }
 
+async function queryStepQuality(
+  db: AppDatabase,
+  where: SQL | undefined
+): Promise<UsageQualityRow[]> {
+  const [grouped, rejectionRows] = await Promise.all([
+    db
+      .select({
+        step: aiCalls.step,
+        model: aiCalls.model,
+        calls: sql<number>`count(*)`,
+        retriedCalls: sql<number>`count(*) filter (where ${aiCalls.outcome} = 'retried')`,
+        invalidJsonCalls: sql<number>`count(*) filter (where ${aiCalls.retryReason} = 'invalid_json')`
+      })
+      .from(aiCalls)
+      .where(where)
+      .groupBy(aiCalls.step, aiCalls.model),
+    db
+      .select({
+        step: aiCalls.step,
+        model: aiCalls.model,
+        rejectionsJson: aiCalls.rejectionsJson
+      })
+      .from(aiCalls)
+      .where(
+        where ? and(where, isNotNull(aiCalls.rejectionsJson)) : isNotNull(aiCalls.rejectionsJson)
+      )
+  ]);
+
+  const rejectionsByKey = new Map<string, AiCallRejections>();
+  for (const row of rejectionRows) {
+    if (!row.rejectionsJson) continue;
+    const parsed = parseJsonOrNull<Record<string, unknown>>(row.rejectionsJson);
+    if (!parsed || typeof parsed !== 'object') continue;
+    const composite = `${row.step}\0${row.model}`;
+    const target = rejectionsByKey.get(composite) ?? {};
+    for (const reason of REWRITE_REJECTION_REASONS) {
+      const count = parsed[reason];
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+        target[reason] = (target[reason] ?? 0) + Math.trunc(count);
+      }
+    }
+    rejectionsByKey.set(composite, target);
+  }
+
+  return grouped
+    .map((row) => {
+      const calls = Number(row.calls ?? 0);
+      const retriedCalls = Number(row.retriedCalls ?? 0);
+      const invalidJsonCalls = Number(row.invalidJsonCalls ?? 0);
+      return {
+        step: row.step as AiStep,
+        model: row.model as AiModel,
+        calls,
+        retriedCalls,
+        invalidJsonCalls,
+        retryRate: calls > 0 ? retriedCalls / calls : 0,
+        invalidJsonRate: calls > 0 ? invalidJsonCalls / calls : 0,
+        rejections: rejectionsByKey.get(`${row.step}\0${row.model}`) ?? {}
+      };
+    })
+    .sort(
+      (a, b) => b.calls - a.calls || a.step.localeCompare(b.step) || a.model.localeCompare(b.model)
+    );
+}
+
 export async function summarizeUsage(db: AppDatabase, query: UsageQuery): Promise<UsageSummary> {
   const from = normalizeStartBound(query.from);
   const to = normalizeEndBound(query.to);
@@ -210,12 +279,14 @@ export async function summarizeUsage(db: AppDatabase, query: UsageQuery): Promis
   const where = conditions.length ? and(...conditions) : undefined;
 
   const rows = await queryGroupedRows(db, query.groupBy, where);
+  const quality = query.groupBy === 'step' ? await queryStepQuality(db, where) : undefined;
   return {
     from,
     to,
     groupBy: query.groupBy,
     totals: sumTotals(rows),
     rows,
+    ...(quality !== undefined ? { quality } : {}),
     pricingAsOf: PRICING_AS_OF
   };
 }
