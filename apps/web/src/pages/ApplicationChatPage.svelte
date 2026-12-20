@@ -26,7 +26,7 @@
     TEXT_MODES,
     timeDivider
   } from '../features/chat/state/chat-model.js';
-  import { setOnScreen } from '../features/chat/state/turn-alerts.js';
+  import { describeTurnAlert, setOnScreen } from '../features/chat/state/turn-alerts.js';
   import ChatActionBar from '../features/chat/thread/ChatActionBar.svelte';
   import ChatComposer from '../features/chat/thread/ChatComposer.svelte';
   import ChatMessageItem from '../features/chat/thread/ChatMessageItem.svelte';
@@ -359,14 +359,29 @@
             {/if}
 
             {#if session.localError}
+              {@const alert = describeTurnAlert({
+                message: session.localError.message,
+                code: session.localError.code
+              })}
               <div
                 role="alert"
                 class="border-border mt-8 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm"
+                data-testid="chat-local-error"
               >
-                <p class="text-foreground min-w-0 flex-1">{session.localError.message}</p>
-                <Button size="sm" variant="outline" onclick={() => session.retry()}
-                  >Tentar de novo</Button
-                >
+                <p class="text-foreground min-w-0 flex-1">{alert.message}</p>
+                {#if alert.settingsLink}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => void router.navigate(alert.settingsLink!.href)}
+                  >
+                    {alert.settingsLink.label}
+                  </Button>
+                {:else if alert.retryable}
+                  <Button size="sm" variant="outline" onclick={() => session.retry()}
+                    >Tentar de novo</Button
+                  >
+                {/if}
               </div>
             {/if}
 

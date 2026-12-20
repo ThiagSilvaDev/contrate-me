@@ -137,7 +137,7 @@ export class ChatSession {
   /** The first message of a new chat, shown until the server stores it. */
   pendingText = $state<string | null>(null);
   /** A failure before anything was stored (new chats only). */
-  localError = $state<{ message: string; payload: ChatTurnPayload } | null>(null);
+  localError = $state<{ message: string; code?: string; payload: ChatTurnPayload } | null>(null);
   /** How a turn ended while the tab was out of sight. */
   unseen = $state<TurnOutcome | null>(null);
   /** The résumé changed while phones had it closed. */
@@ -403,6 +403,13 @@ export class ChatSession {
   #handleEvent(event: ChatTurnEvent) {
     switch (event.type) {
       case 'status':
+        if (event.stage === 'budget_warning') {
+          toast.withAction(event.message, 'info', {
+            label: 'Configurações',
+            onClick: () => void router.navigate('/settings')
+          });
+          break;
+        }
         this.#setProgress(event.stage, event.message, { at: event.at });
         break;
       case 'message':
@@ -434,7 +441,11 @@ export class ChatSession {
         break;
       }
       case 'error':
-        this.localError = { message: event.message, payload: { text: this.pendingText ?? '' } };
+        this.localError = {
+          message: event.message,
+          ...(event.code ? { code: event.code } : {}),
+          payload: { text: this.pendingText ?? '' }
+        };
         break;
     }
   }

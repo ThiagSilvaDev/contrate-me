@@ -20,7 +20,8 @@ import { toUserError, type UserError } from '../../lib/user-error.js';
 import * as applicationRepo from '../../repositories/application-repository.js';
 import type { ApplicationRow } from '../../repositories/application-repository.js';
 import * as chatRepo from '../../repositories/chat-repository.js';
-import { withAiContext } from '../ai/ai-context.js';
+import { withAiContext, type AiBudgetWarning } from '../ai/ai-context.js';
+import { BUDGET_EXCEEDED_CODE, BUDGET_EXCEEDED_MESSAGE } from '../ai/budget-guard.js';
 import { requestSignal } from '../ai/request-signal.js';
 import { assertJobText, rowFit } from '../application-service.js';
 import { runCommand } from './commands/index.js';
@@ -116,7 +117,30 @@ export class ChatService {
   /** The friendly version of an error; the original goes to the log. */
   private userError(err: unknown): UserError {
     if (!(err instanceof HttpError)) this.deps.logError?.(err);
-    return toUserError(err);
+    const error = toUserError(err);
+    if (error.code === BUDGET_EXCEEDED_CODE) {
+      return {
+        message: error.message || BUDGET_EXCEEDED_MESSAGE,
+        retryable: false,
+        code: BUDGET_EXCEEDED_CODE
+      };
+    }
+    return error;
+  }
+
+  /** Emits a budget warning status event at most once per turn. */
+  private budgetWarningEmitter(emit: ChatEmit): (status: AiBudgetWarning) => void {
+    let warned = false;
+    return ({ ratio }) => {
+      if (warned) return;
+      warned = true;
+      const pct = Math.min(99, Math.round(ratio * 100));
+      emit({
+        type: 'status',
+        stage: 'budget_warning',
+        message: `Atenção: você já usou ${pct}% do orçamento mensal de IA. Ajuste o limite em Configurações.`
+      });
+    };
   }
 
   async getThread(id: string): Promise<ChatThread> {
@@ -159,9 +183,10 @@ export class ChatService {
       message: isUrl ? STATUS.readingUrl : STATUS.analyzing
     });
     const userMessageId = crypto.randomUUID();
+    const onBudgetWarning = this.budgetWarningEmitter(emit);
     let created: ApplicationDetail;
     try {
-      created = await withAiContext({ chatMessageId: userMessageId }, () =>
+      created = await withAiContext({ chatMessageId: userMessageId, onBudgetWarning }, () =>
         requestSignal.run(signal, () =>
           this.deps.applications.createAndAnalyze({
             jobUrl: isUrl ? text : '',
@@ -297,7 +322,11 @@ export class ChatService {
     try {
       // The AI client reads the stop signal and usage identifiers from AsyncLocalStorage.
       await withAiContext(
-        { applicationId: turn.applicationId, chatMessageId: userMessage?.id },
+        {
+          applicationId: turn.applicationId,
+          chatMessageId: userMessage?.id,
+          onBudgetWarning: this.budgetWarningEmitter(turn.emit)
+        },
         () => requestSignal.run(turn.signal, body)
       );
     } catch (err) {
@@ -307,12 +336,12 @@ export class ChatService {
         }
         return;
       }
-      const { message, retryable } = this.userError(err);
+      const { message, retryable, code } = this.userError(err);
       await turn.post({
         role: 'assistant',
         text: '',
         status: 'error',
-        cards: [{ kind: 'error', message, retryable }]
+        cards: [{ kind: 'error', message, retryable, ...(code ? { code } : {}) }]
       });
     }
     turn.emit({

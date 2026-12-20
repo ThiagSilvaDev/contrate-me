@@ -133,9 +133,9 @@ describe('AI context propagation in ApplicationService and ChatService', () => {
     const appId = userMessage!.applicationId;
     const expectedStart = { applicationId: appId, chatMessageId: userMessage!.id };
 
-    expect(seen.analyzeJob).toEqual([expectedStart]);
-    expect(seen.assessFit).toEqual([expectedStart]);
-    expect(seen.askEvidenceQuestions).toEqual([expectedStart]);
+    expect(seen.analyzeJob).toEqual([expect.objectContaining(expectedStart)]);
+    expect(seen.assessFit).toEqual([expect.objectContaining(expectedStart)]);
+    expect(seen.askEvidenceQuestions).toEqual([expect.objectContaining(expectedStart)]);
 
     await propose(ctx.applications, appId);
     const editRes = await ctx.app.inject({
@@ -156,6 +156,8 @@ describe('AI context propagation in ApplicationService and ChatService', () => {
         event.type === 'message' && event.message.role === 'user'
     )?.message;
     expect(editUserMessage).toBeDefined();
-    expect(seen.chatEdit).toEqual([{ applicationId: appId, chatMessageId: editUserMessage!.id }]);
+    expect(seen.chatEdit).toEqual([
+      expect.objectContaining({ applicationId: appId, chatMessageId: editUserMessage!.id })
+    ]);
   });
 });

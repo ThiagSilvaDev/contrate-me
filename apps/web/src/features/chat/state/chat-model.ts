@@ -262,7 +262,8 @@ export const STAGE_FALLBACK: Record<ChatStage, string> = {
   drafting: 'Escrevendo o rascunho…',
   thinking: 'Pensando…',
   polishing: 'Preparando sugestões…',
-  generating: 'Gerando Word e PDF…'
+  generating: 'Gerando Word e PDF…',
+  budget_warning: 'Atenção: você está perto do orçamento mensal de IA.'
 };
 
 /** The way from a job to a draft, shown while it runs. */

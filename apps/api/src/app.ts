@@ -8,6 +8,7 @@ import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
+import { getAiContext } from './services/ai/ai-context.js';
 import { AiBudgetGuard } from './services/ai/budget-guard.js';
 import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
@@ -90,7 +91,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     db: dbHandle.db,
     logWarn: (err, msg) => app.log.warn({ err }, msg)
   });
-  const budgetGuard = new AiBudgetGuard({ db: dbHandle.db });
+  const budgetGuard = new AiBudgetGuard({
+    db: dbHandle.db,
+    onWarning: (status) => getAiContext().onBudgetWarning?.(status)
+  });
   const ai =
     options.ai ??
     new AiService({

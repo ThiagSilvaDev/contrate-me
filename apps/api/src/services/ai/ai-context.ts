@@ -6,9 +6,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * Stored implicitly like `requestSignal` so `AiClient` signatures stay unchanged
  * across workflows shared by REST routes and chat turns.
  */
+export interface AiBudgetWarning {
+  ratio: number;
+  spentMicros: number;
+  limitMicros: number;
+}
+
 export interface AiContext {
   applicationId?: string;
   chatMessageId?: string;
+  onBudgetWarning?: (status: AiBudgetWarning) => void;
 }
 
 export const aiContext = new AsyncLocalStorage<AiContext>();
@@ -23,7 +30,8 @@ export function withAiContext<T>(patch: AiContext, fn: () => T): T {
   const merged: AiContext = {
     ...outer,
     ...(patch.applicationId !== undefined ? { applicationId: patch.applicationId } : {}),
-    ...(patch.chatMessageId !== undefined ? { chatMessageId: patch.chatMessageId } : {})
+    ...(patch.chatMessageId !== undefined ? { chatMessageId: patch.chatMessageId } : {}),
+    ...(patch.onBudgetWarning !== undefined ? { onBudgetWarning: patch.onBudgetWarning } : {})
   };
   return aiContext.run(merged, fn);
 }

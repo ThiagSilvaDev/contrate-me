@@ -132,7 +132,8 @@ const EditSuggestionCardSchema = z.object({
 const ErrorCardSchema = z.object({
   kind: z.literal('error'),
   message: z.string(),
-  retryable: z.boolean().default(true)
+  retryable: z.boolean().default(true),
+  code: z.string().optional()
 });
 
 export const ChatCardSchema = z.discriminatedUnion('kind', [
@@ -339,7 +340,8 @@ export const ChatStageSchema = z.enum([
   'drafting',
   'thinking',
   'polishing',
-  'generating'
+  'generating',
+  'budget_warning'
 ]);
 
 /** Server-sent events of one chat turn. */
