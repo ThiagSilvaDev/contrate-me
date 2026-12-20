@@ -42,6 +42,7 @@ function toRecord(row: AiCallRow): AiCallRecord {
     model: row.model,
     reasoning: row.reasoning,
     attempt: row.attempt,
+    transportAttempt: row.transportAttempt,
     outcome: row.outcome,
     errorKind: row.errorKind,
     httpStatus: row.httpStatus,

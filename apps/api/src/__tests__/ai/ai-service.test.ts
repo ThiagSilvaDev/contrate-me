@@ -167,6 +167,7 @@ describe('AiService', () => {
         provider: 'deepseek',
         ...FLASH,
         attempt: 1,
+        transportAttempt: 1,
         outcome: 'retried',
         durationMs: expect.any(Number),
         promptTokens: 100,
@@ -181,6 +182,7 @@ describe('AiService', () => {
         provider: 'deepseek',
         ...FLASH,
         attempt: 2,
+        transportAttempt: 1,
         outcome: 'accepted',
         durationMs: expect.any(Number)
       }

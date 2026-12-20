@@ -19,6 +19,8 @@ export interface AiCallUsage {
   reasoning: StepModel['reasoning'];
   /** 1 for the first call of the step, 2 for its retry. */
   attempt: number;
+  /** 1 for the first HTTP request of this attempt, 2+ for transport retries. */
+  transportAttempt?: number;
   outcome: AiCallOutcome;
   errorKind?: AiProviderErrorKind;
   httpStatus?: number;

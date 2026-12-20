@@ -39,6 +39,7 @@ export class AiUsageRecorder {
       model: usage.model,
       reasoning: usage.reasoning,
       attempt: usage.attempt,
+      transportAttempt: usage.transportAttempt ?? 1,
       outcome: usage.outcome,
       errorKind: usage.errorKind ?? null,
       httpStatus: usage.httpStatus ?? null,

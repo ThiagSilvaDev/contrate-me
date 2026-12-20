@@ -9,7 +9,27 @@ import { parseModelJson } from './model-json.js';
 import { rejectedRewritesFeedback } from './prompts.js';
 import { adapterFor, providerAdapter } from './provider-adapters.js';
 import { requestSignal } from './request-signal.js';
-import type { AiRequestPolicy } from './request-policy.js';
+import {
+  isRetryableTransportError,
+  transportRetryDelayMs,
+  type AiRequestPolicy
+} from './request-policy.js';
+
+function sleepWithSignal(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export type ChatClient = Pick<OpenAI, 'chat'>;
 
@@ -99,44 +119,67 @@ export class JsonCompletion {
     let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
 
     for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
-      const startedAt = performance.now();
       const signal = requestSignal.getStore();
-      const base = {
+      let completion!: OpenAI.Chat.Completions.ChatCompletion;
+      let transportAttempt = 1;
+      let durationMs = 0;
+
+      for (let retry = 0; retry <= limits.maxRetries; retry++) {
+        transportAttempt = retry + 1;
+        const startedAt = performance.now();
+        const base = {
+          step,
+          provider: adapter.provider,
+          ...model,
+          attempt: attempt + 1,
+          transportAttempt
+        };
+        try {
+          // Transport retries happen in the app so every provider attempt is recorded.
+          completion = await client.chat.completions.create(
+            adapter.buildRequest(model, messages, truncated),
+            { signal, timeout: limits.timeoutMs, maxRetries: 0 }
+          );
+          durationMs = Math.round(performance.now() - startedAt);
+          break;
+        } catch (err) {
+          durationMs = Math.round(performance.now() - startedAt);
+          // A stop is not a provider failure: record the abort and let the caller see it as thrown.
+          if (signal?.aborted) {
+            logUsage({ ...base, outcome: 'aborted', durationMs });
+            throw err;
+          }
+          const classified = classifyProviderError(err);
+          logUsage({
+            ...base,
+            outcome: 'failed',
+            ...(classified
+              ? {
+                  errorKind: classified.kind,
+                  ...(classified.status !== undefined ? { httpStatus: classified.status } : {})
+                }
+              : {}),
+            durationMs
+          });
+          if (
+            classified &&
+            isRetryableTransportError(classified.kind) &&
+            retry < limits.maxRetries
+          ) {
+            await sleepWithSignal(transportRetryDelayMs(retry, err), signal);
+            continue;
+          }
+          throw classified ?? err;
+        }
+      }
+
+      const usage = {
         step,
         provider: adapter.provider,
         ...model,
-        attempt: attempt + 1
-      };
-      let completion: OpenAI.Chat.Completions.ChatCompletion;
-      try {
-        completion = await client.chat.completions.create(
-          adapter.buildRequest(model, messages, truncated),
-          { signal, timeout: limits.timeoutMs, maxRetries: limits.maxRetries }
-        );
-      } catch (err) {
-        const durationMs = Math.round(performance.now() - startedAt);
-        // A stop is not a provider failure: record the abort and let the caller see it as thrown.
-        if (signal?.aborted) {
-          logUsage({ ...base, outcome: 'aborted', durationMs });
-          throw err;
-        }
-        const classified = classifyProviderError(err);
-        logUsage({
-          ...base,
-          outcome: 'failed',
-          ...(classified
-            ? {
-                errorKind: classified.kind,
-                ...(classified.status !== undefined ? { httpStatus: classified.status } : {})
-              }
-            : {}),
-          durationMs
-        });
-        throw classified ?? err;
-      }
-      const usage = {
-        ...base,
-        durationMs: Math.round(performance.now() - startedAt),
+        attempt: attempt + 1,
+        transportAttempt,
+        durationMs,
         ...tokenUsage(completion.usage)
       };
       const answer = adapter.readAnswer(completion);

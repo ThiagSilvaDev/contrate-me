@@ -29,6 +29,7 @@ describe('AI usage schemas', () => {
       model: 'deepseek-flash',
       reasoning: 'off',
       attempt: 1,
+      transportAttempt: 1,
       outcome: 'accepted',
       errorKind: null,
       httpStatus: null,

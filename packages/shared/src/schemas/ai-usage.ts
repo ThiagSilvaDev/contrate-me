@@ -59,6 +59,7 @@ export const AiCallRecordSchema = z.object({
   model: AiModelIdSchema,
   reasoning: ReasoningEffortSchema,
   attempt: z.number().int().min(1),
+  transportAttempt: z.number().int().min(1).default(1),
   outcome: AiCallOutcomeSchema,
   errorKind: AiProviderErrorKindSchema.nullable(),
   httpStatus: z.number().int().nullable(),

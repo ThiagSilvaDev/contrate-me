@@ -26,7 +26,7 @@ const apiError = (status: number, code?: string) =>
   OpenAI.APIError.generate(status, { error: { message: 'raw provider text', code } }, '', {});
 
 describe('AI provider requests', () => {
-  it('gives thinking steps the longer timeout and fewer SDK retries', async () => {
+  it('gives thinking steps the longer timeout and delegates retries to the app (SDK maxRetries: 0)', async () => {
     const create = vi.fn().mockResolvedValue(completion(mockJobAnalysis));
     const service = serviceWith(create);
     await service.analyzeJob('Vaga', FLASH);
@@ -35,14 +35,17 @@ describe('AI provider requests', () => {
     const [direct, thinking, openai] = create.mock.calls.map(([, options]) => options);
     expect(direct).toMatchObject({
       timeout: DEFAULT_AI_REQUEST_POLICY.direct.timeoutMs,
-      maxRetries: DEFAULT_AI_REQUEST_POLICY.direct.maxRetries
+      maxRetries: 0
     });
     expect(thinking).toMatchObject({
       timeout: DEFAULT_AI_REQUEST_POLICY.thinking.timeoutMs,
-      maxRetries: DEFAULT_AI_REQUEST_POLICY.thinking.maxRetries
+      maxRetries: 0
     });
     // OpenAI always thinks.
-    expect(openai).toMatchObject({ timeout: DEFAULT_AI_REQUEST_POLICY.thinking.timeoutMs });
+    expect(openai).toMatchObject({
+      timeout: DEFAULT_AI_REQUEST_POLICY.thinking.timeoutMs,
+      maxRetries: 0
+    });
   });
 
   it('takes timeouts, retries and attempts from its options', async () => {
@@ -67,7 +70,9 @@ describe('AI provider requests', () => {
     [new OpenAI.APIConnectionTimeoutError(), 'timeout', true],
     [new OpenAI.APIConnectionError({}), 'network', true]
   ] as const)('classifies a provider failure as %s', async (err, kind, retryable) => {
-    const service = serviceWith(vi.fn().mockRejectedValue(err));
+    const service = serviceWith(vi.fn().mockRejectedValue(err), {
+      requestPolicy: { maxRetries: 0 }
+    });
     const error: unknown = await service.analyzeJob('Vaga', FLASH).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AiProviderError);
     expect(error).toMatchObject({ kind, retryable, cause: err });

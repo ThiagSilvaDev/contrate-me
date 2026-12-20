@@ -167,6 +167,7 @@ describe('AI usage log', () => {
         provider: 'deepseek',
         ...FLASH,
         attempt: 1,
+        transportAttempt: 1,
         outcome: 'accepted',
         durationMs: expect.any(Number),
         promptTokens: 300,
@@ -265,6 +266,7 @@ describe('AI usage log', () => {
         provider: 'deepseek',
         ...FLASH,
         attempt: 1,
+        transportAttempt: 1,
         outcome: 'failed',
         errorKind: 'auth',
         httpStatus: 401,
@@ -305,6 +307,7 @@ describe('AI usage log', () => {
       provider: 'deepseek',
       ...FLASH,
       attempt: 1,
+      transportAttempt: 1,
       outcome: 'aborted',
       durationMs: expect.any(Number)
     });

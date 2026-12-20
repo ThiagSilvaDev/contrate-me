@@ -266,6 +266,7 @@ export const aiCalls = pgTable(
     model: text('model').notNull(),
     reasoning: text('reasoning').notNull(),
     attempt: integer('attempt').notNull(),
+    transportAttempt: integer('transport_attempt').notNull().default(1),
     outcome: text('outcome').notNull(),
     errorKind: text('error_kind'),
     httpStatus: integer('http_status'),
