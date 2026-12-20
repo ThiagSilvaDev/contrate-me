@@ -83,3 +83,46 @@ export function formatRejections(rejections: AiCallRejections): string {
   });
   return parts.length ? parts.join(', ') : '—';
 }
+
+export type ParsedBudgetInput = { ok: true; value: number | null } | { ok: false; error: string };
+
+/** Parses a pt-BR or dot-decimal USD budget string; empty means no monthly limit (`null`). */
+export function parseBudgetInput(raw: string): ParsedBudgetInput {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const normalized = trimmed.replace(',', '.');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
+    return { ok: false, error: 'Informe um valor em dólares válido (ex.: 5,00).' };
+  }
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value <= 0) {
+    return { ok: false, error: 'O orçamento mensal deve ser maior que zero.' };
+  }
+  if (value > 10_000) {
+    return { ok: false, error: 'O orçamento mensal máximo é US$ 10.000,00.' };
+  }
+  return { ok: true, value };
+}
+
+/** Formats a stored USD budget for the input field (pt-BR decimal comma), or '' when unset. */
+export function formatBudgetInput(budgetUsd: number | null | undefined): string {
+  if (budgetUsd == null) return '';
+  return formatDecimal(budgetUsd);
+}
+
+export type BudgetLevel = 'none' | 'ok' | 'warning' | 'exceeded';
+
+/** Evaluates spend against the optional monthly budget (80% warning, 100% exceeded). */
+export function budgetProgress(
+  spentMicros: number,
+  budgetUsd: number | null | undefined
+): { ratio: number; percent: number; level: BudgetLevel } {
+  if (budgetUsd == null || budgetUsd <= 0) {
+    return { ratio: 0, percent: 0, level: 'none' };
+  }
+  const limitMicros = budgetUsd * MICROS_PER_USD;
+  const ratio = Math.max(0, spentMicros) / limitMicros;
+  const percent = Math.min(100, Math.round(ratio * 100));
+  const level: BudgetLevel = ratio >= 1 ? 'exceeded' : ratio >= 0.8 ? 'warning' : 'ok';
+  return { ratio, percent, level };
+}

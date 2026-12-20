@@ -3,6 +3,7 @@ import { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema } from '../domain/
 import { AiModelSchema, AiProviderSchema, ReasoningEffortSchema } from './ai-model.js';
 
 export const TargetPagesSchema = z.union([z.literal(1), z.literal(2)]).nullable();
+export const MonthlyBudgetUsdSchema = z.number().positive().max(10_000).nullable();
 
 /** Where one provider's key comes from; the key itself is never returned. */
 export const ApiKeyStatusSchema = z.object({
@@ -16,6 +17,8 @@ export const SettingsResponseSchema = z.object({
   defaultSectionOrder: z.array(ResumeSectionKeySchema).default(DEFAULT_RESUME_SECTION_ORDER),
   /** Length the AI proposal aims for; null means no target. */
   targetPages: TargetPagesSchema,
+  /** Optional monthly AI spend cap in USD; null means no budget. */
+  monthlyBudgetUsd: MonthlyBudgetUsdSchema.default(null),
   apiKeys: z.object({ deepseek: ApiKeyStatusSchema, openai: ApiKeyStatusSchema })
 });
 
@@ -24,6 +27,7 @@ export const UpdateSettingsInputSchema = z.object({
   defaultReasoning: ReasoningEffortSchema.optional(),
   defaultSectionOrder: z.array(ResumeSectionKeySchema).optional(),
   targetPages: TargetPagesSchema.optional(),
+  monthlyBudgetUsd: MonthlyBudgetUsdSchema.optional(),
   deepseekApiKey: z.string().trim().optional(),
   openaiApiKey: z.string().trim().optional(),
   /** Removes this provider's key from the database; a key in `.env` stays. */

@@ -1,24 +1,32 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Activity, ChevronDown, RefreshCw } from '@lucide/svelte';
+  import { Activity, ChevronDown, RefreshCw, Save } from '@lucide/svelte';
   import type { UsageQualityRow, UsageSummary } from '@contrate-me/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
+  import { Input } from '$lib/components/ui/input/index.js';
+  import { Label } from '$lib/components/ui/label/index.js';
+  import { Progress } from '$lib/components/ui/progress/index.js';
+  import { Separator } from '$lib/components/ui/separator/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { api } from '$lib/api/index.js';
+  import { appState } from '$lib/app-state.svelte.js';
   import { formatNumber, formatPercent } from '$lib/format.js';
   import { toast } from '$lib/toast.svelte.js';
   import {
+    budgetProgress,
     currentMonthRange,
+    formatBudgetInput,
     formatCallsCount,
     formatCostEstimate,
     formatIsoCalendarDate,
     formatMicrosUsd,
     formatRejections,
     modelDisplayName,
+    parseBudgetInput,
     stepDisplayName
   } from './usage-format.js';
 
@@ -29,6 +37,47 @@
   let loading = $state(true);
   let refreshing = $state(false);
   let loadError = $state('');
+
+  const storedBudget = $derived(appState.settings?.monthlyBudgetUsd ?? null);
+  let budgetInput = $state(formatBudgetInput(appState.settings?.monthlyBudgetUsd));
+  let budgetEdited = $state(false);
+  let budgetError = $state('');
+  let savingBudget = $state(false);
+
+  $effect(() => {
+    const next = formatBudgetInput(storedBudget);
+    if (!budgetEdited) {
+      budgetInput = next;
+    }
+  });
+
+  const budgetState = $derived(budgetProgress(summary?.totals.estCostMicros ?? 0, storedBudget));
+  const budgetDirty = $derived(budgetInput.trim() !== formatBudgetInput(storedBudget));
+
+  async function saveBudget(event?: SubmitEvent) {
+    event?.preventDefault();
+    if (savingBudget) return;
+    const parsed = parseBudgetInput(budgetInput);
+    if (!parsed.ok) {
+      budgetError = parsed.error;
+      return;
+    }
+    budgetError = '';
+    savingBudget = true;
+    try {
+      const updated = await api.updateSettings({ monthlyBudgetUsd: parsed.value });
+      appState.setSettings(updated);
+      budgetInput = formatBudgetInput(updated.monthlyBudgetUsd);
+      budgetEdited = false;
+      toast.success(
+        updated.monthlyBudgetUsd === null ? 'Orçamento mensal removido.' : 'Orçamento mensal salvo!'
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Falha ao salvar orçamento mensal.');
+    } finally {
+      savingBudget = false;
+    }
+  }
 
   async function loadQuality() {
     loadingQuality = true;
@@ -259,5 +308,74 @@
         )}.
       </p>
     {/if}
+
+    <Separator class="my-5" />
+
+    <form onsubmit={saveBudget} class="space-y-3" data-testid="budget-form">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <Label for="monthly-budget-usd" class="text-sm font-medium">
+            Orçamento mensal de IA (US$)
+          </Label>
+          <p class="text-muted-foreground mt-0.5 text-xs">
+            Deixe vazio para não limitar. Avisa em 80% e bloqueia novas chamadas em 100%.
+          </p>
+        </div>
+        {#if budgetState.level === 'exceeded'}
+          <Badge variant="outline" class="border-danger/30 bg-danger/10 text-danger text-[11px]">
+            Orçamento atingido
+          </Badge>
+        {:else if budgetState.level === 'warning'}
+          <Badge variant="outline" class="border-warning/30 bg-warning/10 text-warning text-[11px]">
+            {formatPercent(budgetState.ratio)} usado
+          </Badge>
+        {/if}
+      </div>
+
+      {#if storedBudget !== null && summary}
+        <div class="space-y-1.5" data-testid="budget-progress">
+          <div class="text-muted-foreground flex items-center justify-between text-xs tabular-nums">
+            <span>{formatMicrosUsd(summary.totals.estCostMicros)} usados</span>
+            <span>Limite: US$ {formatBudgetInput(storedBudget)}</span>
+          </div>
+          <Progress
+            value={budgetState.percent}
+            max={100}
+            class={budgetState.level === 'exceeded'
+              ? '[&>div]:bg-danger'
+              : budgetState.level === 'warning'
+                ? '[&>div]:bg-warning'
+                : ''}
+            aria-label="Uso do orçamento mensal de IA"
+          />
+        </div>
+      {/if}
+
+      <div class="flex flex-wrap items-start gap-2">
+        <div class="min-w-40 flex-1 sm:max-w-52">
+          <Input
+            id="monthly-budget-usd"
+            type="text"
+            inputmode="decimal"
+            placeholder="Sem limite (ex.: 5,00)"
+            value={budgetInput}
+            oninput={(event) => {
+              budgetInput = event.currentTarget.value;
+              budgetEdited = true;
+              budgetError = '';
+            }}
+            disabled={savingBudget}
+            aria-invalid={budgetError ? 'true' : undefined}
+          />
+          {#if budgetError}
+            <p class="text-danger mt-1 text-xs" role="alert">{budgetError}</p>
+          {/if}
+        </div>
+        <Button type="submit" size="sm" variant="outline" disabled={savingBudget || !budgetDirty}>
+          <Save class="size-3.5" aria-hidden="true" />
+          {savingBudget ? 'Salvando...' : 'Salvar limite'}
+        </Button>
+      </div>
+    </form>
   </Card.Content>
 </Card.Root>
