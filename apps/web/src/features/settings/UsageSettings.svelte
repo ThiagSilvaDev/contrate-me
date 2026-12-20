@@ -1,15 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Activity, ChevronDown, RefreshCw, Save } from '@lucide/svelte';
+  import { ChevronDown, RefreshCw, Save } from '@lucide/svelte';
   import type { UsageQualityRow, UsageSummary } from '@contrate-me/shared';
-  import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
   import { Progress } from '$lib/components/ui/progress/index.js';
-  import { Separator } from '$lib/components/ui/separator/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { api } from '$lib/api/index.js';
@@ -21,14 +18,13 @@
     currentMonthRange,
     formatBudgetInput,
     formatCallsCount,
-    formatCostEstimate,
     formatIsoCalendarDate,
     formatMicrosUsd,
     formatRejections,
     modelDisplayName,
     parseBudgetInput,
     stepDisplayName
-  } from './usage-format.js';
+  } from './general/usage-format.js';
 
   let summary = $state<UsageSummary | null>(null);
   let qualityRows = $state<UsageQualityRow[] | null>(null);
@@ -122,25 +118,25 @@
   }
 
   onMount(() => {
+    void appState.loadSettings().catch(() => {});
     void loadUsage(false);
   });
 </script>
 
-<Card.Root class="rounded-2xl py-6" data-testid="usage-card">
-  <Card.Content class="px-6">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <Activity class="text-primary h-5 w-5" aria-hidden="true" />
-        <div>
-          <h3 class="text-card-foreground text-base font-semibold">Uso de IA</h3>
-          <p class="text-muted-foreground text-xs">
-            Gasto estimado e chamadas registradas neste mês
-          </p>
-        </div>
+<div class="divide-border/75 divide-y" data-testid="usage-card">
+  <!-- Monthly summary -->
+  <div class="space-y-4 pb-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 class="text-foreground text-sm font-medium">Resumo do mês</h3>
+        <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
+          Gasto estimado e chamadas de IA registradas neste mês.
+        </p>
       </div>
       <Button
         variant="outline"
         size="sm"
+        class="rounded-lg"
         onclick={() => void loadUsage(true)}
         disabled={loading || refreshing}
       >
@@ -150,59 +146,57 @@
     </div>
 
     {#if loading && !summary}
-      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Skeleton class="h-20 rounded-xl" />
-        <Skeleton class="h-20 rounded-xl" />
-        <Skeleton class="h-20 rounded-xl" />
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Skeleton class="h-16 rounded-lg" />
+        <Skeleton class="h-16 rounded-lg" />
+        <Skeleton class="h-16 rounded-lg" />
       </div>
     {:else if loadError && !summary}
-      <p class="text-danger mt-4 text-sm">{loadError}</p>
+      <p class="text-danger text-sm">{loadError}</p>
     {:else if summary}
-      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div class="border-border bg-muted/50 rounded-xl border p-4">
-          <span class="text-muted-foreground text-xs font-medium">Gasto do mês</span>
-          <p class="text-foreground mt-1.5 text-lg font-semibold tabular-nums">
-            {formatCostEstimate(summary.totals.estCostMicros)}
-          </p>
+      <dl
+        class="border-border/70 divide-border/70 grid grid-cols-1 divide-y border-y sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
+        <div class="py-3.5 sm:pr-4">
+          <dt class="text-muted-foreground text-[0.8125rem]">Gasto do mês</dt>
+          <dd class="text-foreground mt-1 text-lg font-semibold tabular-nums">
+            {formatMicrosUsd(summary.totals.estCostMicros)}
+          </dd>
+          <dd class="text-muted-foreground mt-0.5 text-xs">Estimativa acumulada</dd>
         </div>
 
-        <div class="border-border bg-muted/50 rounded-xl border p-4">
-          <span class="text-muted-foreground text-xs font-medium">Chamadas</span>
-          <p class="text-foreground mt-1.5 text-lg font-semibold tabular-nums">
+        <div class="py-3.5 sm:px-4">
+          <dt class="text-muted-foreground text-[0.8125rem]">Chamadas</dt>
+          <dd class="text-foreground mt-1 text-lg font-semibold tabular-nums">
             {formatCallsCount(summary.totals.calls)}
-          </p>
-          <p class="text-muted-foreground mt-0.5 text-xs tabular-nums">
+          </dd>
+          <dd class="text-muted-foreground mt-0.5 text-xs tabular-nums">
             {formatNumber(summary.totals.promptTokens)} entrada · {formatNumber(
               summary.totals.completionTokens
             )} saída
-          </p>
+          </dd>
         </div>
 
-        <div class="border-border bg-muted/50 rounded-xl border p-4">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-muted-foreground text-xs font-medium">Falhas</span>
-            {#if summary.totals.failedCalls > 0}
-              <Badge
-                variant="outline"
-                class="border-warning/25 bg-warning/10 text-warning text-[11px]"
-              >
-                Atenção
-              </Badge>
-            {/if}
-          </div>
-          <p class="text-foreground mt-1.5 text-lg font-semibold tabular-nums">
+        <div class="py-3.5 sm:pl-4">
+          <dt class="text-muted-foreground text-[0.8125rem]">Falhas</dt>
+          <dd
+            class={[
+              'mt-1 text-lg font-semibold tabular-nums',
+              summary.totals.failedCalls > 0 ? 'text-warning' : 'text-foreground'
+            ]}
+          >
             {formatNumber(summary.totals.failedCalls)}
-          </p>
+          </dd>
           {#if summary.totals.abortedCalls > 0}
-            <p class="text-muted-foreground mt-0.5 text-xs tabular-nums">
+            <dd class="text-muted-foreground mt-0.5 text-xs tabular-nums">
               {formatNumber(summary.totals.abortedCalls)} interrompidas
-            </p>
+            </dd>
           {/if}
         </div>
-      </div>
+      </dl>
 
       {#if summary.rows.length > 0}
-        <div class="mt-5 overflow-x-auto">
+        <div class="overflow-x-auto">
           <Table.Root>
             <Table.Header>
               <Table.Row>
@@ -233,27 +227,25 @@
           </Table.Root>
         </div>
       {:else}
-        <p class="text-muted-foreground mt-4 text-sm">
-          Nenhuma chamada de IA registrada neste mês.
-        </p>
+        <p class="text-muted-foreground text-sm">Nenhuma chamada de IA registrada neste mês.</p>
       {/if}
 
       {#if summary.totals.calls > 0}
         <Collapsible.Root
           open={qualityOpen}
           onOpenChange={onQualityOpenChange}
-          class="border-border mt-5 rounded-xl border"
+          class="border-border/75 rounded-xl border"
         >
           <Collapsible.Trigger
-            class="text-foreground hover:bg-muted/50 flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium transition"
+            class="text-foreground hover:bg-muted/50 flex w-full items-center justify-between rounded-xl px-4 py-2.5 text-left text-sm font-medium transition-colors duration-150"
           >
             <span>Qualidade das respostas</span>
             <ChevronDown
-              class={`text-muted-foreground size-4 transition-transform ${qualityOpen ? 'rotate-180' : ''}`}
+              class={`text-muted-foreground size-4 transition-transform duration-150 ${qualityOpen ? 'rotate-180' : ''}`}
               aria-hidden="true"
             />
           </Collapsible.Trigger>
-          <Collapsible.Content class="border-border border-t px-4 py-3">
+          <Collapsible.Content class="border-border/75 border-t px-4 py-3">
             {#if loadingQuality && qualityRows === null}
               <Skeleton class="h-24 rounded-lg" />
             {:else if qualityRows && qualityRows.length > 0}
@@ -302,80 +294,84 @@
         </Collapsible.Root>
       {/if}
 
-      <p class="text-muted-foreground mt-4 text-xs">
+      <p class="text-muted-foreground text-xs">
         Valores estimados com base nos preços de referência de {formatIsoCalendarDate(
           summary.pricingAsOf
         )}.
       </p>
     {/if}
+  </div>
 
-    <Separator class="my-5" />
+  <!-- Monthly budget -->
+  <form onsubmit={saveBudget} class="space-y-3.5 pt-6" data-testid="budget-form">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <Label for="monthly-budget-usd" class="text-foreground text-sm font-medium">
+          Orçamento mensal de IA (US$)
+        </Label>
+        <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
+          Deixe vazio para não limitar. Avisa em 80% e bloqueia novas chamadas em 100%.
+        </p>
+      </div>
+      {#if budgetState.level === 'exceeded'}
+        <span class="text-danger text-[0.8125rem] font-medium">Orçamento atingido</span>
+      {:else if budgetState.level === 'warning'}
+        <span class="text-warning text-[0.8125rem] font-medium tabular-nums">
+          {formatPercent(budgetState.ratio)} usado
+        </span>
+      {/if}
+    </div>
 
-    <form onsubmit={saveBudget} class="space-y-3" data-testid="budget-form">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <Label for="monthly-budget-usd" class="text-sm font-medium">
-            Orçamento mensal de IA (US$)
-          </Label>
-          <p class="text-muted-foreground mt-0.5 text-xs">
-            Deixe vazio para não limitar. Avisa em 80% e bloqueia novas chamadas em 100%.
-          </p>
+    {#if storedBudget !== null && summary}
+      <div class="space-y-1.5" data-testid="budget-progress">
+        <div class="text-muted-foreground flex items-center justify-between text-xs tabular-nums">
+          <span>{formatMicrosUsd(summary.totals.estCostMicros)} usados</span>
+          <span>Limite: US$ {formatBudgetInput(storedBudget)}</span>
         </div>
-        {#if budgetState.level === 'exceeded'}
-          <Badge variant="outline" class="border-danger/30 bg-danger/10 text-danger text-[11px]">
-            Orçamento atingido
-          </Badge>
-        {:else if budgetState.level === 'warning'}
-          <Badge variant="outline" class="border-warning/30 bg-warning/10 text-warning text-[11px]">
-            {formatPercent(budgetState.ratio)} usado
-          </Badge>
+        <Progress
+          value={budgetState.percent}
+          max={100}
+          class={budgetState.level === 'exceeded'
+            ? '[&>div]:bg-danger'
+            : budgetState.level === 'warning'
+              ? '[&>div]:bg-warning'
+              : ''}
+          aria-label="Uso do orçamento mensal de IA"
+        />
+      </div>
+    {/if}
+
+    <div class="flex flex-wrap items-start gap-2">
+      <div class="min-w-44 flex-1 sm:max-w-56">
+        <Input
+          id="monthly-budget-usd"
+          type="text"
+          inputmode="decimal"
+          placeholder="Sem limite (ex.: 5,00)"
+          class="h-9 rounded-lg"
+          value={budgetInput}
+          oninput={(event) => {
+            budgetInput = event.currentTarget.value;
+            budgetEdited = true;
+            budgetError = '';
+          }}
+          disabled={savingBudget}
+          aria-invalid={budgetError ? 'true' : undefined}
+        />
+        {#if budgetError}
+          <p class="text-danger mt-1 text-xs" role="alert">{budgetError}</p>
         {/if}
       </div>
-
-      {#if storedBudget !== null && summary}
-        <div class="space-y-1.5" data-testid="budget-progress">
-          <div class="text-muted-foreground flex items-center justify-between text-xs tabular-nums">
-            <span>{formatMicrosUsd(summary.totals.estCostMicros)} usados</span>
-            <span>Limite: US$ {formatBudgetInput(storedBudget)}</span>
-          </div>
-          <Progress
-            value={budgetState.percent}
-            max={100}
-            class={budgetState.level === 'exceeded'
-              ? '[&>div]:bg-danger'
-              : budgetState.level === 'warning'
-                ? '[&>div]:bg-warning'
-                : ''}
-            aria-label="Uso do orçamento mensal de IA"
-          />
-        </div>
-      {/if}
-
-      <div class="flex flex-wrap items-start gap-2">
-        <div class="min-w-40 flex-1 sm:max-w-52">
-          <Input
-            id="monthly-budget-usd"
-            type="text"
-            inputmode="decimal"
-            placeholder="Sem limite (ex.: 5,00)"
-            value={budgetInput}
-            oninput={(event) => {
-              budgetInput = event.currentTarget.value;
-              budgetEdited = true;
-              budgetError = '';
-            }}
-            disabled={savingBudget}
-            aria-invalid={budgetError ? 'true' : undefined}
-          />
-          {#if budgetError}
-            <p class="text-danger mt-1 text-xs" role="alert">{budgetError}</p>
-          {/if}
-        </div>
-        <Button type="submit" size="sm" variant="outline" disabled={savingBudget || !budgetDirty}>
-          <Save class="size-3.5" aria-hidden="true" />
-          {savingBudget ? 'Salvando...' : 'Salvar limite'}
-        </Button>
-      </div>
-    </form>
-  </Card.Content>
-</Card.Root>
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        class="h-9 rounded-lg"
+        disabled={savingBudget || !budgetDirty}
+      >
+        <Save class="size-3.5" aria-hidden="true" />
+        {savingBudget ? 'Salvando…' : 'Salvar limite'}
+      </Button>
+    </div>
+  </form>
+</div>

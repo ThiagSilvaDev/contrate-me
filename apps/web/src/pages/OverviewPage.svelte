@@ -33,7 +33,7 @@
     },
     {
       label: 'Configure a chave da API',
-      path: '/settings',
+      path: '/settings/ai',
       done: appState.apiKeyConfigured === true
     },
     { label: 'Crie a primeira candidatura', path: '/applications/new', done: false }

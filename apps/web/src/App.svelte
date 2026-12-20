@@ -3,10 +3,11 @@
   import MobileHeader from './layout/MobileHeader.svelte';
   import Sidebar from './layout/Sidebar.svelte';
   import ConfirmDialog from '$lib/components/composed/ConfirmDialog.svelte';
+  import Modal from '$lib/components/composed/Modal.svelte';
   import * as SidebarUi from '$lib/components/ui/sidebar/index.js';
   import { Toaster } from '$lib/components/ui/sonner/index.js';
   import { appState } from './lib/app-state.svelte.js';
-  import { router } from './lib/router.svelte.js';
+  import { router, type RouteMatch } from './lib/router.svelte.js';
   import { themeStore } from './lib/theme.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
   import PageLoading from './layout/PageLoading.svelte';
@@ -21,23 +22,43 @@
     settings: new LazyComponent(() => import('./pages/SettingsPage.svelte'))
   };
 
+  type BackgroundRoute = Exclude<RouteMatch, { name: 'settings' }>;
+
   let main = $state<HTMLElement>();
+  let backgroundRoute = $state<BackgroundRoute>(
+    router.current.name === 'settings' ? { name: 'overview' } : router.current
+  );
+  let backgroundPath = $state<string>(router.current.name === 'settings' ? '/' : router.path);
+
+  const isSettingsOpen = $derived(router.current.name === 'settings');
 
   async function navigate(path: string) {
     const navigated = await router.navigate(path);
-    if (navigated) {
+    if (navigated && router.current.name !== 'settings') {
       main?.scrollTo({ top: 0, behavior: 'instant' });
     }
     return navigated;
   }
 
+  function closeSettings() {
+    void router.navigate(backgroundPath);
+  }
+
   $effect.pre(() => {
-    void router.current;
-    main?.scrollTo({ top: 0, behavior: 'instant' });
+    const route = router.current;
+    const currentPath = router.path;
+    if (route.name !== 'settings') {
+      const pathChanged = currentPath !== backgroundPath;
+      backgroundRoute = route;
+      backgroundPath = currentPath;
+      if (pathChanged) {
+        main?.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    }
   });
 
-  const page = $derived.by(() => {
-    switch (router.current.name) {
+  const backgroundPage = $derived.by(() => {
+    switch (backgroundRoute.name) {
       case 'overview':
         return pages.overview;
       case 'history':
@@ -49,19 +70,23 @@
         return pages.chat;
       case 'profile':
         return pages.profile;
-      case 'settings':
-        return pages.settings;
       default:
         return null;
     }
   });
 
   $effect(() => {
-    void page?.load();
+    void backgroundPage?.load();
+  });
+
+  $effect(() => {
+    if (isSettingsOpen) {
+      void pages.settings.load();
+    }
   });
 
   const showSidebar = $derived(
-    router.current.name !== 'new-application' && router.current.name !== 'application'
+    backgroundRoute.name !== 'new-application' && backgroundRoute.name !== 'application'
   );
 
   onMount(() => {
@@ -83,27 +108,35 @@
     {/if}
 
     <main bind:this={main} class="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-      {#if page && !page.component}
-        <PageLoading failed={page.failed} onRetry={() => void page.load()} />
-      {:else if router.current.name === 'overview' && pages.overview.component}
+      {#if backgroundPage && !backgroundPage.component}
+        <PageLoading failed={backgroundPage.failed} onRetry={() => void backgroundPage.load()} />
+      {:else if backgroundRoute.name === 'overview' && pages.overview.component}
         <pages.overview.component />
-      {:else if router.current.name === 'history' && pages.history.component}
-        <pages.history.component tab={router.current.tab ?? null} />
-      {:else if router.current.name === 'analytics' && pages.analytics.component}
+      {:else if backgroundRoute.name === 'history' && pages.history.component}
+        <pages.history.component tab={backgroundRoute.tab ?? null} />
+      {:else if backgroundRoute.name === 'analytics' && pages.analytics.component}
         <pages.analytics.component />
-      {:else if (router.current.name === 'new-application' || router.current.name === 'application') && pages.chat.component}
+      {:else if (backgroundRoute.name === 'new-application' || backgroundRoute.name === 'application') && pages.chat.component}
         <!-- One page for both: a new chat keeps its state when it adopts its new id. -->
         <pages.chat.component
-          applicationId={router.current.name === 'application' ? router.current.id : null}
+          applicationId={backgroundRoute.name === 'application' ? backgroundRoute.id : null}
         />
-      {:else if router.current.name === 'profile' && pages.profile.component}
+      {:else if backgroundRoute.name === 'profile' && pages.profile.component}
         <pages.profile.component />
-      {:else if router.current.name === 'settings' && pages.settings.component}
-        <pages.settings.component tab={router.current.tab} />
       {/if}
     </main>
   </div>
 </SidebarUi.Provider>
+
+{#if router.current.name === 'settings'}
+  {#if pages.settings.component}
+    <pages.settings.component tab={router.current.tab} onClose={closeSettings} />
+  {:else if pages.settings.failed}
+    <Modal open={true} onClose={closeSettings} maxWidthClass="max-w-md">
+      <PageLoading failed={true} onRetry={() => void pages.settings.load()} />
+    </Modal>
+  {/if}
+{/if}
 
 <ConfirmDialog />
 <Toaster position="bottom-right" richColors closeButton />

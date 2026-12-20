@@ -146,6 +146,11 @@ it('opens the section-order settings tab from the legacy template URL and guards
 it('opens the AI skills settings tab and keeps it in the browser history', async () => {
   const { history, router } = await setup();
   expect(await router.navigate('/settings')).toBe(true);
+  expect(await router.navigate('/settings/ai')).toBe(true);
+  expect(router.current).toEqual({ name: 'settings', tab: 'ai' });
+  expect(router.path).toBe('/settings/ai');
+  expect(await router.navigate('/settings/usage')).toBe(true);
+  expect(router.current).toEqual({ name: 'settings', tab: 'usage' });
   expect(await router.navigate('/settings/instruction-skills/')).toBe(true);
   expect(router.current).toEqual({ name: 'settings', tab: 'instruction-skills' });
   expect(history.path).toBe('/settings/instruction-skills');
@@ -156,13 +161,21 @@ it('opens the AI skills settings tab and keeps it in the browser history', async
   expect(router.current).toEqual({ name: 'settings', tab: 'instruction-skills' });
   history.go(-1);
   await flush();
+  expect(router.current).toEqual({ name: 'settings', tab: 'usage' });
+  history.go(-1);
+  await flush();
+  expect(router.current).toEqual({ name: 'settings', tab: 'ai' });
+  history.go(-1);
+  await flush();
   expect(router.current).toEqual({ name: 'settings', tab: 'general' });
-  history.go(1);
+  history.go(3);
   await flush();
   expect(router.current).toEqual({ name: 'settings', tab: 'instruction-skills' });
   expect(history.entries.map((entry) => entry.path)).toEqual([
     '/',
     '/settings',
+    '/settings/ai',
+    '/settings/usage',
     '/settings/instruction-skills',
     '/profile'
   ]);

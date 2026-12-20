@@ -406,7 +406,7 @@ export class ChatSession {
         if (event.stage === 'budget_warning') {
           toast.withAction(event.message, 'info', {
             label: 'Configurações',
-            onClick: () => void router.navigate('/settings')
+            onClick: () => void router.navigate('/settings/ai')
           });
           break;
         }
