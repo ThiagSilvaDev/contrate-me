@@ -20,6 +20,8 @@ export interface SettingsServiceDeps {
   config: AppConfig;
   /** Checks the PDF converter; answers are cached, since each check starts LibreOffice. */
   pdfHealth?: () => Promise<PdfExportHealth>;
+  /** Called whenever `monthlyBudgetUsd` is updated so spend guards clear cached totals. */
+  onBudgetChanged?: () => void;
 }
 
 export class SettingsService {
@@ -34,7 +36,11 @@ export class SettingsService {
   }
 
   async update(input: UpdateSettingsInput): Promise<SettingsResponse> {
-    return await updateSettings(this.deps.db, this.deps.config, input);
+    const updated = await updateSettings(this.deps.db, this.deps.config, input);
+    if (input.monthlyBudgetUsd !== undefined) {
+      this.deps.onBudgetChanged?.();
+    }
+    return updated;
   }
 
   /** The API answers while running; the database and the PDF converter are checked for real. */

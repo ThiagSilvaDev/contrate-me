@@ -53,6 +53,8 @@ export interface JsonCompletionOptions {
   clientFactory: (apiKey: string, baseUrl: string) => ChatClient;
   logUsage: (usage: AiCallUsage) => void;
   policy: AiRequestPolicy;
+  /** Soft monthly budget check run before each provider request. */
+  checkBudget?: () => Promise<unknown>;
 }
 
 /** One JSON step: the prompts, the expected shape and an optional request for a better answer. */
@@ -119,6 +121,7 @@ export class JsonCompletion {
     let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
 
     for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
+      await this.options.checkBudget?.();
       const signal = requestSignal.getStore();
       let completion!: OpenAI.Chat.Completions.ChatCompletion;
       let transportAttempt = 1;

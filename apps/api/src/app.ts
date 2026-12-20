@@ -8,6 +8,7 @@ import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
+import { AiBudgetGuard } from './services/ai/budget-guard.js';
 import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
@@ -89,6 +90,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     db: dbHandle.db,
     logWarn: (err, msg) => app.log.warn({ err }, msg)
   });
+  const budgetGuard = new AiBudgetGuard({ db: dbHandle.db });
   const ai =
     options.ai ??
     new AiService({
@@ -98,7 +100,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
         app.log.info({ ai: usage }, 'AI call');
         usageRecorder.record(usage);
       },
-      requestPolicy: config.aiRequestPolicy
+      requestPolicy: config.aiRequestPolicy,
+      checkBudget: () => budgetGuard.check()
     });
 
   const pdfExporter =
@@ -115,7 +118,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     pdfExporter
   });
   const profileService = new ProfileService(dbHandle.db);
-  const settingsService = new SettingsService({ db: dbHandle.db, config });
+  const settingsService = new SettingsService({
+    db: dbHandle.db,
+    config,
+    onBudgetChanged: () => budgetGuard.invalidate()
+  });
   const usageService = new UsageService(dbHandle.db);
   const instructionSkillService = new InstructionSkillService(dbHandle.db);
 

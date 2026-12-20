@@ -304,3 +304,18 @@ export async function summaryForApplication(
     pricingAsOf: PRICING_AS_OF
   };
 }
+
+/** Sums `est_cost_micros` for rows in `[fromIso, toIso]`. */
+export async function sumCostMicrosInRange(
+  db: AppDatabase,
+  fromIso: string,
+  toIso: string
+): Promise<number> {
+  const rows = await db
+    .select({
+      total: sql<number>`coalesce(sum(${aiCalls.estCostMicros}), 0)`
+    })
+    .from(aiCalls)
+    .where(and(gte(aiCalls.createdAt, fromIso), lte(aiCalls.createdAt, toIso)));
+  return Number(rows[0]?.total ?? 0);
+}
