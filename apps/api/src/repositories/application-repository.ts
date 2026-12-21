@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
 import {
   AppliedInstructionSkillSnapshotSchema,
   ApplicationOutcomeSchema,
@@ -27,13 +26,12 @@ import type {
   TailoringPlan
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
-import { firstRow } from '../db/transaction.js';
-import { applications } from '../db/schema.js';
+import type { Application, Prisma } from '../generated/prisma/client.js';
 import { parseJsonOrNull } from '../lib/json.js';
 
-export type ApplicationRow = typeof applications.$inferSelect;
-export type NewApplicationRow = typeof applications.$inferInsert;
-export type UpdateApplicationRow = Partial<NewApplicationRow>;
+export type ApplicationRow = Application;
+export type NewApplicationRow = Prisma.ApplicationUncheckedCreateInput;
+export type UpdateApplicationRow = Prisma.ApplicationUncheckedUpdateManyInput;
 
 // Re-exported for callers that read stored JSON through this module.
 export { parseJsonOrNull };
@@ -118,30 +116,30 @@ function parseOutcome(value: string | null): ApplicationOutcome | null {
 }
 
 /** The columns a summary is built from, so the list query skips the large JSON ones. */
-const summaryColumns = {
-  id: applications.id,
-  jobUrl: applications.jobUrl,
-  jobTitle: applications.jobTitle,
-  companyName: applications.companyName,
-  matchScore: applications.matchScore,
-  pageCount: applications.pageCount,
-  densityPreset: applications.densityPreset,
-  modelUsed: applications.modelUsed,
-  reasoningUsed: applications.reasoningUsed,
-  status: applications.status,
-  pdfPath: applications.pdfPath,
-  docxPath: applications.docxPath,
-  submittedAt: applications.submittedAt,
-  respondedAt: applications.respondedAt,
-  interviewAt: applications.interviewAt,
-  offerAt: applications.offerAt,
-  outcome: applications.outcome,
-  outcomeAt: applications.outcomeAt,
-  createdAt: applications.createdAt,
-  updatedAt: applications.updatedAt
-} as const;
+const summarySelect = {
+  id: true,
+  jobUrl: true,
+  jobTitle: true,
+  companyName: true,
+  matchScore: true,
+  pageCount: true,
+  densityPreset: true,
+  modelUsed: true,
+  reasoningUsed: true,
+  status: true,
+  pdfPath: true,
+  docxPath: true,
+  submittedAt: true,
+  respondedAt: true,
+  interviewAt: true,
+  offerAt: true,
+  outcome: true,
+  outcomeAt: true,
+  createdAt: true,
+  updatedAt: true
+} as const satisfies Prisma.ApplicationSelect;
 
-type SummaryRow = Pick<ApplicationRow, keyof typeof summaryColumns>;
+type SummaryRow = Pick<ApplicationRow, keyof typeof summarySelect>;
 
 export function toSummary(row: SummaryRow): ApplicationSummary {
   const model = rowModelChoice(row);
@@ -191,43 +189,41 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
 }
 
 export async function listSummaries(db: AppDatabase): Promise<ApplicationSummary[]> {
-  const rows = await db
-    .select(summaryColumns)
-    .from(applications)
-    .orderBy(desc(applications.updatedAt));
+  const rows = await db.application.findMany({
+    select: summarySelect,
+    orderBy: { updatedAt: 'desc' }
+  });
   return rows.map(toSummary);
 }
 
 export async function listAssessmentArtifacts(db: AppDatabase) {
-  return await db
-    .select({
-      jobAnalysisJson: applications.jobAnalysisJson,
-      fitAssessmentJson: applications.fitAssessmentJson,
-      tailoringPlanJson: applications.tailoringPlanJson,
-      matchScore: applications.matchScore
-    })
-    .from(applications);
+  return db.application.findMany({
+    select: {
+      jobAnalysisJson: true,
+      fitAssessmentJson: true,
+      tailoringPlanJson: true,
+      matchScore: true
+    }
+  });
+}
+
+export async function hasAny(db: AppDatabase): Promise<boolean> {
+  const row = await db.application.findFirst({ select: { id: true } });
+  return row !== null;
 }
 
 /** Every generated file an application points to. */
-export async function hasAny(db: AppDatabase): Promise<boolean> {
-  return (
-    firstRow(await db.select({ id: applications.id }).from(applications).limit(1)) !== undefined
-  );
-}
-
 export async function listArtifactPaths(db: AppDatabase): Promise<string[]> {
-  return (
-    await db
-      .select({ pdfPath: applications.pdfPath, docxPath: applications.docxPath })
-      .from(applications)
-  )
+  const rows = await db.application.findMany({
+    select: { pdfPath: true, docxPath: true }
+  });
+  return rows
     .flatMap(({ pdfPath, docxPath }) => [pdfPath, docxPath])
     .filter((filePath): filePath is string => Boolean(filePath));
 }
 
 export async function findById(db: AppDatabase, id: string): Promise<ApplicationRow | undefined> {
-  return firstRow(await db.select().from(applications).where(eq(applications.id, id)));
+  return (await db.application.findUnique({ where: { id } })) ?? undefined;
 }
 
 /**
@@ -238,9 +234,11 @@ export async function findByIdForUpdate(
   db: AppDatabase,
   id: string
 ): Promise<ApplicationRow | undefined> {
-  return firstRow(
-    await db.select().from(applications).where(eq(applications.id, id)).for('update')
-  );
+  const locked = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM applications WHERE id = ${id} FOR UPDATE
+  `;
+  if (!locked[0]) return undefined;
+  return (await db.application.findUnique({ where: { id } })) ?? undefined;
 }
 
 export async function findDetailById(
@@ -252,8 +250,7 @@ export async function findDetailById(
 }
 
 export async function insert(db: AppDatabase, values: NewApplicationRow): Promise<ApplicationRow> {
-  await db.insert(applications).values(values);
-  return (await findById(db, values.id))!;
+  return db.application.create({ data: values });
 }
 
 export async function updateById(
@@ -261,10 +258,10 @@ export async function updateById(
   id: string,
   values: UpdateApplicationRow
 ): Promise<ApplicationRow | undefined> {
-  await db.update(applications).set(values).where(eq(applications.id, id));
-  return await findById(db, id);
+  const rows = await db.application.updateManyAndReturn({ where: { id }, data: values });
+  return rows[0];
 }
 
 export async function deleteById(db: AppDatabase, id: string): Promise<void> {
-  await db.delete(applications).where(eq(applications.id, id));
+  await db.application.deleteMany({ where: { id } });
 }

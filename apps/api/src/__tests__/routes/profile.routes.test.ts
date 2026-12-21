@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getFullProfile } from '../../repositories/profile-repository.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
@@ -302,13 +301,13 @@ describe('Profile routes', () => {
   });
 
   it('keeps a failed write out of the profile and hides the internal error', async () => {
-    await ctx.db.execute(
-      sql.raw(`CREATE FUNCTION fail_languages() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN RAISE EXCEPTION 'internal detail'; END $$`)
+    await ctx.db.$executeRawUnsafe(
+      `CREATE FUNCTION fail_languages() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'internal detail'; END $$`
     );
-    await ctx.db.execute(
-      sql.raw(`CREATE TRIGGER fail_languages BEFORE INSERT ON languages
-        FOR EACH ROW EXECUTE FUNCTION fail_languages()`)
+    await ctx.db.$executeRawUnsafe(
+      `CREATE TRIGGER fail_languages BEFORE INSERT ON languages
+        FOR EACH ROW EXECUTE FUNCTION fail_languages()`
     );
     const failed = await ctx.app.inject({
       method: 'POST',

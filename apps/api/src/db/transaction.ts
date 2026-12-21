@@ -33,7 +33,10 @@ export function scopeToTransactions(root: AppDatabase): AppDatabase {
 export async function withTransaction<T>(db: AppDatabase, work: () => Promise<T>): Promise<T> {
   const root = roots.get(db) ?? db;
   if (active.getStore()?.root === root) return work();
-  return root.transaction((tx) => active.run({ root, tx: tx as AppDatabase }, work));
+  return root.$transaction((tx) => active.run({ root, tx: tx as unknown as AppDatabase }, work), {
+    maxWait: 10_000,
+    timeout: 15_000
+  });
 }
 
 /** The first row of a query result, or undefined when it has none. */

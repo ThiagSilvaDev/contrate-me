@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { HttpError, parseBodyOrThrow } from '../../lib/http-error.js';
 import {
   createExperience,
@@ -22,13 +21,14 @@ import {
 import { parseJsonOrNull, safeParseStringArray } from '../../lib/json.js';
 import { KeyedMutex } from '../../lib/keyed-mutex.js';
 import { parseJobAnalysis } from '../../repositories/application-repository.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 describe('repositories and helpers', () => {
-  let dbHandle: DatabaseHandle;
+  let dbHandle: TestDatabaseHandle;
   let tempDir: string;
 
   beforeEach(async () => {
-    dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    dbHandle = await createTestDatabase();
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-unit-'));
   });
 

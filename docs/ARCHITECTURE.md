@@ -9,7 +9,7 @@ This document captures the architecture, key technical trade-offs, persistence m
 Contrate-me is an AI résumé-tailoring workbench (currently running as a single-user deployment while being re-architected toward a hosted SaaS model) split into two decoupled apps sharing a common package:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
-2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + Postgres (Drizzle ORM; `pg`, or PGlite in process for tests and `dev:fake`). Owns persistence, cascading job scraping, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns persistence, cascading job scraping, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
@@ -29,7 +29,7 @@ flowchart TB
         AI["ai/ — providers, prompts, budget guard,<br/>evidence guard, plan patcher, scoring"]
         Builder["resume-builder — plan → TailoredResumeData"]
         Renderer["documents/ — Word + PDF export"]
-        Repos["repositories/ — Drizzle queries"]
+        Repos["repositories/ — Prisma queries"]
         Postgres[("Postgres")]
         Artifacts[("data/artifacts/")]
     end
@@ -50,17 +50,17 @@ flowchart TB
 
 ### 1.1 Layering rules (backend)
 
-| Layer        | Location            | Responsibility                                                                | Must not                        |
-| ------------ | ------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
-| Routes       | `src/routes/`       | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
-| Services     | `src/services/`     | Workflow, AI, scraping, and document export                                   | Know about HTTP request objects |
-| Lib          | `src/lib/`          | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE  | Import services or repositories |
-| Repositories | `src/repositories/` | All Drizzle/Postgres access, row ↔ DTO mapping                               | Call services or external APIs  |
-| DB           | `src/db/`           | Drizzle schema, migrations, default-record seeding                            | —                               |
+| Layer        | Location             | Responsibility                                                                | Must not                        |
+| ------------ | -------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
+| Routes       | `src/routes/`        | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
+| Services     | `src/services/`      | Workflow, AI, scraping, and document export                                   | Know about HTTP request objects |
+| Lib          | `src/lib/`           | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE  | Import services or repositories |
+| Repositories | `src/repositories/`  | All Prisma/Postgres access, raw `FOR UPDATE` locks, row ↔ DTO mapping        | Call services or external APIs  |
+| DB           | `src/db/`, `prisma/` | `prisma/schema.prisma`, `PrismaPg` + `pg.Pool` client, transactions, seeding  | —                               |
 
 Routes never reach a repository or the database: each route module receives one service, built in `app.ts` (the composition root). `ProfileService`, `SettingsService`, `UsageService` and `InstructionSkillService` are thin wrappers over their repositories that own the 404/400 decisions; profile writes and the profile they answer with share one transaction. `ApplicationService` orchestrates the application workflow and delegates to `DocumentService` (Word/PDF generation, downloads and the startup sweep of orphan artifact files) and to the pure tracking state machine in `services/tracking.ts`. Both services share one `KeyedMutex`, so deleting an application never races a generation of its files. `AiUsageRecorder` and `AiBudgetGuard` are wired into `AiService` in `app.ts`, with `SettingsService` invalidating the budget guard cache whenever `monthlyBudgetUsd` changes.
 
-External dependencies of `ApplicationService` and `ChatService` (`scraper`, `ai`, `pdfExporter`) are injected through interfaces (`AiClient`, `PdfExporter`, `JobScraperService` deps), which is what makes the API test suite run without network, Docker or an API key.
+External dependencies of `ApplicationService` and `ChatService` (`scraper`, `ai`, `pdfExporter`) are injected through interfaces (`AiClient`, `PdfExporter`, `JobScraperService` deps), so the API test suite runs without outbound network access, LibreOffice, or an API key (only local Docker for Testcontainers Postgres).
 
 Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, details? }`. `HttpError` messages are written for the user and pass through; any other 5xx is logged with `request.log.error` and answers a generic pt-BR message, and Fastify's own client errors (unreadable JSON, oversized body) and unknown routes (`ROUTE_NOT_FOUND`) use the same shape.
 
@@ -94,11 +94,11 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 ### ADR-04: DeepSeek and OpenAI Models
 
 - **Decision**: Offer two models through the OpenAI SDK's Chat Completions: `deepseek-flash` (thinking `off | low | high | max`) and OpenAI's `gpt-6.2-sol` (`medium | high`). Model and level are selectable globally (settings) and per message, and every step of a turn uses them. `MODEL_INFO` in `packages/shared` maps each model to its provider and levels, and `normalizeModelChoice` adjusts a level the model does not offer. Each provider has its own key and base URL. `deepseek-v4-pro` was dropped: stored rows, settings, and old clients that name it map to Flash with thinking `high`.
-- **Automatic choice**: `auto`, the default, is stored like a model and resolved per step by `stepModel` inside the AI client. `AUTO_STEP_MODELS` uses Sol `medium` for the fit diagnosis and Sol `high` for the draft, because they decide the result and run about once per application. The job analysis (`off`), evidence questions (`high`), answer polishing (`low`), and chat edits and questions (`high`) run on Flash; chat turns resend the whole context, so they would cost the most on Sol. `auto` needs both keys and does not fall back when one is missing. Migration 19 switches a saved default to `auto`; existing applications keep their model.
+- **Automatic choice**: `auto`, the default, is stored like a model and resolved per step by `stepModel` inside the AI client. `AUTO_STEP_MODELS` uses Sol `medium` for the fit diagnosis and Sol `high` for the draft, because they decide the result and run about once per application. The job analysis (`off`), evidence questions (`high`), answer polishing (`low`), and chat edits and questions (`high`) run on Flash; chat turns resend the whole context, so they would cost the most on Sol. `auto` needs both keys and does not fall back when one is missing. Existing applications keep the model they were created with; changing the default setting affects only new applications.
 - **Both providers**: every request uses `response_format: json_object`.
 - **OpenAI request**: `gpt-6.2-sol` always thinks, so the request sends `reasoning_effort` and `max_completion_tokens` (which includes thinking), without `thinking` or `temperature`. Chat Completions returns no reasoning text, so these plans have no `reasoningContent`. The app uses no function tools, so it does not need the Responses API.
 - **DeepSeek request**: thinking is a request parameter (`thinking: {type: enabled | disabled}` plus `reasoning_effort`); with thinking off the request also sends `temperature: 0.2`, which thinking mode ignores. Thinking answers also return `reasoning_content`, which is stored with the plan. Both modes go through the same pipeline: defensive JSON-fence extraction → Zod validation → one corrective retry (§4.3).
-- **Migration**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. Migration 15 rewrites stored values (`deepseek-chat` → Flash with thinking off, `deepseek-reasoner` → Flash with thinking `high`), and `AiModelSchema` coerces the old IDs from older clients and `.env` files the same way.
+- **Legacy model IDs**: DeepSeek discontinued `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. `AiModelSchema` coerces the old IDs from older clients, stored records, and `.env` files (`deepseek-chat` → Flash with thinking `off`, `deepseek-reasoner` → Flash with thinking `high`).
 
 ### ADR-05: No Automatic Translation & Strict Truthfulness
 
@@ -143,7 +143,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 
 ---
 
-## 3. Data Model (Postgres + Drizzle ORM)
+## 3. Data Model (PostgreSQL + Prisma ORM)
 
 ```mermaid
 erDiagram
@@ -228,12 +228,12 @@ erDiagram
 - `application_messages` and `application_checkpoints` hold the chat: messages ordered by `seq` (unique per application) with JSON `cards_json` and `references_json`, `request_json` (the intent or command of a user message, so a retry repeats it), and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
 - `instruction_skills` holds imported `SKILL.md` preferences, listed by `created_at` and then by the identity column `seq`. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
-- Detailed column lists for the profile tables live in `apps/api/src/db/schema.ts`; their shapes mirror `packages/shared/src/schemas/profile.ts`.
-- The default profile row is created idempotently by `ensureDefaultRecords` when the database opens (`createDatabase`); reads do not repeat the check.
-- Migrations are SQL files in `apps/api/drizzle/`, generated from `src/db/schema.ts` by `mise run db:generate` (drizzle-kit). `createDatabase` applies pending ones at startup. `0000_initial` replaced the 21 numbered SQLite migrations when the app moved to Postgres (and indexes `applications(updated_at)` plus the parent id of every profile child table); `0001_ai_calls` adds `ai_calls` and its indexes; `0002_ai_calls_transport_attempt` adds `transport_attempt` (default `1`).
-- Dates stay ISO-8601 text and JSON stays text columns, as in the SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
-- `DATABASE_URL` selects the database: `postgres://…` uses a `pg` pool (the local server comes from `compose.yaml`), and `pglite:<dir>` or `pglite://memory` runs Postgres in process through PGlite (`dev:fake` and the tests). Back up the server with `pg_dump`.
-- Transactions: `withTransaction(db, work)` (`src/db/transaction.ts`) runs `work` in one transaction. The `db` that repositories receive is scoped with `AsyncLocalStorage`, so queries made through it inside `work` join the transaction without passing a transaction object around.
+- Detailed column lists and indexes for all 15 tables live in `apps/api/prisma/schema.prisma` (the pre-launch single source of truth; profile table shapes mirror `packages/shared/src/schemas/profile.ts`).
+- Schema workflow (pre-launch): there is no `prisma/migrations/` history yet. Sync databases with `mise run db:push` (`prisma db push`), regenerate the Prisma client into `apps/api/src/generated/prisma/` with `mise run db:generate` (also wired into build, lint, typecheck, and test), and inspect data with `mise run db:studio` or `mise run db:psql`.
+- Startup: `createDatabase` connects to PostgreSQL via `pg.Pool` + `@prisma/adapter-pg` (`PrismaPg`) and runs idempotent `ensureDefaultRecords(db)` to ensure the default profile exists; reads do not repeat the check, and `createDatabase` does not run migrations at startup.
+- Dates stay ISO-8601 text and JSON stays text columns, as in the earlier SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
+- `DATABASE_URL` is always a PostgreSQL connection string (`postgres://…`). The local server comes from `compose.yaml` (`mise run db:up`, `postgres:18-alpine`). `mise run dev:fake` depends on `db:up` and uses a dedicated `contrate_me_fake` database on that container (auto-created, schema pushed with `prisma db push`, seeded idempotently) with artifacts under `data/fake/artifacts/`. Back up the server with `pg_dump`.
+- Transactions & locks: `withTransaction(db, work)` (`src/db/transaction.ts`) wraps `PrismaClient` / `Prisma.TransactionClient` with `AsyncLocalStorage` + `Proxy`, so queries made through `db` inside `work` join the active transaction (and nested calls join the outer one) without passing a transaction object around. Row-level locks (`SELECT … FOR UPDATE`) use parameterized `db.$queryRaw` inside transactions (e.g., `findByIdForUpdate`, chat sequence locking, and profile bullet/skill appends).
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
 
 ---
@@ -424,7 +424,7 @@ flowchart LR
 | Variable                     | Default                     | Notes                                                                                                                                         |
 | ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PORT` / `HOST`              | `3001` / `127.0.0.1`        | Keep loopback-only                                                                                                                            |
-| `DATABASE_URL`               | local Docker Postgres       | `postgres://…` for a server; `pglite:<dir>` or `pglite://memory` for in-process Postgres (PGlite)                                             |
+| `DATABASE_URL`               | local Docker Postgres       | PostgreSQL connection string (`postgres://…`); local Docker Postgres comes from `compose.yaml` (`mise run db:up`)                             |
 | `ARTIFACTS_DIR`              | `./data/artifacts`          | Word and PDF output                                                                                                                           |
 | `DEEPSEEK_API_KEY`           | —                           | Alternatively stored via Settings (DB); never returned                                                                                        |
 | `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  |                                                                                                                                               |
@@ -457,7 +457,7 @@ flowchart LR
 
 ## 8. Testing & Quality Gates
 
-- **API** (`apps/api/src/__tests__`, Vitest), grouped by layer: `routes/` (route, usage and chat tests with in-memory Postgres (PGlite) and fake `ai` / `pdfExporter` / `scraper`), `services/` (workflows, documents, scraper, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (migrations, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
+- **API** (`apps/api/src/__tests__`, Vitest, requires Docker): runs against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). Vitest `globalSetup` starts one container per run and pushes the Prisma schema once into a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. Suites are grouped by layer: `routes/` (route, usage and chat tests with fake `ai` / `pdfExporter` / `scraper`), `services/` (workflows, documents, scraper, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (database setup, transactions/locks, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies, AI pricing/usage contracts, and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, usage API/formatting, budget alerts, analytics and UI logic.

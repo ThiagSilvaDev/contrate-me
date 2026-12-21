@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import {
   deleteAiCallsOlderThan,
   insertAiCall,
@@ -9,6 +8,7 @@ import {
   type NewAiCallRow
 } from '../../repositories/ai-usage-repository.js';
 import { UsageService } from '../../services/usage-service.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 function callRow(overrides: Partial<NewAiCallRow> = {}): NewAiCallRow {
   return {
@@ -39,10 +39,10 @@ function callRow(overrides: Partial<NewAiCallRow> = {}): NewAiCallRow {
 }
 
 describe('ai-usage-repository queries', () => {
-  let dbHandle: DatabaseHandle;
+  let dbHandle: TestDatabaseHandle;
 
   beforeEach(async () => {
-    dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    dbHandle = await createTestDatabase();
   });
 
   afterEach(async () => {

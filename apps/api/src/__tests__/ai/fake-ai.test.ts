@@ -13,11 +13,12 @@ import type {
   ModelChoice
 } from '@contrate-me/shared';
 import { buildApp } from '../../app.js';
-import { IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
+import type { DatabaseHandle } from '../../db/client.js';
 import { loadConfig } from '../../config.js';
 import { createFakeAi } from '../../dev/fake-ai.js';
 import { seedApplications } from '../../dev/seed-applications.js';
 import { seedProfile } from '../../dev/seed-profile.js';
+import { provisionTestDatabaseUrl, type ProvisionedTestDatabase } from '../test-helpers.js';
 
 const JOB_TEXT = 'Pessoa Desenvolvedora Backend\nBuscamos experiência com TypeScript, Docker e Go.';
 const AUTO: ModelChoice = { model: 'auto', reasoning: 'off' };
@@ -27,19 +28,21 @@ describe('Fake AI server', () => {
   let fakeAi: FastifyInstance;
   let app: FastifyInstance;
   let dbHandle: DatabaseHandle;
+  let provisionedDb: ProvisionedTestDatabase;
   let calls: string[];
   let artifactsDir: string;
 
   beforeEach(async () => {
     calls = [];
     artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+    provisionedDb = await provisionTestDatabaseUrl();
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
     const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
     ({ app, dbHandle } = await buildApp({
       pdfExporter: async () => ({ buffer: Buffer.from('%PDF-1.4'), pageCount: 1 }),
       config: {
         ...loadConfig(),
-        databaseUrl: IN_MEMORY_DATABASE_URL,
+        databaseUrl: provisionedDb.url,
         artifactsDir,
         deepseekApiKey: 'fake',
         deepseekBaseUrl: `${url}/deepseek`,
@@ -53,6 +56,7 @@ describe('Fake AI server', () => {
 
   afterEach(async () => {
     await app.close();
+    await provisionedDb.drop();
     await fakeAi.close();
     await fs.rm(artifactsDir, { recursive: true, force: true });
   });

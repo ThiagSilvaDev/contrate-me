@@ -25,8 +25,18 @@ description = "Open psql on the local Postgres server"
 run = "docker compose exec postgres psql -U contrate_me -d contrate_me"
 
 [tasks."db:generate"]
-description = "Generate a SQL migration in apps/api/drizzle from changes to the Drizzle schema"
-run = "npx -w @contrate-me/api drizzle-kit generate"
+description = "Generate the Prisma client into apps/api/src/generated/prisma from schema.prisma"
+run = "npm run db:generate --workspace=@contrate-me/api"
+
+[tasks."db:push"]
+description = "Push the Prisma schema to the Postgres database"
+depends = ["db:up"]
+run = "npm run db:push --workspace=@contrate-me/api"
+
+[tasks."db:studio"]
+description = "Open Prisma Studio on the Postgres database"
+depends = ["db:up"]
+run = "npm run db:studio --workspace=@contrate-me/api"
 
 [tasks.dev]
 description = "Start Postgres, build shared contracts, then watch them and run API + web dev servers"
@@ -34,7 +44,8 @@ depends = ["db:up"]
 run = "npm run dev"
 
 [tasks."dev:fake"]
-description = "Run shared watch + API + web with a fake AI and a separate database (no tokens spent)"
+description = "Start Postgres and run shared watch + API + web with a fake AI and a separate database (no tokens spent)"
+depends = ["db:up"]
 run = "npm run dev:fake"
 
 [tasks."dev:api"]

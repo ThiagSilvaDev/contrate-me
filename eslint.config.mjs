@@ -14,6 +14,7 @@ export default defineConfig(
     '**/coverage/**',
     '**/.svelte-kit/**',
     'apps/api/jobspy/.venv/**',
+    'apps/api/src/generated/**',
     'data/**'
   ]),
 

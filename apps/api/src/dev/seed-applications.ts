@@ -1,8 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@contrate-me/shared';
-import { eq } from 'drizzle-orm';
 import type { AppDatabase, DatabaseHandle } from '../db/client.js';
-import { applicationCheckpoints, applicationMessages, applications } from '../db/schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -226,9 +224,9 @@ async function moveToPast(db: AppDatabase, id: string, sample: Sample): Promise<
       (days) => days !== undefined
     )
   );
-  await db
-    .update(applications)
-    .set({
+  await db.application.update({
+    where: { id },
+    data: {
       createdAt: date(created)!,
       updatedAt: date(latest)!,
       submittedAt: date(submitted),
@@ -237,19 +235,27 @@ async function moveToPast(db: AppDatabase, id: string, sample: Sample): Promise<
       offerAt: date(offer),
       outcome: outcome?.result ?? null,
       outcomeAt: date(outcome?.at)
-    })
-    .where(eq(applications.id, id));
-  const shift = (iso: string) => new Date(Date.parse(iso) - created * DAY_MS).toISOString();
-  for (const table of [applicationMessages, applicationCheckpoints]) {
-    const rows = await db
-      .select({ id: table.id, createdAt: table.createdAt })
-      .from(table)
-      .where(eq(table.applicationId, id));
-    for (const row of rows) {
-      await db
-        .update(table)
-        .set({ createdAt: shift(row.createdAt) })
-        .where(eq(table.id, row.id));
     }
+  });
+  const shift = (iso: string) => new Date(Date.parse(iso) - created * DAY_MS).toISOString();
+  const messages = await db.applicationMessage.findMany({
+    where: { applicationId: id },
+    select: { id: true, createdAt: true }
+  });
+  for (const row of messages) {
+    await db.applicationMessage.update({
+      where: { id: row.id },
+      data: { createdAt: shift(row.createdAt) }
+    });
+  }
+  const checkpoints = await db.applicationCheckpoint.findMany({
+    where: { applicationId: id },
+    select: { id: true, createdAt: true }
+  });
+  for (const row of checkpoints) {
+    await db.applicationCheckpoint.update({
+      where: { id: row.id },
+      data: { createdAt: shift(row.createdAt) }
+    });
   }
 }

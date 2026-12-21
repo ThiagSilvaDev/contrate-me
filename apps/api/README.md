@@ -1,6 +1,6 @@
 # @contrate-me/api
 
-The backend for Contrate-me. It is a Fastify 5 server backed by Postgres (Drizzle ORM with `pg`, or in-process PGlite for tests and `dev:fake`). It owns persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
+The backend for Contrate-me. It is a Fastify 5 server backed by PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). It owns persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
 
 For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) and [docs/DOMAIN.md](../../docs/DOMAIN.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
 
@@ -16,15 +16,18 @@ The server listens on `127.0.0.1:3001` by default. It uses `soffice` from LibreO
 
 Workspace scripts (use `-w @contrate-me/api` from the root):
 
-| Script      | Description                                    |
-| :---------- | :--------------------------------------------- |
-| `dev`       | `tsx watch src/index.ts`                       |
-| `build`     | Compile to `dist/` with `tsconfig.build.json`  |
-| `start`     | Run the compiled server (`node dist/index.js`) |
-| `typecheck` | `tsc --noEmit`                                 |
-| `test`      | Run Vitest once                                |
+| Script        | Description                                                                  |
+| :------------ | :--------------------------------------------------------------------------- |
+| `db:generate` | Generate the Prisma client into `src/generated/prisma/` from `schema.prisma` |
+| `db:push`     | Push `prisma/schema.prisma` to Postgres (`prisma db push`)                   |
+| `db:studio`   | Open Prisma Studio on the Postgres database                                  |
+| `dev`         | Generate Prisma client, then `tsx watch src/index.ts`                        |
+| `build`       | Generate Prisma client, then compile to `dist/` with `tsconfig.build.json`   |
+| `start`       | Run the compiled server (`node dist/index.js`)                               |
+| `typecheck`   | Generate Prisma client, then `tsc --noEmit`                                  |
+| `test`        | Generate Prisma client, then run Vitest once (requires Docker)               |
 
-Run `npm run build:shared` first if `packages/shared` has not been built or has changed.
+From the repository root, `mise run db:up` starts local Postgres (`compose.yaml`), `mise run db:push` syncs the schema, `mise run db:generate` regenerates the client, and `mise run db:studio` or `mise run db:psql` inspects the database. Run `npm run build:shared` first if `packages/shared` has not been built or has changed.
 
 ### LinkedIn job descriptions
 
@@ -34,24 +37,27 @@ Public LinkedIn job URLs are parsed in-process with `cheerio` (`src/services/scr
 
 Settings are read from the repository-root `.env` (see [`.env.example`](../../.env.example)). Relative paths resolve against the repository root.
 
-| Variable                     | Default                     | Purpose                                            |
-| :--------------------------- | :-------------------------- | :------------------------------------------------- |
-| `PORT`                       | `3001`                      | HTTP port                                          |
-| `HOST`                       | `127.0.0.1`                 | Bind address                                       |
-| `DATABASE_URL`               | local Docker Postgres       | `postgres://…`, or `pglite:<dir>` for PGlite       |
-| `ARTIFACTS_DIR`              | `./data/artifacts`          | Generated Word and PDF storage                     |
-| `DEEPSEEK_API_KEY`           | _(empty)_                   | DeepSeek key; can also be set in-app               |
-| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  | OpenAI-compatible endpoint                         |
-| `DEEPSEEK_DEFAULT_MODEL`     | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`          |
-| `DEEPSEEK_DEFAULT_REASONING` | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high` |
-| `OPENAI_API_KEY`             | _(empty)_                   | OpenAI key; can also be set in-app                 |
-| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` | OpenAI endpoint                                    |
+| Variable                     | Default                     | Purpose                                                                                                           |
+| :--------------------------- | :-------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| `PORT`                       | `3001`                      | HTTP port                                                                                                         |
+| `HOST`                       | `127.0.0.1`                 | Bind address                                                                                                      |
+| `DATABASE_URL`               | local Docker Postgres       | PostgreSQL connection string (`postgres://…`); local Docker Postgres comes from `compose.yaml` (`mise run db:up`) |
+| `ARTIFACTS_DIR`              | `./data/artifacts`          | Generated Word and PDF storage                                                                                    |
+| `DEEPSEEK_API_KEY`           | _(empty)_                   | DeepSeek key; can also be set in-app                                                                              |
+| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  | OpenAI-compatible endpoint                                                                                        |
+| `DEEPSEEK_DEFAULT_MODEL`     | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`                                                                         |
+| `DEEPSEEK_DEFAULT_REASONING` | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high`                                                                |
+| `OPENAI_API_KEY`             | _(empty)_                   | OpenAI key; can also be set in-app                                                                                |
+| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` | OpenAI endpoint                                                                                                   |
 
 `GET /api/settings` never returns the key itself, only whether it is present, where it came from, and a masked value.
 
 ## Source layout
 
 ```text
+prisma/
+└── schema.prisma       # Single source of truth for the PostgreSQL schema (synced via `prisma db push`)
+prisma.config.ts        # Prisma 7 CLI configuration (loads repo-root `.env`)
 src/
 ├── index.ts            # Entry point: load config, open DB, listen
 ├── app.ts              # Fastify app factory, wiring of routes and services
@@ -64,8 +70,9 @@ src/
 │   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
 │   ├── documents/              # DOCX rendering, text extraction, and PDF export
 │   └── artifact-storage.ts
-├── repositories/       # Drizzle queries and row mapping
-├── db/                 # Drizzle schema, migrations, seed data
+├── repositories/       # Prisma queries, raw FOR UPDATE locks, and row mapping
+├── db/                 # Prisma client (`pg.Pool` + `PrismaPg`), transaction helper, default-record seeding
+├── generated/prisma/   # Generated Prisma client (git-ignored; created by `mise run db:generate`)
 ├── lib/                # HTTP errors, SSE helpers
 └── __tests__/          # Vitest suites: routes/, services/, ai/, db/, lib/
 ```
@@ -115,7 +122,7 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 
 ## Testing
 
-Tests use in-memory Postgres (PGlite, copied from one migrated template) and test doubles for the AI client, the scraper, and the PDF exporter. See `src/__tests__/test-helpers.ts`. `src/dev/` is the fake provider behind `mise run dev:fake`; a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
+Tests run against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`), so Docker must be running. Vitest's `globalSetup` starts one container per run and pushes the Prisma schema once into a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. External dependencies use test doubles for the AI client, the scraper, and the PDF exporter (see `src/__tests__/test-helpers.ts`). `src/dev/` is the fake provider behind `mise run dev:fake` (which uses a dedicated `contrate_me_fake` database on the local Postgres container and artifacts under `data/fake/artifacts`); a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
 
 ```bash
 npm run typecheck -w @contrate-me/api

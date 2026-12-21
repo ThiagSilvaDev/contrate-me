@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm';
 import type { SettingsResponse, UpdateSettingsInput } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
@@ -54,7 +53,7 @@ export class SettingsService {
 
   private async databaseResponds(): Promise<boolean> {
     try {
-      await this.deps.db.execute(sql`SELECT 1`);
+      await this.deps.db.$queryRaw`SELECT 1`;
       return true;
     } catch {
       return false;

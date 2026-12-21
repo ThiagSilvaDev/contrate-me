@@ -1,1 +1,0 @@
-ALTER TABLE "ai_calls" ADD COLUMN "transport_attempt" integer DEFAULT 1 NOT NULL;

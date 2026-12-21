@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import {
   DEFAULT_TARGET_PAGES,
   AiModelSchema,
@@ -17,8 +16,6 @@ import {
 } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
-import { firstRow } from '../db/transaction.js';
-import { appSettings } from '../db/schema.js';
 
 export const SETTING_KEYS = {
   deepseekApiKey: 'deepseekApiKey',
@@ -38,23 +35,21 @@ const API_KEY_SETTINGS = {
 const NO_TARGET_PAGES = 'none';
 
 async function getSettingValue(db: AppDatabase, key: string): Promise<string | null> {
-  const row = firstRow(await db.select().from(appSettings).where(eq(appSettings.key, key)));
+  const row = await db.appSetting.findUnique({ where: { key } });
   return row ? row.value : null;
 }
 
 async function setSettingValue(db: AppDatabase, key: string, value: string): Promise<void> {
   const now = new Date().toISOString();
-  await db
-    .insert(appSettings)
-    .values({ key, value, updatedAt: now })
-    .onConflictDoUpdate({
-      target: appSettings.key,
-      set: { value, updatedAt: now }
-    });
+  await db.appSetting.upsert({
+    where: { key },
+    create: { key, value, updatedAt: now },
+    update: { value, updatedAt: now }
+  });
 }
 
 async function deleteSettingValue(db: AppDatabase, key: string): Promise<void> {
-  await db.delete(appSettings).where(eq(appSettings.key, key));
+  await db.appSetting.deleteMany({ where: { key } });
 }
 
 function maskKey(key: string): string {

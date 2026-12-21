@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { vi } from 'vitest';
+import pg from 'pg';
+import { inject, vi } from 'vitest';
 import type {
   ApplicationDetail,
   FullProfile,
@@ -11,16 +13,102 @@ import type {
 } from '@contrate-me/shared';
 import { buildApp } from '../app.js';
 import type { AppConfig } from '../config.js';
-import { IN_MEMORY_DATABASE_URL, type AppDatabase } from '../db/client.js';
+import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
 import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
 import { JobScraperService } from '../services/scraper/index.js';
 import { buildPlan, FIXED_TIMESTAMP } from './fixtures.js';
 
+const TEMPLATE_CLONE_LOCK_KEY = 728391042;
+
+export interface ProvisionedTestDatabase {
+  url: string;
+  drop: () => Promise<void>;
+}
+
+export interface TestDatabaseHandle extends DatabaseHandle {
+  url: string;
+}
+
+function databaseUrlFor(adminUrl: string, database: string): string {
+  const url = new URL(adminUrl);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+/**
+ * Clones the pre-migrated template database into a fresh isolated Postgres database
+ * for a single test. Serializes `CREATE DATABASE ... TEMPLATE` across parallel Vitest
+ * workers with a Postgres session advisory lock so concurrent clones never hit error 55006.
+ */
+export async function provisionTestDatabaseUrl(): Promise<ProvisionedTestDatabase> {
+  const { adminUrl, templateDb } = inject('testDbConfig');
+  const dbName = `test_${crypto.randomUUID().replace(/-/g, '')}`;
+
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    await admin.query('SELECT pg_advisory_lock($1)', [TEMPLATE_CLONE_LOCK_KEY]);
+    try {
+      await admin.query(`CREATE DATABASE "${dbName}" TEMPLATE "${templateDb}"`);
+    } finally {
+      await admin.query('SELECT pg_advisory_unlock($1)', [TEMPLATE_CLONE_LOCK_KEY]).catch(() => {});
+    }
+  } finally {
+    await admin.end().catch(() => {});
+  }
+
+  let dropped = false;
+  const drop = async (): Promise<void> => {
+    if (dropped) return;
+    dropped = true;
+    const dropAdmin = new pg.Client({ connectionString: adminUrl });
+    await dropAdmin.connect();
+    try {
+      await dropAdmin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    } finally {
+      await dropAdmin.end().catch(() => {});
+    }
+  };
+
+  return { url: databaseUrlFor(adminUrl, dbName), drop };
+}
+
+/**
+ * Provisions an isolated test database and connects a Prisma `DatabaseHandle` to it.
+ * Calling `close()` disconnects Prisma/pg first and then drops the ephemeral database.
+ */
+export async function createTestDatabase(): Promise<TestDatabaseHandle> {
+  const provisioned = await provisionTestDatabaseUrl();
+  let handle: DatabaseHandle;
+  try {
+    handle = await createDatabase(provisioned.url);
+  } catch (err) {
+    await provisioned.drop().catch(() => undefined);
+    throw err;
+  }
+
+  let closed = false;
+  return {
+    db: handle.db,
+    url: provisioned.url,
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      try {
+        await handle.close();
+      } finally {
+        await provisioned.drop();
+      }
+    }
+  };
+}
+
 export interface TestAppContext {
   app: FastifyInstance;
   db: AppDatabase;
+  dbHandle: DatabaseHandle;
   config: AppConfig;
   tempArtifactsDir: string;
   pdfExporter: PdfExporter;
@@ -33,210 +121,238 @@ export interface TestAppContext {
 
 export async function createTestApp(): Promise<TestAppContext> {
   const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+  let provisioned: ProvisionedTestDatabase | undefined;
+  let dbHandle: DatabaseHandle | undefined;
+  let app: FastifyInstance | undefined;
 
-  const config: AppConfig = {
-    port: 0,
-    host: '127.0.0.1',
-    databaseUrl: IN_MEMORY_DATABASE_URL,
-    artifactsDir: tempArtifactsDir,
-    deepseekApiKey: 'sk-env-test',
-    deepseekBaseUrl: 'https://api.deepseek.com',
-    openaiApiKey: '',
-    openaiBaseUrl: 'https://api.openai.com/v1',
-    deepseekDefaultModel: 'deepseek-flash',
-    deepseekDefaultReasoning: 'off'
-  };
+  try {
+    provisioned = await provisionTestDatabaseUrl();
+    const config: AppConfig = {
+      port: 0,
+      host: '127.0.0.1',
+      databaseUrl: provisioned.url,
+      artifactsDir: tempArtifactsDir,
+      deepseekApiKey: 'sk-env-test',
+      deepseekBaseUrl: 'https://api.deepseek.com',
+      openaiApiKey: '',
+      openaiBaseUrl: 'https://api.openai.com/v1',
+      deepseekDefaultModel: 'deepseek-flash',
+      deepseekDefaultReasoning: 'off'
+    };
 
-  const ai: AiClient = {
-    analyzeJob: vi.fn(async () => ({
-      title: 'Engenheiro Full-Stack',
-      company: 'Empresa Teste',
-      location: 'Remoto',
-      seniority: 'Sênior',
-      summary: 'Desenvolvimento em TypeScript, Node.js e Docker.',
-      mustHaveRequirements: [{ text: 'TypeScript' }, { text: 'Node.js' }],
-      niceToHaveRequirements: [{ text: 'Docker' }],
-      eligibility: [],
-      keywords: ['TypeScript', 'Node.js', 'Docker'],
-      technologies: ['TypeScript', 'Node.js', 'Docker'],
-      responsibilities: ['Criar APIs e interfaces']
-    })),
-    assessFit: vi.fn(async (profile: FullProfile) => ({
-      matchScore: 83,
-      strategySummary: 'Destacar TypeScript e Node.js.',
-      assessedAt: FIXED_TIMESTAMP,
-      requirements: [
+    const ai: AiClient = {
+      analyzeJob: vi.fn(async () => ({
+        title: 'Engenheiro Full-Stack',
+        company: 'Empresa Teste',
+        location: 'Remoto',
+        seniority: 'Sênior',
+        summary: 'Desenvolvimento em TypeScript, Node.js e Docker.',
+        mustHaveRequirements: [{ text: 'TypeScript' }, { text: 'Node.js' }],
+        niceToHaveRequirements: [{ text: 'Docker' }],
+        eligibility: [],
+        keywords: ['TypeScript', 'Node.js', 'Docker'],
+        technologies: ['TypeScript', 'Node.js', 'Docker'],
+        responsibilities: ['Criar APIs e interfaces']
+      })),
+      assessFit: vi.fn(async (profile: FullProfile) => ({
+        matchScore: 83,
+        strategySummary: 'Destacar TypeScript e Node.js.',
+        assessedAt: FIXED_TIMESTAMP,
+        requirements: [
+          {
+            id: 'requirement-1',
+            text: 'TypeScript',
+            priority: 'required' as const,
+            status: 'supported' as const,
+            evidenceIds: profile.experiences.slice(0, 1).map(({ id }) => id),
+            focus: 'normal' as const,
+            note: 'TypeScript na experiência atual.'
+          },
+          {
+            id: 'requirement-2',
+            text: 'Docker',
+            priority: 'preferred' as const,
+            status: 'missing' as const,
+            evidenceIds: [],
+            focus: 'normal' as const,
+            note: ''
+          }
+        ]
+      })),
+      askEvidenceQuestions: vi.fn(async (profile: FullProfile) => [
         {
-          id: 'requirement-1',
-          text: 'TypeScript',
-          priority: 'required' as const,
-          status: 'supported' as const,
-          evidenceIds: profile.experiences.slice(0, 1).map(({ id }) => id),
-          focus: 'normal' as const,
-          note: 'TypeScript na experiência atual.'
+          id: 'question-1',
+          requirementId: 'requirement-2',
+          question: 'Você usou Docker em alguma das suas experiências? Em qual?',
+          why: 'A vaga pede Docker e o perfil não mostra onde você o usou.',
+          answer: ''
         },
         {
-          id: 'requirement-2',
-          text: 'Docker',
-          priority: 'preferred' as const,
-          status: 'missing' as const,
-          evidenceIds: [],
-          focus: 'normal' as const,
-          note: ''
+          id: 'question-2',
+          requirementId: 'requirement-1',
+          recordId: profile.experiences[0]?.id,
+          bulletId: profile.experiences[0]?.bullets[0]?.id,
+          question: 'Quantos usuários as APIs atendiam?',
+          why: 'Escala torna a experiência mais concreta.',
+          answer: ''
         }
-      ]
-    })),
-    askEvidenceQuestions: vi.fn(async (profile: FullProfile) => [
-      {
-        id: 'question-1',
-        requirementId: 'requirement-2',
-        question: 'Você usou Docker em alguma das suas experiências? Em qual?',
-        why: 'A vaga pede Docker e o perfil não mostra onde você o usou.',
-        answer: ''
-      },
-      {
-        id: 'question-2',
-        requirementId: 'requirement-1',
-        recordId: profile.experiences[0]?.id,
-        bulletId: profile.experiences[0]?.bullets[0]?.id,
-        question: 'Quantos usuários as APIs atendiam?',
-        why: 'Escala torna a experiência mais concreta.',
-        answer: ''
-      }
-    ]),
-    polishEvidenceAnswer: vi.fn(
-      async (profile: FullProfile, _job: unknown, question: { recordId?: string }) => ({
-        kind: 'bullet' as const,
-        text: 'Conteinerizou a API com Docker para padronizar o deploy.',
-        recordId: question.recordId ?? profile.experiences[0]?.id,
-        note: 'Virou bullet na experiência citada.',
-        createdAt: FIXED_TIMESTAMP
-      })
-    ),
-    proposeTailoring: vi.fn(
-      async ({ profile }: { profile: FullProfile }): Promise<TailoringPlan> =>
-        buildPlan({
-          matchScore: 91,
-          strengths: ['Experiência sólida em TypeScript e Node.js'],
-          strategySummary: 'Focar nos resultados de performance e Docker.',
-          summary: {
-            included: true,
-            original: profile.basics.summary,
-            proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
-            reason: 'Alinhado à vaga',
-            decision: 'approved',
-            finalText: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.'
-          },
-          experiences: profile.experiences.map((exp) => ({
-            id: exp.id,
-            company: exp.company,
-            role: exp.role,
-            period: `${exp.startDate} – ${exp.isCurrent ? 'Atual' : exp.endDate}`,
-            included: true,
-            reason: 'Experiência relevante',
-            bullets: exp.bullets.map((b) => ({
-              id: b.id,
-              original: b.content,
-              proposed: `${b.content} (adaptado)`,
-              reason: 'Destaque ATS',
-              included: true,
-              decision: 'approved' as const,
-              finalText: `${b.content} (adaptado)`
-            }))
-          })),
-          projects: profile.projects.map((proj) => ({
-            id: proj.id,
-            name: proj.name,
-            techStack: proj.techStack,
-            period: `${proj.startDate} – ${proj.isCurrent ? 'Atual' : proj.endDate}`,
-            included: true,
-            reason: 'Projeto relevante',
-            bullets: proj.bullets.map((b) => ({
-              id: b.id,
-              original: b.content,
-              proposed: `${b.content} (adaptado)`,
-              reason: 'Destaque projeto',
-              included: true,
-              decision: 'approved' as const,
-              finalText: `${b.content} (adaptado)`
-            }))
-          })),
-          skillCategories: profile.skillCategories.map((c) => ({
-            id: c.id,
-            name: c.name,
-            originalSkills: c.skills,
-            proposedSkills: c.skills,
-            finalSkills: c.skills,
-            included: true,
-            reason: 'Relevante'
-          })),
-          selectedEducationIds: profile.educations.map((e) => e.id),
-          selectedCertificationIds: profile.certifications.map((c) => c.id),
-          selectedLanguageIds: profile.languages.map((l) => l.id)
+      ]),
+      polishEvidenceAnswer: vi.fn(
+        async (profile: FullProfile, _job: unknown, question: { recordId?: string }) => ({
+          kind: 'bullet' as const,
+          text: 'Conteinerizou a API com Docker para padronizar o deploy.',
+          recordId: question.recordId ?? profile.experiences[0]?.id,
+          note: 'Virou bullet na experiência citada.',
+          createdAt: FIXED_TIMESTAMP
         })
-    ),
-    // Edits shorten the summary; any other request is answered without a change.
-    chatEdit: vi.fn(async ({ plan, message, questions }: ChatEditContext) => {
-      const answers = questions
-        .filter(() => /docker/i.test(message))
-        .slice(0, 1)
-        .map(({ id }) => ({ questionId: id, answer: message }));
-      const text = 'Resumo encurtado.';
-      return /encurt|respostas/i.test(message)
-        ? {
-            action: 'edit' as const,
-            reply: 'Encurtei o resumo.',
-            plan: { ...plan, summary: { ...plan.summary, proposed: text, finalText: text } },
-            rejections: [],
-            answers,
-            focus: {}
-          }
-        : {
-            action: 'answer' as const,
-            reply: 'Falta evidência no perfil.',
-            rejections: [],
-            answers,
-            focus: {}
-          };
-    }),
-    // A change asked as a question comes back as a suggestion.
-    chatQuestion: vi.fn(async ({ plan, message }: ChatTurnContext) => ({
-      reply: 'Resposta da IA.',
-      ...(plan && /encurt/i.test(message) ? { suggestedEdit: 'Encurte o resumo.' } : {})
-    }))
-  };
+      ),
+      proposeTailoring: vi.fn(
+        async ({ profile }: { profile: FullProfile }): Promise<TailoringPlan> =>
+          buildPlan({
+            matchScore: 91,
+            strengths: ['Experiência sólida em TypeScript e Node.js'],
+            strategySummary: 'Focar nos resultados de performance e Docker.',
+            summary: {
+              included: true,
+              original: profile.basics.summary,
+              proposed: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.',
+              reason: 'Alinhado à vaga',
+              decision: 'approved',
+              finalText: 'Engenheira Full-Stack focada em TypeScript, Node.js e Docker.'
+            },
+            experiences: profile.experiences.map((exp) => ({
+              id: exp.id,
+              company: exp.company,
+              role: exp.role,
+              period: `${exp.startDate} – ${exp.isCurrent ? 'Atual' : exp.endDate}`,
+              included: true,
+              reason: 'Experiência relevante',
+              bullets: exp.bullets.map((b) => ({
+                id: b.id,
+                original: b.content,
+                proposed: `${b.content} (adaptado)`,
+                reason: 'Destaque ATS',
+                included: true,
+                decision: 'approved' as const,
+                finalText: `${b.content} (adaptado)`
+              }))
+            })),
+            projects: profile.projects.map((proj) => ({
+              id: proj.id,
+              name: proj.name,
+              techStack: proj.techStack,
+              period: `${proj.startDate} – ${proj.isCurrent ? 'Atual' : proj.endDate}`,
+              included: true,
+              reason: 'Projeto relevante',
+              bullets: proj.bullets.map((b) => ({
+                id: b.id,
+                original: b.content,
+                proposed: `${b.content} (adaptado)`,
+                reason: 'Destaque projeto',
+                included: true,
+                decision: 'approved' as const,
+                finalText: `${b.content} (adaptado)`
+              }))
+            })),
+            skillCategories: profile.skillCategories.map((c) => ({
+              id: c.id,
+              name: c.name,
+              originalSkills: c.skills,
+              proposedSkills: c.skills,
+              finalSkills: c.skills,
+              included: true,
+              reason: 'Relevante'
+            })),
+            selectedEducationIds: profile.educations.map((e) => e.id),
+            selectedCertificationIds: profile.certifications.map((c) => c.id),
+            selectedLanguageIds: profile.languages.map((l) => l.id)
+          })
+      ),
+      // Edits shorten the summary; any other request is answered without a change.
+      chatEdit: vi.fn(async ({ plan, message, questions }: ChatEditContext) => {
+        const answers = questions
+          .filter(() => /docker/i.test(message))
+          .slice(0, 1)
+          .map(({ id }) => ({ questionId: id, answer: message }));
+        const text = 'Resumo encurtado.';
+        return /encurt|respostas/i.test(message)
+          ? {
+              action: 'edit' as const,
+              reply: 'Encurtei o resumo.',
+              plan: { ...plan, summary: { ...plan.summary, proposed: text, finalText: text } },
+              rejections: [],
+              answers,
+              focus: {}
+            }
+          : {
+              action: 'answer' as const,
+              reply: 'Falta evidência no perfil.',
+              rejections: [],
+              answers,
+              focus: {}
+            };
+      }),
+      // A change asked as a question comes back as a suggestion.
+      chatQuestion: vi.fn(async ({ plan, message }: ChatTurnContext) => ({
+        reply: 'Resposta da IA.',
+        ...(plan && /encurt/i.test(message) ? { suggestedEdit: 'Encurte o resumo.' } : {})
+      }))
+    };
 
-  const scraper = new JobScraperService();
-  const pdfExporter: PdfExporter = vi.fn(async () => ({
-    buffer: Buffer.from('%PDF-1.4 test'),
-    pageCount: 2
-  }));
-  const { app, dbHandle } = await buildApp({ config, ai, scraper, pdfExporter });
-  await app.ready();
-  const applications = new ApplicationService({
-    db: dbHandle.db,
-    config,
-    scraper,
-    ai,
-    pdfExporter
-  });
+    const scraper = new JobScraperService();
+    const pdfExporter: PdfExporter = vi.fn(async () => ({
+      buffer: Buffer.from('%PDF-1.4 test'),
+      pageCount: 2
+    }));
 
-  const cleanup = async (): Promise<void> => {
-    await app.close();
-    await fs.rm(tempArtifactsDir, { recursive: true, force: true });
-  };
+    dbHandle = await createDatabase(provisioned.url);
+    ({ app } = await buildApp({ config, dbHandle, ai, scraper, pdfExporter }));
+    await app.ready();
 
-  return {
-    app,
-    db: dbHandle.db,
-    config,
-    tempArtifactsDir,
-    pdfExporter,
-    ai,
-    scraper,
-    applications,
-    cleanup
-  };
+    const applications = new ApplicationService({
+      db: dbHandle.db,
+      config,
+      scraper,
+      ai,
+      pdfExporter
+    });
+
+    const builtApp = app;
+    const activeProvisioned = provisioned;
+    let cleaned = false;
+    const cleanup = async (): Promise<void> => {
+      if (cleaned) return;
+      cleaned = true;
+      try {
+        await builtApp.close();
+      } finally {
+        await activeProvisioned.drop().catch(() => undefined);
+        await fs.rm(tempArtifactsDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    };
+
+    return {
+      app: builtApp,
+      db: dbHandle.db,
+      dbHandle,
+      config,
+      tempArtifactsDir,
+      pdfExporter,
+      ai,
+      scraper,
+      applications,
+      cleanup
+    };
+  } catch (err) {
+    if (app) {
+      await app.close().catch(() => undefined);
+    } else if (dbHandle) {
+      await dbHandle.close().catch(() => undefined);
+    }
+    await provisioned?.drop().catch(() => undefined);
+    await fs.rm(tempArtifactsDir, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 /** The id at the end of an `/api/applications/:id` path. */

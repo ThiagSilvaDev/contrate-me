@@ -1,0 +1,294 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Profile {
+  id           String @id
+  fullName     String @map("full_name")
+  headline     String @default("")
+  email        String @default("")
+  phone        String @default("")
+  location     String @default("")
+  linkedinUrl  String @default("") @map("linkedin_url")
+  githubUrl    String @default("") @map("github_url")
+  portfolioUrl String @default("") @map("portfolio_url")
+  summary      String @default("")
+  updatedAt    String @map("updated_at")
+
+  experiences     Experience[]
+  educations      Education[]
+  projects        Project[]
+  skillCategories SkillCategory[]
+  certifications  Certification[]
+  languages       Language[]
+  applications    Application[]
+
+  @@map("profiles")
+}
+
+model Experience {
+  id        String  @id
+  profileId String  @map("profile_id")
+  company   String
+  role      String
+  subtitle  String  @default("")
+  location  String  @default("")
+  startDate String  @map("start_date")
+  endDate   String  @default("") @map("end_date")
+  isCurrent Boolean @default(false) @map("is_current")
+  sortOrder Int     @default(0) @map("sort_order")
+
+  profile Profile            @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  bullets ExperienceBullet[]
+
+  @@index([profileId, sortOrder], map: "experiences_profile_id")
+  @@map("experiences")
+}
+
+model ExperienceBullet {
+  id           String @id
+  experienceId String @map("experience_id")
+  content      String
+  sortOrder    Int    @default(0) @map("sort_order")
+
+  experience Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+
+  @@index([experienceId, sortOrder], map: "experience_bullets_experience_id")
+  @@map("experience_bullets")
+}
+
+model Education {
+  id           String @id
+  profileId    String @map("profile_id")
+  institution  String
+  degree       String
+  fieldOfStudy String @default("") @map("field_of_study")
+  location     String @default("")
+  startDate    String @default("") @map("start_date")
+  endDate      String @default("") @map("end_date")
+  sortOrder    Int    @default(0) @map("sort_order")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder], map: "educations_profile_id")
+  @@map("educations")
+}
+
+model Project {
+  id            String  @id
+  profileId     String  @map("profile_id")
+  name          String
+  roleOrContext String  @default("") @map("role_or_context")
+  url           String  @default("")
+  repoUrl       String  @default("") @map("repo_url")
+  techStackJson String  @default("[]") @map("tech_stack_json")
+  startDate     String  @default("") @map("start_date")
+  endDate       String  @default("") @map("end_date")
+  isCurrent     Boolean @default(false) @map("is_current")
+  sortOrder     Int     @default(0) @map("sort_order")
+
+  profile Profile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  bullets ProjectBullet[]
+
+  @@index([profileId, sortOrder], map: "projects_profile_id")
+  @@map("projects")
+}
+
+model ProjectBullet {
+  id        String @id
+  projectId String @map("project_id")
+  content   String
+  sortOrder Int    @default(0) @map("sort_order")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, sortOrder], map: "project_bullets_project_id")
+  @@map("project_bullets")
+}
+
+model SkillCategory {
+  id         String @id
+  profileId  String @map("profile_id")
+  name       String
+  skillsJson String @default("[]") @map("skills_json")
+  sortOrder  Int    @default(0) @map("sort_order")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder], map: "skill_categories_profile_id")
+  @@map("skill_categories")
+}
+
+model Certification {
+  id        String @id
+  profileId String @map("profile_id")
+  name      String
+  issuer    String @default("")
+  issueDate String @default("") @map("issue_date")
+  url       String @default("")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder], map: "certifications_profile_id")
+  @@map("certifications")
+}
+
+model Language {
+  id          String @id
+  profileId   String @map("profile_id")
+  name        String
+  proficiency String
+  sortOrder   Int    @default(0) @map("sort_order")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder], map: "languages_profile_id")
+  @@map("languages")
+}
+
+model AppSetting {
+  key       String @id
+  value     String
+  updatedAt String @map("updated_at")
+
+  @@map("app_settings")
+}
+
+model Application {
+  id                    String  @id
+  profileId             String  @map("profile_id")
+  jobUrl                String? @map("job_url")
+  jobTitle              String  @default("Nova Vaga") @map("job_title")
+  companyName           String  @default("") @map("company_name")
+  rawJobText            String  @map("raw_job_text")
+  jobAnalysisJson       String? @map("job_analysis_json")
+  fitAssessmentJson     String? @map("fit_assessment_json")
+  /// Latest evidence questions and the user's answers (`EvidenceQuestionSet`).
+  evidenceQuestionsJson String? @map("evidence_questions_json")
+  tailoringPlanJson     String? @map("tailoring_plan_json")
+  /// Denormalized from the plan so list queries don't parse every plan JSON.
+  matchScore            Int?    @map("match_score")
+  tailoredDataJson      String? @map("tailored_data_json")
+  pdfPlanHash           String? @map("pdf_plan_hash")
+  pdfPath               String? @map("pdf_path")
+  docxPath              String? @map("docx_path")
+  docxPlanHash          String? @map("docx_plan_hash")
+  pdfExportError        String? @map("pdf_export_error")
+  pageCount             Int?    @map("page_count")
+  densityPreset         String  @default("normal") @map("density_preset")
+  modelUsed             String  @default("deepseek-flash") @map("model_used")
+  reasoningUsed         String  @default("off") @map("reasoning_used")
+  status                String  @default("draft")
+  submittedAt           String? @map("submitted_at")
+  respondedAt           String? @map("responded_at")
+  interviewAt           String? @map("interview_at")
+  offerAt               String? @map("offer_at")
+  outcome               String?
+  outcomeAt             String? @map("outcome_at")
+  /// Skills chosen at creation, frozen as `[{ id, name, body }]`.
+  instructionSkillsJson String? @map("instruction_skills_json")
+  createdAt             String  @map("created_at")
+  updatedAt             String  @map("updated_at")
+
+  profile     Profile                 @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  messages    ApplicationMessage[]
+  checkpoints ApplicationCheckpoint[]
+
+  @@index([updatedAt], map: "applications_updated_at")
+  @@map("applications")
+}
+
+/// The application chat, oldest first by `seq` (see `ChatMessage`).
+model ApplicationMessage {
+  id             String  @id
+  applicationId  String  @map("application_id")
+  seq            Int
+  role           String
+  text           String  @default("")
+  status         String  @default("ok")
+  cardsJson      String  @default("[]") @map("cards_json")
+  referencesJson String  @default("[]") @map("references_json")
+  /// What a user message asked for (intent or command), so a retry repeats it.
+  requestJson    String? @map("request_json")
+  createdAt      String  @map("created_at")
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, seq], map: "application_messages_application_seq")
+  @@map("application_messages")
+}
+
+/// A stored plan the chat can restore; every plan change adds one.
+model ApplicationCheckpoint {
+  id            String  @id
+  applicationId String  @map("application_id")
+  messageId     String? @map("message_id")
+  seq           Int
+  origin        String
+  label         String  @default("")
+  changeCount   Int     @default(0) @map("change_count")
+  planJson      String  @map("plan_json")
+  createdAt     String  @map("created_at")
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, seq], map: "application_checkpoints_application_seq")
+  @@map("application_checkpoints")
+}
+
+/// Imported SKILL.md files ("Skills de IA"), unrelated to the profile's skill categories.
+model InstructionSkill {
+  id           String  @id
+  name         String
+  description  String  @default("")
+  body         String
+  enabled      Boolean @default(true)
+  /// Insertion order, for skills created in the same millisecond.
+  seq          Int     @default(autoincrement())
+  warningsJson String  @default("[]") @map("warnings_json")
+  createdAt    String  @map("created_at")
+  updatedAt    String  @map("updated_at")
+
+  @@map("instruction_skills")
+}
+
+/// Recorded metadata for every AI model call (including retries, failures, and aborts).
+/// Never stores prompt, résumé, job, or answer text. Intentionally has no foreign key to
+/// `applications` so spend history survives deleting an application and initial `analyzeJob`
+/// calls can be logged before the application row exists.
+model AiCall {
+  id               String  @id
+  createdAt        String  @map("created_at")
+  applicationId    String? @map("application_id")
+  chatMessageId    String? @map("chat_message_id")
+  step             String
+  provider         String
+  model            String
+  reasoning        String
+  attempt          Int
+  transportAttempt Int     @default(1) @map("transport_attempt")
+  outcome          String
+  errorKind        String? @map("error_kind")
+  httpStatus       Int?    @map("http_status")
+  durationMs       Int     @map("duration_ms")
+  promptTokens     Int?    @map("prompt_tokens")
+  cachedTokens     Int?    @map("cached_tokens")
+  cacheMissTokens  Int?    @map("cache_miss_tokens")
+  completionTokens Int?    @map("completion_tokens")
+  reasoningTokens  Int?    @map("reasoning_tokens")
+  retryReason      String? @map("retry_reason")
+  schemaIssues     String? @map("schema_issues")
+  rejectionsJson   String? @map("rejections_json")
+  estCostMicros    Int?    @map("est_cost_micros")
+
+  @@index([createdAt], map: "ai_calls_created_at")
+  @@index([applicationId, createdAt], map: "ai_calls_application_created_at")
+  @@map("ai_calls")
+}

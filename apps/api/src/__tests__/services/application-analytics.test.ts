@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { DEFAULT_PROFILE_ID } from '../../db/seed.js';
 import { insert } from '../../repositories/application-repository.js';
 import { applicationAnalytics } from '../../services/application-analytics.js';
 import { FIXED_TIMESTAMP } from '../fixtures.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 type Priority = 'required' | 'preferred';
 type Status = 'supported' | 'partial' | 'missing';
@@ -16,11 +16,11 @@ const requirement = (text: string, priority: Priority, status: Status) => ({
 });
 
 describe('applicationAnalytics', () => {
-  let handle: DatabaseHandle;
+  let handle: TestDatabaseHandle;
   let count = 0;
 
   beforeEach(async () => {
-    handle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    handle = await createTestDatabase();
   });
 
   afterEach(async () => {

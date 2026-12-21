@@ -32,7 +32,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and pipe
 | [`apps/web`](./apps/web) | `@contrate-me/web`    | Svelte 5 + Tailwind v4 frontend                                          |
 | `packages/shared`        | `@contrate-me/shared` | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`)   |
 | `docs/`                  | n/a                   | Architecture and domain documentation                                    |
-| `data/`                  | n/a                   | Local database and generated documents (git-ignored)                     |
+| `data/`                  | n/a                   | Generated documents and fake-mode artifacts (git-ignored)                |
 
 Each app has its own README with details: [API](./apps/api/README.md), [Web](./apps/web/README.md).
 
@@ -41,6 +41,7 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 ### Prerequisites
 
 - **Node.js** 22 and npm. [`mise`](https://mise.jdx.dev) is optional; `mise.toml` pins Node 22 and loads `.env`.
+- **Docker** (with Docker Compose) for the local PostgreSQL server (`compose.yaml`, `postgres:18-alpine`) and the API test suite (Testcontainers).
 - **LibreOffice Writer** with `soffice` on PATH for PDF export. Poppler’s `pdfinfo` is optional for the page count. Word export uses Node.js.
 - A **DeepSeek API key** and an **OpenAI API key** for the automatic mode, or just one of them to use a single model.
 
@@ -49,8 +50,11 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 ```bash
 npm install
 cp .env.example .env     # then set DEEPSEEK_API_KEY or OPENAI_API_KEY (or set it later in Configurações)
-npm run dev              # shared build + shared watch + API + web
+mise run db:push         # start local Postgres (compose.yaml) and push the Prisma schema
+mise run dev             # shared build + shared watch + API + web
 ```
+
+Without `mise`, start Postgres with `docker compose up -d --wait postgres`, push the schema with `npm run db:push -w @contrate-me/api`, and run `npm run dev`.
 
 Optional: build the browser extension to capture job descriptions directly from authenticated tabs (LinkedIn, Gupy, Workday, Indeed, Greenhouse, Lever, Ashby):
 
@@ -73,7 +77,7 @@ npx --workspace=@contrate-me/api playwright install chromium
 
 ### Testing the chat without spending tokens
 
-`npm run dev:fake` (or `mise run dev:fake`) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage and its own database in `data/fake/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. The first start takes about half a minute to create the sample data. Stop the app and delete `data/fake/` to start over, or to get a newer version of that data.
+`mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `contrate_me_fake` database on the local Postgres container (auto-created, schema pushed with `prisma db push`, and seeded idempotently), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `contrate_me_fake` database (`docker compose exec postgres dropdb -U contrate_me --if-exists contrate_me_fake`), and delete `data/fake/artifacts/`.
 
 In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais impressionante" change the résumé. In **Fazer uma pergunta**, the same texts show the button that applies them, and "futebol" shows a declined topic. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button). A job link is still fetched from the real site; paste the text to stay offline.
 
@@ -93,16 +97,18 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 Run from the repository root (every script also exists as a `mise run` task).
 
-| Command                               | Description                                       |
-| :------------------------------------ | :------------------------------------------------ |
-| `npm run dev`                         | Build shared, then watch it and run API and web   |
-| `npm run dev:api` / `npm run dev:web` | Run one side only                                 |
-| `npm run build`                       | Production build of shared, API, web, extension   |
-| `npm run lint` / `lint:fix`           | ESLint across TypeScript, `.mjs`, and Svelte      |
-| `npm run format` / `format:check`     | Prettier (with Svelte and Tailwind class sorting) |
-| `npm run typecheck`                   | `tsc` for shared, API, extension; `svelte-check`  |
-| `npm run test`                        | Shared, API, web, and extension tests             |
-| `npm run check`                       | Full gate: lint, format check, typecheck, test    |
+| Command                               | Description                                             |
+| :------------------------------------ | :------------------------------------------------------ |
+| `npm run dev`                         | Build shared, then watch it and run API and web         |
+| `npm run dev:api` / `npm run dev:web` | Run one side only                                       |
+| `npm run build`                       | Production build of shared, API, web, extension         |
+| `npm run lint` / `lint:fix`           | ESLint across TypeScript, `.mjs`, and Svelte            |
+| `npm run format` / `format:check`     | Prettier (with Svelte and Tailwind class sorting)       |
+| `npm run typecheck`                   | `tsc` for shared, API, extension; `svelte-check`        |
+| `npm run test`                        | Shared, API (requires Docker), web, and extension tests |
+| `npm run check`                       | Full gate: lint, format check, typecheck, test          |
+
+Database tasks (via `mise run`): `db:up` / `db:down` (start/stop local Postgres from `compose.yaml`), `db:push` (sync `apps/api/prisma/schema.prisma` with `prisma db push`), `db:generate` (regenerate the Prisma client), `db:studio` (Prisma Studio), and `db:psql` (`psql` shell).
 
 Run `npm run check` before sending changes.
 

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import { sql } from 'drizzle-orm';
 import { withPlanHeadline } from '@contrate-me/shared';
 import type {
   ChatCard,
@@ -498,13 +497,13 @@ describe('Chat routes', () => {
     const { id } = await startApplication();
     await send(`/api/applications/${id}/chat`, { command: 'proceed' });
     const before = { plan: await plan(id), thread: await thread(id) };
-    await ctx.db.execute(
-      sql.raw(`CREATE FUNCTION fail_notes() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN RAISE EXCEPTION 'no notes'; END $$`)
+    await ctx.db.$executeRawUnsafe(
+      `CREATE FUNCTION fail_notes() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'no notes'; END $$`
     );
-    await ctx.db.execute(
-      sql.raw(`CREATE TRIGGER fail_notes BEFORE INSERT ON application_messages
-        FOR EACH ROW WHEN (NEW.role = 'note') EXECUTE FUNCTION fail_notes()`)
+    await ctx.db.$executeRawUnsafe(
+      `CREATE TRIGGER fail_notes BEFORE INSERT ON application_messages
+        FOR EACH ROW WHEN (NEW.role = 'note') EXECUTE FUNCTION fail_notes()`
     );
     expect((await manualEdit(id, 'summary', 'Outro resumo.')).statusCode).toBe(500);
     expect({ plan: await plan(id), thread: await thread(id) }).toEqual(before);

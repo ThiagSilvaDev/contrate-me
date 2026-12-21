@@ -28,7 +28,7 @@ export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
 export interface AppConfig {
   port: number;
   host: string;
-  /** `postgres://…` for a Postgres server, or `pglite:…` for in-process Postgres. */
+  /** `postgres://…` connection string for the Postgres database. */
   databaseUrl: string;
   artifactsDir: string;
   deepseekApiKey: string;

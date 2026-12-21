@@ -1,4 +1,3 @@
-import type { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ChatThread, ChatTurnEvent } from '@contrate-me/shared';
 import { listMessages } from '../../repositories/chat-repository.js';
@@ -260,11 +259,9 @@ describe('Turns that ended or never existed', () => {
 describe('Closing the server with a turn running', () => {
   /** Records the stored messages at the moment the database closes. */
   function messagesWhenDbCloses(): () => ChatMessage[] | undefined {
-    // Drizzle keeps the driver it wraps; the app's own type leaves it out.
-    const client = (ctx.db as typeof ctx.db & { $client: PGlite }).$client;
-    const close = client.close.bind(client);
+    const close = ctx.dbHandle.close.bind(ctx.dbHandle);
     let seen: ChatMessage[] | undefined;
-    vi.spyOn(client, 'close').mockImplementation(async () => {
+    vi.spyOn(ctx.dbHandle, 'close').mockImplementation(async () => {
       seen = await listMessages(ctx.db, id);
       return close();
     });

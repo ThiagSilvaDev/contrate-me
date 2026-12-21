@@ -1,4 +1,3 @@
-import { and, asc, eq, gte, isNotNull, lt, lte, sql, type SQL } from 'drizzle-orm';
 import {
   AiCallRecordSchema,
   MICROS_PER_USD,
@@ -17,11 +16,11 @@ import {
   type UsageTotals
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
-import { aiCalls } from '../db/schema.js';
+import { Prisma, type AiCall } from '../generated/prisma/client.js';
 import { parseJsonOrNull } from '../lib/json.js';
 
-export type NewAiCallRow = typeof aiCalls.$inferInsert;
-export type AiCallRow = typeof aiCalls.$inferSelect;
+export type NewAiCallRow = Prisma.AiCallUncheckedCreateInput;
+export type AiCallRow = AiCall;
 
 const PRICING_AS_OF = Object.values(MODEL_PRICING)
   .map((price) => price.asOf)
@@ -73,15 +72,29 @@ function normalizeEndBound(value: string | undefined): string | null {
 
 interface RawGroupedRow {
   key: string | null;
-  calls: number | string;
-  failedCalls: number | string;
-  abortedCalls: number | string;
-  retriedCalls: number | string;
-  promptTokens: number | string;
-  cachedTokens: number | string;
-  completionTokens: number | string;
-  reasoningTokens: number | string;
-  estCostMicros: number | string;
+  calls: bigint | number | string;
+  failedCalls: bigint | number | string;
+  abortedCalls: bigint | number | string;
+  retriedCalls: bigint | number | string;
+  promptTokens: bigint | number | string;
+  cachedTokens: bigint | number | string;
+  completionTokens: bigint | number | string;
+  reasoningTokens: bigint | number | string;
+  estCostMicros: bigint | number | string;
+}
+
+interface RawQualityRow {
+  step: string;
+  model: string;
+  calls: bigint | number | string;
+  retriedCalls: bigint | number | string;
+  invalidJsonCalls: bigint | number | string;
+}
+
+interface RawRejectionRow {
+  step: string;
+  model: string;
+  rejectionsJson: string | null;
 }
 
 function mapUsageRow(raw: RawGroupedRow, fallbackKey: string): UsageRow {
@@ -138,17 +151,23 @@ function sumTotals(rows: UsageRow[]): UsageTotals {
   };
 }
 
-function groupExpression(groupBy: UsageGroupBy) {
+function groupExpression(groupBy: UsageGroupBy): Prisma.Sql {
   switch (groupBy) {
     case 'model':
-      return aiCalls.model;
+      return Prisma.sql`model`;
     case 'step':
-      return aiCalls.step;
+      return Prisma.sql`step`;
     case 'application':
-      return sql<string>`coalesce(${aiCalls.applicationId}, '')`;
+      return Prisma.sql`coalesce(application_id, '')`;
     case 'day':
-      return sql<string>`substring(${aiCalls.createdAt} from 1 for 10)`;
+      return Prisma.sql`substring(created_at from 1 for 10)`;
   }
+}
+
+function buildWhereClause(conditions: Prisma.Sql[]): Prisma.Sql {
+  return conditions.length > 0
+    ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+    : Prisma.empty;
 }
 
 function sortRows(rows: UsageRow[], groupBy: UsageGroupBy): UsageRow[] {
@@ -163,25 +182,26 @@ function sortRows(rows: UsageRow[], groupBy: UsageGroupBy): UsageRow[] {
 async function queryGroupedRows(
   db: AppDatabase,
   groupBy: UsageGroupBy,
-  where: SQL | undefined
+  conditions: Prisma.Sql[]
 ): Promise<UsageRow[]> {
   const keyExpr = groupExpression(groupBy);
-  const rawRows = await db
-    .select({
-      key: keyExpr,
-      calls: sql<number>`count(*)`,
-      failedCalls: sql<number>`count(*) filter (where ${aiCalls.outcome} = 'failed')`,
-      abortedCalls: sql<number>`count(*) filter (where ${aiCalls.outcome} = 'aborted')`,
-      retriedCalls: sql<number>`count(*) filter (where ${aiCalls.outcome} = 'retried')`,
-      promptTokens: sql<number>`coalesce(sum(${aiCalls.promptTokens}), 0)`,
-      cachedTokens: sql<number>`coalesce(sum(${aiCalls.cachedTokens}), 0)`,
-      completionTokens: sql<number>`coalesce(sum(${aiCalls.completionTokens}), 0)`,
-      reasoningTokens: sql<number>`coalesce(sum(${aiCalls.reasoningTokens}), 0)`,
-      estCostMicros: sql<number>`coalesce(sum(${aiCalls.estCostMicros}), 0)`
-    })
-    .from(aiCalls)
-    .where(where)
-    .groupBy(keyExpr);
+  const whereClause = buildWhereClause(conditions);
+  const rawRows = await db.$queryRaw<RawGroupedRow[]>(Prisma.sql`
+    SELECT
+      ${keyExpr} AS key,
+      count(*) AS calls,
+      count(*) FILTER (WHERE outcome = 'failed') AS "failedCalls",
+      count(*) FILTER (WHERE outcome = 'aborted') AS "abortedCalls",
+      count(*) FILTER (WHERE outcome = 'retried') AS "retriedCalls",
+      coalesce(sum(prompt_tokens), 0) AS "promptTokens",
+      coalesce(sum(cached_tokens), 0) AS "cachedTokens",
+      coalesce(sum(completion_tokens), 0) AS "completionTokens",
+      coalesce(sum(reasoning_tokens), 0) AS "reasoningTokens",
+      coalesce(sum(est_cost_micros), 0) AS "estCostMicros"
+    FROM ai_calls
+    ${whereClause}
+    GROUP BY ${keyExpr}
+  `);
 
   const fallback = groupBy === 'application' ? 'unassigned' : 'unknown';
   return sortRows(
@@ -191,47 +211,50 @@ async function queryGroupedRows(
 }
 
 export async function insertAiCall(db: AppDatabase, row: NewAiCallRow): Promise<void> {
-  await db.insert(aiCalls).values(row);
+  await db.aiCall.create({ data: row });
 }
 
 export async function listAiCallsByApplication(
   db: AppDatabase,
   applicationId: string
 ): Promise<AiCallRecord[]> {
-  const rows = await db
-    .select()
-    .from(aiCalls)
-    .where(eq(aiCalls.applicationId, applicationId))
-    .orderBy(asc(aiCalls.createdAt));
+  const rows = await db.aiCall.findMany({
+    where: { applicationId },
+    orderBy: { createdAt: 'asc' }
+  });
   return rows.map(toRecord);
 }
 
 async function queryStepQuality(
   db: AppDatabase,
-  where: SQL | undefined
+  conditions: Prisma.Sql[]
 ): Promise<UsageQualityRow[]> {
+  const whereClause = buildWhereClause(conditions);
+  const rejectionWhereClause = buildWhereClause([
+    ...conditions,
+    Prisma.sql`rejections_json IS NOT NULL`
+  ]);
+
   const [grouped, rejectionRows] = await Promise.all([
-    db
-      .select({
-        step: aiCalls.step,
-        model: aiCalls.model,
-        calls: sql<number>`count(*)`,
-        retriedCalls: sql<number>`count(*) filter (where ${aiCalls.outcome} = 'retried')`,
-        invalidJsonCalls: sql<number>`count(*) filter (where ${aiCalls.retryReason} = 'invalid_json')`
-      })
-      .from(aiCalls)
-      .where(where)
-      .groupBy(aiCalls.step, aiCalls.model),
-    db
-      .select({
-        step: aiCalls.step,
-        model: aiCalls.model,
-        rejectionsJson: aiCalls.rejectionsJson
-      })
-      .from(aiCalls)
-      .where(
-        where ? and(where, isNotNull(aiCalls.rejectionsJson)) : isNotNull(aiCalls.rejectionsJson)
-      )
+    db.$queryRaw<RawQualityRow[]>(Prisma.sql`
+      SELECT
+        step,
+        model,
+        count(*) AS calls,
+        count(*) FILTER (WHERE outcome = 'retried') AS "retriedCalls",
+        count(*) FILTER (WHERE retry_reason = 'invalid_json') AS "invalidJsonCalls"
+      FROM ai_calls
+      ${whereClause}
+      GROUP BY step, model
+    `),
+    db.$queryRaw<RawRejectionRow[]>(Prisma.sql`
+      SELECT
+        step,
+        model,
+        rejections_json AS "rejectionsJson"
+      FROM ai_calls
+      ${rejectionWhereClause}
+    `)
   ]);
 
   const rejectionsByKey = new Map<string, AiCallRejections>();
@@ -274,13 +297,12 @@ async function queryStepQuality(
 export async function summarizeUsage(db: AppDatabase, query: UsageQuery): Promise<UsageSummary> {
   const from = normalizeStartBound(query.from);
   const to = normalizeEndBound(query.to);
-  const conditions: SQL[] = [];
-  if (from) conditions.push(gte(aiCalls.createdAt, from));
-  if (to) conditions.push(lte(aiCalls.createdAt, to));
-  const where = conditions.length ? and(...conditions) : undefined;
+  const conditions: Prisma.Sql[] = [];
+  if (from) conditions.push(Prisma.sql`created_at >= ${from}`);
+  if (to) conditions.push(Prisma.sql`created_at <= ${to}`);
 
-  const rows = await queryGroupedRows(db, query.groupBy, where);
-  const quality = query.groupBy === 'step' ? await queryStepQuality(db, where) : undefined;
+  const rows = await queryGroupedRows(db, query.groupBy, conditions);
+  const quality = query.groupBy === 'step' ? await queryStepQuality(db, conditions) : undefined;
   return {
     from,
     to,
@@ -296,7 +318,7 @@ export async function summaryForApplication(
   db: AppDatabase,
   applicationId: string
 ): Promise<ApplicationUsageSummary> {
-  const rows = await queryGroupedRows(db, 'model', eq(aiCalls.applicationId, applicationId));
+  const rows = await queryGroupedRows(db, 'model', [Prisma.sql`application_id = ${applicationId}`]);
   return {
     applicationId,
     totals: sumTotals(rows),
@@ -311,20 +333,18 @@ export async function sumCostMicrosInRange(
   fromIso: string,
   toIso: string
 ): Promise<number> {
-  const rows = await db
-    .select({
-      total: sql<number>`coalesce(sum(${aiCalls.estCostMicros}), 0)`
-    })
-    .from(aiCalls)
-    .where(and(gte(aiCalls.createdAt, fromIso), lte(aiCalls.createdAt, toIso)));
+  const rows = await db.$queryRaw<Array<{ total: bigint | number | string }>>(Prisma.sql`
+    SELECT coalesce(sum(est_cost_micros), 0) AS total
+    FROM ai_calls
+    WHERE created_at >= ${fromIso} AND created_at <= ${toIso}
+  `);
   return Number(rows[0]?.total ?? 0);
 }
 
 /** Deletes `ai_calls` rows older than `cutoffIso` and returns how many rows were removed. */
 export async function deleteAiCallsOlderThan(db: AppDatabase, cutoffIso: string): Promise<number> {
-  const deleted = await db
-    .delete(aiCalls)
-    .where(lt(aiCalls.createdAt, cutoffIso))
-    .returning({ id: aiCalls.id });
-  return deleted.length;
+  const { count } = await db.aiCall.deleteMany({
+    where: { createdAt: { lt: cutoffIso } }
+  });
+  return count;
 }

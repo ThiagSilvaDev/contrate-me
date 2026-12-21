@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelChoice } from '@contrate-me/shared';
-import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { updateSettings } from '../../repositories/settings-repository.js';
@@ -12,28 +11,31 @@ import {
   BUDGET_EXCEEDED_CODE
 } from '../../services/ai/budget-guard.js';
 import { AiService } from '../../services/ai/index.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 import { completion, mockJobAnalysis } from './ai-fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
 
-const TEST_CONFIG = {
-  port: 0,
-  host: '127.0.0.1',
-  databaseUrl: IN_MEMORY_DATABASE_URL,
-  artifactsDir: '/tmp/contrate-me-test',
-  deepseekApiKey: 'sk-test',
-  deepseekBaseUrl: 'https://api.deepseek.com',
-  openaiApiKey: '',
-  openaiBaseUrl: 'https://api.openai.com/v1',
-  deepseekDefaultModel: 'deepseek-flash' as const,
-  deepseekDefaultReasoning: 'off' as const
-};
+function testConfig(databaseUrl: string) {
+  return {
+    port: 0,
+    host: '127.0.0.1',
+    databaseUrl,
+    artifactsDir: '/tmp/contrate-me-test',
+    deepseekApiKey: 'sk-test',
+    deepseekBaseUrl: 'https://api.deepseek.com',
+    openaiApiKey: '',
+    openaiBaseUrl: 'https://api.openai.com/v1',
+    deepseekDefaultModel: 'deepseek-flash' as const,
+    deepseekDefaultReasoning: 'off' as const
+  };
+}
 
 describe('AiBudgetGuard', () => {
-  let dbHandle: DatabaseHandle;
+  let dbHandle: TestDatabaseHandle;
 
   beforeEach(async () => {
-    dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    dbHandle = await createTestDatabase();
   });
 
   afterEach(async () => {
@@ -67,7 +69,7 @@ describe('AiBudgetGuard', () => {
   it('passes silently under 80%, warns at 80%, and throws 402 BUDGET_EXCEEDED at 100%', async () => {
     const now = () => new Date('2026-12-19T12:00:00.000Z');
     const onWarning = vi.fn();
-    await updateSettings(dbHandle.db, TEST_CONFIG, { monthlyBudgetUsd: 1 });
+    await updateSettings(dbHandle.db, testConfig(dbHandle.url), { monthlyBudgetUsd: 1 });
     // Previous month spend must not count against December.
     await seedSpend(5_000_000, '2026-11-28T10:00:00.000Z');
     await seedSpend(500_000);
@@ -98,7 +100,7 @@ describe('AiBudgetGuard', () => {
   it('caches monthly spend for 30 seconds and blocks provider calls inside AiService', async () => {
     let clock = Date.parse('2026-12-19T12:00:00.000Z');
     const sumSpend = vi.fn().mockResolvedValueOnce(100_000).mockResolvedValueOnce(1_000_000);
-    await updateSettings(dbHandle.db, TEST_CONFIG, { monthlyBudgetUsd: 1 });
+    await updateSettings(dbHandle.db, testConfig(dbHandle.url), { monthlyBudgetUsd: 1 });
     const guard = new AiBudgetGuard({
       db: dbHandle.db,
       now: () => new Date(clock),

@@ -1,13 +1,13 @@
 import type OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JobAnalysis } from '@contrate-me/shared';
-import { createDatabase, IN_MEMORY_DATABASE_URL, type DatabaseHandle } from '../../db/client.js';
 import { listAiCallsByApplication } from '../../repositories/ai-usage-repository.js';
 import { withAiContext } from '../../services/ai/ai-context.js';
 import { AiService } from '../../services/ai/index.js';
 import { AiUsageRecorder } from '../../services/ai-usage-recorder.js';
 import { ApplicationService } from '../../services/application-service.js';
 import { JobScraperService } from '../../services/scraper/index.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 const JOB_TEXT =
   'Vaga para Engenheiro Backend Sênior em TypeScript, Node.js e PostgreSQL com foco em APIs.';
@@ -27,10 +27,10 @@ const MOCK_ANALYSIS: JobAnalysis = {
 };
 
 describe('AiUsageRecorder', () => {
-  let dbHandle: DatabaseHandle;
+  let dbHandle: TestDatabaseHandle;
 
   beforeEach(async () => {
-    dbHandle = await createDatabase(IN_MEMORY_DATABASE_URL);
+    dbHandle = await createTestDatabase();
   });
 
   afterEach(async () => {
@@ -134,7 +134,7 @@ describe('AiUsageRecorder', () => {
       config: {
         port: 0,
         host: '127.0.0.1',
-        databaseUrl: IN_MEMORY_DATABASE_URL,
+        databaseUrl: dbHandle.url,
         artifactsDir: '/tmp/contrate-me-test',
         deepseekApiKey: 'sk-test',
         deepseekBaseUrl: 'https://api.deepseek.com',
