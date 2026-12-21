@@ -118,7 +118,7 @@ Rules:
 - Dates are free-form short strings (≤ 40 chars) formatted by `formatPeriod(start, end, { isCurrent })`; `isCurrent` overrides `endDate`.
 - Ordering inside a collection is controlled by `sortOrder`.
 - Skill categories without skills are dropped from AI input and from rendered output.
-- There is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`. Multi-user is out of scope.
+- Currently there is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`; per-user profiles and tenancy are part of the planned transition to SaaS.
 
 ### 2.2 Application (aggregate root of the tailoring workflow)
 

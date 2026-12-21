@@ -1,8 +1,8 @@
 # Contrate-me
 
-A local-first, single-user workbench for tailoring résumés with AI. Give it a job posting (URL or pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
+A workbench for tailoring résumés with AI. Give it a job posting (URL or pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
 
-Your data stays on your machine: profile and applications live in a local Postgres database (started with Docker Compose by `mise run dev`), and the only outbound traffic is to the job site you point it at and the API of the AI model you choose (DeepSeek or OpenAI).
+> **Transition to SaaS:** Contrate-me currently runs as a single-user deployment (backed by Postgres — started with Docker Compose via `mise run dev` — with outbound traffic limited to submitted job URLs and the configured DeepSeek or OpenAI API) and is being re-architected toward a hosted Software as a Service (SaaS) model.
 
 ## Features
 
@@ -18,7 +18,7 @@ Your data stays on your machine: profile and applications live in a local Postgr
 Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, Postgres)
                                                  ├──▶ DeepSeek / OpenAI API
                                                  ├──▶ Job sites (SSRF-guarded scraper)
-                                                 └──▶ LibreOffice Writer (optional local PDF export)
+                                                 └──▶ LibreOffice Writer (optional PDF export)
                      packages/shared: Zod schemas and domain helpers used by both apps
 ```
 

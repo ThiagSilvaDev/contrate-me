@@ -1,6 +1,6 @@
 # Contrate-me agent guide
 
-Contrate-me is a local-first, single-user workbench for tailoring résumés with AI and interactive review. See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams.
+Contrate-me is a workbench for tailoring résumés with AI and interactive review (currently a single-user deployment, transitioning toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams.
 
 ## Workspace map
 
