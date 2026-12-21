@@ -60,11 +60,11 @@ describe('request signal in the AI client', () => {
     await expect(ai.analyzeJob(JOB_TEXT, FLASH)).resolves.toMatchObject({
       title: 'Backend Engineer'
     });
-    // Every request carries explicit limits instead of the SDK's 10 minutes and 2 retries.
+    // Every request carries explicit limits and disables SDK retries so app-level retries record each try.
     expect(create.mock.calls[0][1]).toEqual({
       signal: undefined,
       timeout: DEFAULT_AI_REQUEST_POLICY.direct.timeoutMs,
-      maxRetries: DEFAULT_AI_REQUEST_POLICY.direct.maxRetries
+      maxRetries: 0
     });
   });
 

@@ -125,7 +125,8 @@ export class ProfileService {
 
   /**
    * TEMPORARY scaffolding for the SQLite -> Postgres migration: the Master Profile as a
-   * database-agnostic document, without record ids.
+   * database-agnostic document, without record ids. Intentionally excludes AI usage logs
+   * (`ai_calls`), which belong to the local instance rather than the portable résumé profile.
    */
   async exportBackup(): Promise<ProfileBackup> {
     const profile = await this.get();

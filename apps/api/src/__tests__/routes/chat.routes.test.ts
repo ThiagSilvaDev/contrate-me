@@ -439,7 +439,12 @@ describe('Chat routes', () => {
     );
     const failed = messagesOf(await send(url, { command: 'reassess' }));
     expect(cardsOf(failed, 'error')).toEqual([
-      { kind: 'error', message: 'Chave não configurada.', retryable: false }
+      {
+        kind: 'error',
+        message: 'Chave não configurada.',
+        retryable: false,
+        code: 'MISSING_API_KEY'
+      }
     ]);
   });
 

@@ -1,4 +1,7 @@
 import OpenAI from 'openai';
+import type { AiProviderErrorKind } from '@contrate-me/shared';
+
+export type { AiProviderErrorKind };
 
 /** The model's answer was blank, cut short or not the JSON asked for, even after the retry. */
 export class InvalidAiResponseError extends Error {
@@ -7,16 +10,6 @@ export class InvalidAiResponseError extends Error {
     this.name = 'InvalidAiResponseError';
   }
 }
-
-/** Why a provider request failed, in the terms the user can act on. */
-export type AiProviderErrorKind =
-  | 'auth'
-  | 'quota'
-  | 'rate_limit'
-  | 'timeout'
-  | 'server'
-  | 'network'
-  | 'rejected';
 
 /** What the chat shows for each kind, and whether trying again can help. */
 const PROVIDER_ERROR_COPY: Readonly<

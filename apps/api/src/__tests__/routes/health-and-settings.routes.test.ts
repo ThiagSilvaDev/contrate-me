@@ -156,4 +156,35 @@ describe('Health and settings routes', () => {
     });
     expect(invalid.statusCode).toBe(400);
   });
+
+  it('stores, updates, and clears monthlyBudgetUsd via PUT and GET /api/settings', async () => {
+    const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
+    expect(initial.json().monthlyBudgetUsd).toBeNull();
+
+    const saved = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { monthlyBudgetUsd: 12.5 }
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().monthlyBudgetUsd).toBe(12.5);
+
+    const fetched = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
+    expect(fetched.json().monthlyBudgetUsd).toBe(12.5);
+
+    const cleared = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { monthlyBudgetUsd: null }
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().monthlyBudgetUsd).toBeNull();
+
+    const invalid = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { monthlyBudgetUsd: 0 }
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
 });

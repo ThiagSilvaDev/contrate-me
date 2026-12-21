@@ -6,6 +6,7 @@ import {
   undoneChanges,
   type ApplicationDetail,
   type ApplicationTrackingStatus,
+  type ApplicationUsageSummary,
   type ChatCheckpoint,
   type ChatCommand,
   type ChatIntent,
@@ -115,6 +116,7 @@ export class ChatSession {
   // The application this page shows; a new chat adopts the one its first message creates.
   loadedId = $state<string | null>(null);
   application = $state<ApplicationDetail | null>(null);
+  usage = $state<ApplicationUsageSummary | null>(null);
   messages = $state<ChatMessage[]>([]);
   checkpoints = $state<ChatCheckpoint[]>([]);
   loading = $state(true);
@@ -135,7 +137,7 @@ export class ChatSession {
   /** The first message of a new chat, shown until the server stores it. */
   pendingText = $state<string | null>(null);
   /** A failure before anything was stored (new chats only). */
-  localError = $state<{ message: string; payload: ChatTurnPayload } | null>(null);
+  localError = $state<{ message: string; code?: string; payload: ChatTurnPayload } | null>(null);
   /** How a turn ended while the tab was out of sight. */
   unseen = $state<TurnOutcome | null>(null);
   /** The résumé changed while phones had it closed. */
@@ -304,6 +306,7 @@ export class ChatSession {
   #resetState() {
     this.#detachTurn();
     this.application = null;
+    this.usage = null;
     this.messages = [];
     this.checkpoints = [];
     this.drafts = emptyDrafts();
@@ -352,6 +355,7 @@ export class ChatSession {
         this.messages = thread.messages;
         this.checkpoints = thread.checkpoints;
         activeTurnId = thread.activeTurnId;
+        void this.#loadUsage(detail.id);
       }
       const typed = loadDrafts(id);
       if (typed) {
@@ -399,6 +403,13 @@ export class ChatSession {
   #handleEvent(event: ChatTurnEvent) {
     switch (event.type) {
       case 'status':
+        if (event.stage === 'budget_warning') {
+          toast.withAction(event.message, 'info', {
+            label: 'Configurações',
+            onClick: () => void router.navigate('/settings/ai')
+          });
+          break;
+        }
         this.#setProgress(event.stage, event.message, { at: event.at });
         break;
       case 'message':
@@ -430,7 +441,11 @@ export class ChatSession {
         break;
       }
       case 'error':
-        this.localError = { message: event.message, payload: { text: this.pendingText ?? '' } };
+        this.localError = {
+          message: event.message,
+          ...(event.code ? { code: event.code } : {}),
+          payload: { text: this.pendingText ?? '' }
+        };
         break;
     }
   }
@@ -644,10 +659,25 @@ export class ChatSession {
             this.messages = upsertMessage(this.messages, { ...own, status: 'interrupted' });
           }
         }
+        if (this.loadedId) {
+          void this.#loadUsage(this.loadedId);
+        }
         void this.#adoptCreatedApplication();
       }
     }
     return started;
+  }
+
+  /** Loads per-application spend; failures stay silent so usage never blocks the chat. */
+  async #loadUsage(id: string) {
+    const token = this.#loadSeq;
+    try {
+      const summary = await api.getApplicationUsage(id);
+      if (token !== this.#loadSeq || this.loadedId !== id) return;
+      this.usage = summary;
+    } catch {
+      // Usage is informational.
+    }
   }
 
   /**

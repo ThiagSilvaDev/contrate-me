@@ -8,6 +8,20 @@
       "when": 1797606333245,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797692134729,
+      "tag": "0001_ai_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797728028403,
+      "tag": "0002_ai_calls_transport_attempt",
+      "breakpoints": true
     }
   ]
 }

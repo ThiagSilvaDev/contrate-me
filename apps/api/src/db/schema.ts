@@ -247,3 +247,42 @@ export const instructionSkills = pgTable('instruction_skills', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull()
 });
+
+/**
+ * Recorded metadata for every AI model call (including retries, failures, and aborts).
+ * Never stores prompt, résumé, job, or answer text. Intentionally has no foreign key to
+ * `applications` so spend history survives deleting an application and initial `analyzeJob`
+ * calls can be logged before the application row exists.
+ */
+export const aiCalls = pgTable(
+  'ai_calls',
+  {
+    id: text('id').primaryKey(),
+    createdAt: text('created_at').notNull(),
+    applicationId: text('application_id'),
+    chatMessageId: text('chat_message_id'),
+    step: text('step').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    reasoning: text('reasoning').notNull(),
+    attempt: integer('attempt').notNull(),
+    transportAttempt: integer('transport_attempt').notNull().default(1),
+    outcome: text('outcome').notNull(),
+    errorKind: text('error_kind'),
+    httpStatus: integer('http_status'),
+    durationMs: integer('duration_ms').notNull(),
+    promptTokens: integer('prompt_tokens'),
+    cachedTokens: integer('cached_tokens'),
+    cacheMissTokens: integer('cache_miss_tokens'),
+    completionTokens: integer('completion_tokens'),
+    reasoningTokens: integer('reasoning_tokens'),
+    retryReason: text('retry_reason'),
+    schemaIssues: text('schema_issues'),
+    rejectionsJson: text('rejections_json'),
+    estCostMicros: integer('est_cost_micros')
+  },
+  (table) => [
+    index('ai_calls_created_at').on(table.createdAt),
+    index('ai_calls_application_created_at').on(table.applicationId, table.createdAt)
+  ]
+);

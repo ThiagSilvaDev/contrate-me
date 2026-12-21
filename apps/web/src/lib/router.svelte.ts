@@ -1,4 +1,4 @@
-export type SettingsTab = 'general' | 'section-order' | 'instruction-skills';
+export type SettingsTab = 'general' | 'ai' | 'usage' | 'section-order' | 'instruction-skills';
 
 /** Lists of applications, each reachable at its own URL under /applications. */
 export type HistoryTab = 'preparation' | 'tracking' | 'closed' | 'attention';
@@ -71,6 +71,12 @@ function parsePath(path: string): RouteMatch {
   if (clean === '/profile') {
     return { name: 'profile', section };
   }
+  if (clean === '/settings/ai') {
+    return { name: 'settings', tab: 'ai' };
+  }
+  if (clean === '/settings/usage') {
+    return { name: 'settings', tab: 'usage' };
+  }
   if (clean === '/settings/section-order' || clean === '/template') {
     return { name: 'settings', tab: 'section-order' };
   }
@@ -101,7 +107,7 @@ function stateAt(position: number): Record<string, unknown> {
 
 class RouterState {
   current = $state<RouteMatch>(parsePath(locationPath()));
-  private currentPath = locationPath();
+  path = $state<string>(locationPath());
   private guards = new Set<NavigationGuard>();
   private checkingGuard = false;
   private position = historyPosition(window.history.state) ?? 0;
@@ -154,7 +160,7 @@ class RouterState {
     // Adopt them as the current entry; their distance cannot be inferred.
     if (targetPosition === null) {
       window.history.replaceState(stateAt(this.position), '', window.location.href);
-      this.currentPath = targetPath;
+      this.path = targetPath;
       this.current = parsePath(targetPath);
       return;
     }
@@ -181,9 +187,9 @@ class RouterState {
       return;
     }
 
-    if (targetPath === this.currentPath || this.guards.size === 0) {
+    if (targetPath === this.path || this.guards.size === 0) {
       this.position = targetPosition;
-      this.currentPath = targetPath;
+      this.path = targetPath;
       this.current = parsePath(targetPath);
       return;
     }
@@ -204,14 +210,14 @@ class RouterState {
     }
 
     this.position = target.position;
-    this.currentPath = target.path;
+    this.path = target.path;
     this.current = parsePath(target.path);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   async navigate(path: string, replace = false): Promise<boolean> {
     const targetPath = normalizePath(path);
-    if (targetPath === this.currentPath) {
+    if (targetPath === this.path) {
       return true;
     }
 
@@ -233,7 +239,7 @@ class RouterState {
       this.position += 1;
       window.history.pushState(stateAt(this.position), '', targetPath);
     }
-    this.currentPath = targetPath;
+    this.path = targetPath;
     this.current = parsePath(targetPath);
     window.scrollTo({ top: 0, behavior: 'instant' });
     return true;

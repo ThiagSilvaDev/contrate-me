@@ -88,6 +88,25 @@ function stubServer({
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url === '/api/applications/app') return json(application);
+      if (url === '/api/applications/app/usage') {
+        return json({
+          applicationId: 'app',
+          totals: {
+            calls: 0,
+            failedCalls: 0,
+            abortedCalls: 0,
+            retriedCalls: 0,
+            promptTokens: 0,
+            cachedTokens: 0,
+            completionTokens: 0,
+            reasoningTokens: 0,
+            estCostMicros: 0,
+            estCostUsd: 0
+          },
+          rows: [],
+          pricingAsOf: '2026-12-19'
+        });
+      }
       if (url === CHAT_URL && method === 'GET') {
         return json(threads[Math.min(reads++, threads.length - 1)]);
       }

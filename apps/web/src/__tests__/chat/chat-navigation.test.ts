@@ -131,6 +131,23 @@ describe('Leaving a new chat', () => {
       .spyOn(api, 'getApplication')
       .mockResolvedValue({ id: 'app' } as ApplicationDetail);
     vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
+    vi.spyOn(api, 'getApplicationUsage').mockResolvedValue({
+      applicationId: 'app',
+      totals: {
+        calls: 0,
+        failedCalls: 0,
+        abortedCalls: 0,
+        retriedCalls: 0,
+        promptTokens: 0,
+        cachedTokens: 0,
+        completionTokens: 0,
+        reasoningTokens: 0,
+        estCostMicros: 0,
+        estCostUsd: 0
+      },
+      rows: [],
+      pricingAsOf: '2026-12-19'
+    });
     const stop = vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
     const told = vi.spyOn(toast, 'withAction').mockReturnValue(1);
     const { list, navigate, signal, emit } = await startChat();
@@ -162,6 +179,23 @@ describe('Leaving a new chat', () => {
       status: 'analyzed',
       tracking: {}
     } as ApplicationDetail);
+    vi.spyOn(api, 'getApplicationUsage').mockResolvedValue({
+      applicationId: 'app',
+      totals: {
+        calls: 0,
+        failedCalls: 0,
+        abortedCalls: 0,
+        retriedCalls: 0,
+        promptTokens: 0,
+        cachedTokens: 0,
+        completionTokens: 0,
+        reasoningTokens: 0,
+        estCostMicros: 0,
+        estCostUsd: 0
+      },
+      rows: [],
+      pricingAsOf: '2026-12-19'
+    });
     vi.spyOn(api, 'getChat').mockResolvedValue({
       messages: [],
       checkpoints: [],
@@ -199,6 +233,23 @@ describe('Leaving a new chat', () => {
       .spyOn(api, 'getApplication')
       .mockReturnValue(new Promise((resolve) => (answer = resolve)));
     vi.spyOn(api, 'getChat').mockResolvedValue({ messages: [], checkpoints: [] });
+    vi.spyOn(api, 'getApplicationUsage').mockResolvedValue({
+      applicationId: 'app',
+      totals: {
+        calls: 0,
+        failedCalls: 0,
+        abortedCalls: 0,
+        retriedCalls: 0,
+        promptTokens: 0,
+        cachedTokens: 0,
+        completionTokens: 0,
+        reasoningTokens: 0,
+        estCostMicros: 0,
+        estCostUsd: 0
+      },
+      rows: [],
+      pricingAsOf: '2026-12-19'
+    });
     vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
     const { navigate } = await startChat();
     [...document.querySelectorAll('button')]

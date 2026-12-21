@@ -2,6 +2,9 @@ import type { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ChatThread, ChatTurnEvent } from '@contrate-me/shared';
 import { listMessages } from '../../repositories/chat-repository.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getAiContext } from '../../services/ai/ai-context.js';
+import { BUDGET_EXCEEDED_CODE, BUDGET_EXCEEDED_MESSAGE } from '../../services/ai/budget-guard.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
 import {
   createTestApp,
@@ -132,6 +135,48 @@ describe('A turn whose AI call fails', () => {
 
     const again = await post('/api/applications/chat', { text: JOB_TEXT, turnId: OTHER_TURN_ID });
     expect(parseEvents(again.body).at(-1)?.type).toBe('done');
+  });
+
+  it('emits a budget_warning status event at 80% and maps BUDGET_EXCEEDED to a non-retryable error card', async () => {
+    await propose(ctx.applications, id);
+    const original = vi.mocked(ctx.ai.chatEdit).getMockImplementation()!;
+    vi.mocked(ctx.ai.chatEdit).mockImplementationOnce(async (...args) => {
+      getAiContext().onBudgetWarning?.({
+        ratio: 0.85,
+        spentMicros: 850_000,
+        limitMicros: 1_000_000
+      });
+      return original(...args);
+    });
+
+    const warned = await edit(TURN_ID);
+    const warnEvents = parseEvents(warned.body);
+    expect(warnEvents).toContainEqual(
+      expect.objectContaining({
+        type: 'status',
+        stage: 'budget_warning',
+        message: expect.stringContaining('85%')
+      })
+    );
+
+    vi.mocked(ctx.ai.chatEdit).mockRejectedValueOnce(
+      new HttpError(402, BUDGET_EXCEEDED_MESSAGE, { code: BUDGET_EXCEEDED_CODE, retryable: true })
+    );
+    const blocked = await edit(OTHER_TURN_ID);
+    const blockedEvents = parseEvents(blocked.body);
+    const errorMessage = messagesOf(blockedEvents).at(-1);
+    expect(errorMessage).toMatchObject({
+      role: 'assistant',
+      status: 'error',
+      cards: [
+        {
+          kind: 'error',
+          code: BUDGET_EXCEEDED_CODE,
+          retryable: false,
+          message: expect.stringContaining('Configurações')
+        }
+      ]
+    });
   });
 });
 

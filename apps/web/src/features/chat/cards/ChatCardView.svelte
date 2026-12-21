@@ -3,6 +3,8 @@
   import type { ApplicationDetail, ChatAnswer, ChatCard, FullProfile } from '@contrate-me/shared';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { api } from '../../../lib/api/index.js';
+  import { router } from '../../../lib/router.svelte.js';
+  import { describeTurnAlert } from '../state/turn-alerts.js';
   import type { SideTab } from '../panel/ChatSidePanel.svelte';
   import { documentsStale, plural, storedAnswers } from '../state/chat-model.js';
   import ChangesCard from './ChangesCard.svelte';
@@ -204,19 +206,32 @@
     {/if}
   </div>
 {:else if card.kind === 'error'}
+  {@const alert = describeTurnAlert({
+    message: card.message,
+    code: card.code,
+    retryable: card.retryable
+  })}
   <div
-    role={canRetry ? 'alert' : undefined}
+    role={canRetry || alert.settingsLink ? 'alert' : undefined}
     class="border-border bg-card flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm"
     data-chat-card="error"
   >
     <AlertCircle class="text-danger mt-0.5 size-4 shrink-0" aria-hidden="true" />
     <div class="min-w-0 flex-1 space-y-1">
-      <p class="text-foreground">{card.message}</p>
+      <p class="text-foreground">{alert.message}</p>
       {#if application?.tailoringPlan}
         <p class="text-muted-foreground text-xs">O currículo continua como estava.</p>
       {/if}
     </div>
-    {#if card.retryable && canRetry}
+    {#if alert.settingsLink}
+      <Button
+        size="sm"
+        variant="outline"
+        onclick={() => void router.navigate(alert.settingsLink!.href)}
+      >
+        {alert.settingsLink.label}
+      </Button>
+    {:else if alert.retryable && canRetry}
       <Button size="sm" variant="outline" disabled={busy} onclick={onRetry}>Tentar de novo</Button>
     {/if}
   </div>

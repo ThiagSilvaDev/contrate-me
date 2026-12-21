@@ -1,8 +1,10 @@
+import type { AiProviderErrorKind } from '@contrate-me/shared';
+
 /** Limits of one provider request. */
 export interface AiRequestLimits {
   /** Per-request timeout, combined with the chat turn's stop signal. */
   timeoutMs: number;
-  /** SDK retries of a lost connection, 408, 409, 429 or 5xx answer, with backoff. */
+  /** App-level transport retries of a rate_limit, server, network, or timeout failure. */
   maxRetries: number;
 }
 
@@ -51,4 +53,64 @@ export function resolveRequestPolicy(overrides: AiRequestPolicyOverrides = {}): 
     },
     maxAttempts: Math.max(1, overrides.maxAttempts ?? base.maxAttempts)
   };
+}
+
+/** Initial delay (ms) for exponential backoff when the provider sends no retry-after header. */
+export const DEFAULT_TRANSPORT_RETRY_BASE_MS = 500;
+/** Upper bound (ms) on any single transport retry wait, including provider retry-after headers. */
+export const MAX_TRANSPORT_RETRY_DELAY_MS = 60_000;
+
+const RETRYABLE_TRANSPORT_KINDS: ReadonlySet<AiProviderErrorKind> = new Set([
+  'rate_limit',
+  'server',
+  'network',
+  'timeout'
+]);
+
+/** Whether a classified provider error should be retried at the transport layer. */
+export function isRetryableTransportError(kind: AiProviderErrorKind): boolean {
+  return RETRYABLE_TRANSPORT_KINDS.has(kind);
+}
+
+function readHeader(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== 'object') return undefined;
+  if (typeof (headers as Headers).get === 'function') {
+    const value = (headers as Headers).get(name);
+    return value ?? undefined;
+  }
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (key.toLowerCase() === target && typeof value === 'string') return value;
+  }
+  return undefined;
+}
+
+/** Parses `retry-after-ms` or `retry-after` (seconds or HTTP-date) from an SDK error, if present. */
+export function retryAfterDelayMs(err: unknown, nowMs = Date.now()): number | undefined {
+  const headers = (err as { headers?: unknown } | null)?.headers;
+  const msHeader = readHeader(headers, 'retry-after-ms')?.trim();
+  if (msHeader && /^\d+(?:\.\d+)?$/.test(msHeader)) {
+    return Math.min(MAX_TRANSPORT_RETRY_DELAY_MS, Math.max(0, Math.round(Number(msHeader))));
+  }
+  const raw = readHeader(headers, 'retry-after')?.trim();
+  if (!raw) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    return Math.min(MAX_TRANSPORT_RETRY_DELAY_MS, Math.max(0, Math.round(Number(raw) * 1000)));
+  }
+  const parsed = Date.parse(raw);
+  if (!Number.isNaN(parsed)) {
+    return Math.min(MAX_TRANSPORT_RETRY_DELAY_MS, Math.max(0, parsed - nowMs));
+  }
+  return undefined;
+}
+
+/** Delay (ms) before transport retry `retryIndex` (0-based), honoring `retry-after` when present. */
+export function transportRetryDelayMs(
+  retryIndex: number,
+  err: unknown,
+  baseDelayMs = DEFAULT_TRANSPORT_RETRY_BASE_MS
+): number {
+  const headerDelay = retryAfterDelayMs(err);
+  if (headerDelay !== undefined) return headerDelay;
+  return Math.min(MAX_TRANSPORT_RETRY_DELAY_MS, baseDelayMs * 2 ** retryIndex);
 }

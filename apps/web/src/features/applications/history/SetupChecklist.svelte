@@ -58,7 +58,7 @@
     <!-- Step 2: AI provider key -->
     <button
       type="button"
-      onclick={() => onNavigate('/settings')}
+      onclick={() => onNavigate('/settings/ai')}
       class={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
         apiKeyConfigured
           ? 'border-success/25 bg-success/10 hover:bg-success/15'

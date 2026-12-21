@@ -22,6 +22,9 @@ dotenv.config({ path: path.join(repoRoot, '.env') });
  */
 export const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/contrate_me';
 
+/** Default retention window for `ai_calls` rows before startup cleanup purges them. */
+export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
+
 export interface AppConfig {
   port: number;
   host: string;
@@ -36,6 +39,8 @@ export interface AppConfig {
   deepseekDefaultReasoning: ReasoningEffort;
   /** AI request limits from `AI_*` variables; unset ones keep the client defaults. */
   aiRequestPolicy?: AiRequestPolicyOverrides;
+  /** Months to retain `ai_calls` rows; defaults to 12 (`AI_USAGE_RETENTION_MONTHS`). */
+  aiUsageRetentionMonths?: number;
 }
 
 /** A positive integer from the environment, or undefined when unset or invalid. */
@@ -78,6 +83,8 @@ export function loadConfig(): AppConfig {
       // Zero turns the SDK retries off, so it is accepted here.
       maxRetries: process.env.AI_MAX_RETRIES === '0' ? 0 : envInteger('AI_MAX_RETRIES'),
       maxAttempts: envInteger('AI_MAX_ATTEMPTS')
-    }
+    },
+    aiUsageRetentionMonths:
+      envInteger('AI_USAGE_RETENTION_MONTHS') ?? DEFAULT_AI_USAGE_RETENTION_MONTHS
   };
 }

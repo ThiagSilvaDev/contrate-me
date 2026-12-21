@@ -1,6 +1,6 @@
 # @contrate-me/extension
 
-Manifest V3 browser extension for capturing job descriptions directly from the active browser tab (including authenticated portals such as LinkedIn, Gupy, Workday, Indeed, Greenhouse, Lever, and Ashby) and sending them to the local Contrate-me API.
+Manifest V3 browser extension for capturing job descriptions directly from the active browser tab (including authenticated portals such as LinkedIn, Gupy, Workday, Indeed, Greenhouse, Lever, and Ashby) and sending them to the Contrate-me API.
 
 ## Build
 

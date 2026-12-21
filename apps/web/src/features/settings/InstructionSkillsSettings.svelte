@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatNumber } from '$lib/format.js';
   import { onMount } from 'svelte';
-  import { FileUp, Eye, Trash2, TriangleAlert } from '@lucide/svelte';
+  import { Eye, FileUp, Trash2, TriangleAlert } from '@lucide/svelte';
   import {
     MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
     MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
@@ -16,9 +16,7 @@
     validateInstructionSkillContent
   } from './instruction-skill-import.js';
   import * as Alert from '$lib/components/ui/alert/index.js';
-  import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
   import { Switch } from '$lib/components/ui/switch/index.js';
@@ -150,162 +148,179 @@
   });
 </script>
 
-<div class="space-y-6">
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Importar skill</Card.Title>
-      <Card.Description>
+<div class="divide-border/75 divide-y">
+  <!-- Import skill section -->
+  <div class="space-y-4 pb-6">
+    <div>
+      <h3 class="text-foreground text-sm font-medium">Importar skill</h3>
+      <p class="text-muted-foreground mt-0.5 text-[0.8125rem] leading-relaxed">
         Use o mesmo SKILL.md que você já usa em outros chatbots. A IA segue essas instruções ao
         propor e refinar o currículo, mudando só tom, ênfase e formato, sem inventar experiências.
-      </Card.Description>
-    </Card.Header>
-    <Card.Content class="space-y-4">
-      <div class="flex flex-wrap items-center gap-3">
-        <input
-          bind:this={fileInput}
-          type="file"
-          accept=".md,text/markdown"
-          class="hidden"
-          aria-label="Arquivo .md da skill"
-          onchange={onFileChange}
-        />
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <input
+        bind:this={fileInput}
+        type="file"
+        accept=".md,text/markdown"
+        class="hidden"
+        aria-label="Arquivo .md da skill"
+        onchange={onFileChange}
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        class="rounded-lg"
+        disabled={importing || full || loading}
+        onclick={() => fileInput?.click()}
+      >
+        <FileUp class="size-3.5" aria-hidden="true" />
+        Enviar arquivo .md
+      </Button>
+      <span class="text-muted-foreground text-[0.8125rem]">ou cole o texto abaixo</span>
+    </div>
+
+    <div class="space-y-2">
+      <Label for="skill-paste" class="text-[0.8125rem] font-medium">Texto da skill</Label>
+      <Textarea
+        id="skill-paste"
+        rows={6}
+        bind:value={pasted}
+        placeholder={PASTE_PLACEHOLDER}
+        disabled={importing || full}
+        class="min-h-36 rounded-lg text-sm"
+      />
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-muted-foreground text-xs tabular-nums">
+          {formatNumber(pasted.length)} / {formatNumber(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH)} caracteres
+        </span>
         <Button
-          variant="outline"
-          disabled={importing || full || loading}
-          onclick={() => fileInput?.click()}
+          size="sm"
+          class="rounded-lg px-4"
+          onclick={importPasted}
+          disabled={importing || full || loading || !pasted.trim()}
         >
-          <FileUp aria-hidden="true" />
-          Enviar arquivo .md
+          {importing ? 'Importando…' : 'Importar'}
         </Button>
-        <span class="text-muted-foreground text-sm">ou cole o texto abaixo</span>
       </div>
+    </div>
 
-      <div class="space-y-2">
-        <Label for="skill-paste">Texto da skill</Label>
-        <Textarea
-          id="skill-paste"
-          rows={6}
-          bind:value={pasted}
-          placeholder={PASTE_PLACEHOLDER}
-          disabled={importing || full}
-        />
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-muted-foreground text-xs">
-            {formatNumber(pasted.length)} / {formatNumber(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH)} caracteres
-          </span>
-          <Button
-            size="sm"
-            onclick={importPasted}
-            disabled={importing || full || loading || !pasted.trim()}
-          >
-            {importing ? 'Importando…' : 'Importar'}
-          </Button>
-        </div>
-      </div>
+    {#if full}
+      <p class="text-muted-foreground text-sm">
+        Você já tem {MAX_SAVED_INSTRUCTION_SKILLS} skills salvas. Exclua uma antes de importar outra.
+      </p>
+    {/if}
 
-      {#if full}
-        <p class="text-muted-foreground text-sm">
-          Você já tem {MAX_SAVED_INSTRUCTION_SKILLS} skills salvas. Exclua uma antes de importar outra.
-        </p>
-      {/if}
+    {#if importError}
+      <ErrorAlert title="Não foi possível importar" message={importError} />
+    {/if}
 
-      {#if importError}
-        <ErrorAlert title="Não foi possível importar" message={importError} />
-      {/if}
+    {#if lastImported && lastImported.warnings.length > 0}
+      <Alert.Root class="border-warning/40">
+        <TriangleAlert aria-hidden="true" class="text-warning" />
+        <Alert.Title>“{lastImported.name}” foi importada com avisos</Alert.Title>
+        <Alert.Description>
+          <ul class="list-disc space-y-1 pl-4">
+            {#each lastImported.warnings as warning (warning.code)}
+              <li>{warning.message}</li>
+            {/each}
+          </ul>
+        </Alert.Description>
+      </Alert.Root>
+    {/if}
+  </div>
 
-      {#if lastImported && lastImported.warnings.length > 0}
-        <Alert.Root class="border-warning/40">
-          <TriangleAlert aria-hidden="true" class="text-warning" />
-          <Alert.Title>“{lastImported.name}” foi importada com avisos</Alert.Title>
-          <Alert.Description>
-            <ul class="list-disc space-y-1 pl-4">
-              {#each lastImported.warnings as warning (warning.code)}
-                <li>{warning.message}</li>
-              {/each}
-            </ul>
-          </Alert.Description>
-        </Alert.Root>
-      {/if}
-    </Card.Content>
-  </Card.Root>
-
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Suas skills</Card.Title>
-      <Card.Description>
+  <!-- Saved skills list -->
+  <div class="space-y-3 pt-6">
+    <div>
+      <h3 class="text-foreground text-sm font-medium">Suas skills</h3>
+      <p class="text-muted-foreground mt-0.5 text-[0.8125rem] tabular-nums">
         {skills.length} de {MAX_SAVED_INSTRUCTION_SKILLS} salvas · {enabledCount} ativa{enabledCount ===
         1
           ? ''
           : 's'}. Novas candidaturas usam as skills ativas por padrão (até {MAX_INSTRUCTION_SKILLS_PER_APPLICATION}).
-      </Card.Description>
-    </Card.Header>
-    <Card.Content>
-      {#if loading}
-        <p role="status" class="text-muted-foreground text-sm">Carregando suas skills…</p>
-      {:else if loadError}
-        <ErrorAlert title={loadError} onRetry={load} />
-      {:else if skills.length === 0}
-        <p class="text-muted-foreground text-sm">
-          Nenhuma skill importada ainda. Envie um arquivo .md ou cole o texto acima.
-        </p>
-      {:else}
-        <ul class="divide-border divide-y">
-          {#each skills as skill (skill.id)}
-            {@const busy = busyIds.includes(skill.id)}
-            <li class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
-              <div class="min-w-0 flex-1 space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-medium break-words">{skill.name}</span>
-                  <Badge variant={skill.enabled ? 'secondary' : 'outline'}>
-                    {skill.enabled ? 'Ativa' : 'Inativa'}
-                  </Badge>
-                  {#if skill.warnings.length > 0}
-                    <Badge variant="outline" class="text-warning border-warning/40">
-                      {skill.warnings.length}
-                      {skill.warnings.length === 1 ? 'aviso' : 'avisos'}
-                    </Badge>
-                  {/if}
-                </div>
-                {#if skill.description}
-                  <p class="text-muted-foreground text-sm break-words">{skill.description}</p>
-                {/if}
-                {#if skill.warnings.length > 0}
-                  <ul class="text-warning list-disc space-y-0.5 pl-4 text-xs">
-                    {#each skill.warnings as warning (warning.code)}
-                      <li>{warning.message}</li>
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
-              <div class="flex shrink-0 items-center gap-2">
-                <Switch
-                  checked={skill.enabled}
-                  disabled={busy}
-                  aria-label={skill.enabled
-                    ? `Desativar a skill ${skill.name}`
-                    : `Ativar a skill ${skill.name}`}
-                  onCheckedChange={(checked) => toggle(skill, checked)}
-                />
-                <Button variant="outline" size="sm" onclick={() => openView(skill)}>
-                  <Eye aria-hidden="true" />
-                  Ver texto
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={busy}
-                  aria-label={`Excluir a skill ${skill.name}`}
-                  onclick={() => remove(skill)}
+      </p>
+    </div>
+
+    {#if loading}
+      <p role="status" class="text-muted-foreground text-sm">Carregando suas skills…</p>
+    {:else if loadError}
+      <ErrorAlert title={loadError} onRetry={load} />
+    {:else if skills.length === 0}
+      <p class="text-muted-foreground text-sm">
+        Nenhuma skill importada ainda. Envie um arquivo .md ou cole o texto acima.
+      </p>
+    {:else}
+      <ul class="divide-border/75 border-border/75 divide-y border-t">
+        {#each skills as skill (skill.id)}
+          {@const busy = busyIds.includes(skill.id)}
+          <li class="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-start">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <span class="text-foreground text-sm font-medium break-words">{skill.name}</span>
+                <span
+                  class={[
+                    'text-xs font-medium',
+                    skill.enabled ? 'text-primary' : 'text-muted-foreground'
+                  ]}
                 >
-                  <Trash2 aria-hidden="true" />
-                </Button>
+                  {skill.enabled ? 'Ativa' : 'Inativa'}
+                </span>
+                {#if skill.warnings.length > 0}
+                  <span class="text-warning text-xs font-medium">
+                    · {skill.warnings.length}
+                    {skill.warnings.length === 1 ? 'aviso' : 'avisos'}
+                  </span>
+                {/if}
               </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </Card.Content>
-  </Card.Root>
+              {#if skill.description}
+                <p class="text-muted-foreground text-[0.8125rem] break-words">
+                  {skill.description}
+                </p>
+              {/if}
+              {#if skill.warnings.length > 0}
+                <ul class="text-warning list-disc space-y-0.5 pl-4 text-xs">
+                  {#each skill.warnings as warning (warning.code)}
+                    <li>{warning.message}</li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <Switch
+                checked={skill.enabled}
+                disabled={busy}
+                aria-label={skill.enabled
+                  ? `Desativar a skill ${skill.name}`
+                  : `Ativar a skill ${skill.name}`}
+                onCheckedChange={(checked) => toggle(skill, checked)}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                class="text-muted-foreground hover:text-foreground h-8 rounded-lg px-2.5 text-xs"
+                onclick={() => openView(skill)}
+              >
+                <Eye class="size-3.5" aria-hidden="true" />
+                Ver texto
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground hover:text-danger rounded-lg"
+                disabled={busy}
+                aria-label={`Excluir a skill ${skill.name}`}
+                onclick={() => remove(skill)}
+              >
+                <Trash2 class="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
 </div>
 
 <Dialog.Root bind:open={viewOpen}>

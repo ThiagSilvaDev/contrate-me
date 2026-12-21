@@ -9,7 +9,27 @@ import { parseModelJson } from './model-json.js';
 import { rejectedRewritesFeedback } from './prompts.js';
 import { adapterFor, providerAdapter } from './provider-adapters.js';
 import { requestSignal } from './request-signal.js';
-import type { AiRequestPolicy } from './request-policy.js';
+import {
+  isRetryableTransportError,
+  transportRetryDelayMs,
+  type AiRequestPolicy
+} from './request-policy.js';
+
+function sleepWithSignal(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export type ChatClient = Pick<OpenAI, 'chat'>;
 
@@ -33,6 +53,8 @@ export interface JsonCompletionOptions {
   clientFactory: (apiKey: string, baseUrl: string) => ChatClient;
   logUsage: (usage: AiCallUsage) => void;
   policy: AiRequestPolicy;
+  /** Soft monthly budget check run before each provider request. */
+  checkBudget?: () => Promise<unknown>;
 }
 
 /** One JSON step: the prompts, the expected shape and an optional request for a better answer. */
@@ -99,24 +121,68 @@ export class JsonCompletion {
     let first: { data: z.infer<T>; reasoningContent?: string } | undefined;
 
     for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
-      const startedAt = performance.now();
+      await this.options.checkBudget?.();
       const signal = requestSignal.getStore();
-      let completion: OpenAI.Chat.Completions.ChatCompletion;
-      try {
-        completion = await client.chat.completions.create(
-          adapter.buildRequest(model, messages, truncated),
-          { signal, timeout: limits.timeoutMs, maxRetries: limits.maxRetries }
-        );
-      } catch (err) {
-        // A stop is not a provider failure: the caller sees it as it was thrown.
-        if (signal?.aborted) throw err;
-        throw classifyProviderError(err) ?? err;
+      let completion!: OpenAI.Chat.Completions.ChatCompletion;
+      let transportAttempt = 1;
+      let durationMs = 0;
+
+      for (let retry = 0; retry <= limits.maxRetries; retry++) {
+        transportAttempt = retry + 1;
+        const startedAt = performance.now();
+        const base = {
+          step,
+          provider: adapter.provider,
+          ...model,
+          attempt: attempt + 1,
+          transportAttempt
+        };
+        try {
+          // Transport retries happen in the app so every provider attempt is recorded.
+          completion = await client.chat.completions.create(
+            adapter.buildRequest(model, messages, truncated),
+            { signal, timeout: limits.timeoutMs, maxRetries: 0 }
+          );
+          durationMs = Math.round(performance.now() - startedAt);
+          break;
+        } catch (err) {
+          durationMs = Math.round(performance.now() - startedAt);
+          // A stop is not a provider failure: record the abort and let the caller see it as thrown.
+          if (signal?.aborted) {
+            logUsage({ ...base, outcome: 'aborted', durationMs });
+            throw err;
+          }
+          const classified = classifyProviderError(err);
+          logUsage({
+            ...base,
+            outcome: 'failed',
+            ...(classified
+              ? {
+                  errorKind: classified.kind,
+                  ...(classified.status !== undefined ? { httpStatus: classified.status } : {})
+                }
+              : {}),
+            durationMs
+          });
+          if (
+            classified &&
+            isRetryableTransportError(classified.kind) &&
+            retry < limits.maxRetries
+          ) {
+            await sleepWithSignal(transportRetryDelayMs(retry, err), signal);
+            continue;
+          }
+          throw classified ?? err;
+        }
       }
-      const usage: AiCallUsage = {
+
+      const usage = {
         step,
+        provider: adapter.provider,
         ...model,
         attempt: attempt + 1,
-        durationMs: Math.round(performance.now() - startedAt),
+        transportAttempt,
+        durationMs,
         ...tokenUsage(completion.usage)
       };
       const answer = adapter.readAnswer(completion);
@@ -128,11 +194,13 @@ export class JsonCompletion {
         content: answer.content.trim() ? answer.content : '(empty response)'
       };
 
+      const canRetry = attempt + 1 < policy.maxAttempts;
       const parsed = parseModelJson(answer.content, schema, { truncated });
       if (!parsed.ok) {
         lastError = parsed.userError;
         logUsage({
           ...usage,
+          outcome: canRetry ? 'retried' : 'failed',
           retryReason: parsed.reason,
           ...(parsed.reason === 'schema' ? { schemaIssues: parsed.detail } : {})
         });
@@ -140,16 +208,16 @@ export class JsonCompletion {
         continue;
       }
 
-      const canRetry = attempt + 1 < policy.maxAttempts;
       const feedback = attempt === 0 && canRetry ? retryFeedback?.(parsed.value) : undefined;
       if (!feedback) {
-        logUsage(usage);
+        logUsage({ ...usage, outcome: 'accepted' });
         return { data: parsed.value, reasoningContent: answer.reasoning, previous: first?.data };
       }
       first = { data: parsed.value, reasoningContent: answer.reasoning };
       messages.push(assistant, { role: 'user', content: feedback.message });
       logUsage({
         ...usage,
+        outcome: 'retried',
         retryReason: feedback.reason,
         ...(feedback.rejections ? { rejections: countRejections(feedback.rejections) } : {})
       });

@@ -29,7 +29,7 @@
     if (setupUnavailable) {
       onRetrySetup();
     } else {
-      onNavigate(needsProfile ? '/profile' : needsKey ? '/settings' : '/applications/new');
+      onNavigate(needsProfile ? '/profile' : needsKey ? '/settings/ai' : '/applications/new');
     }
   }
 </script>

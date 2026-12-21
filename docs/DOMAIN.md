@@ -8,29 +8,31 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 
 ## 1. Ubiquitous Language
 
-| Term                           | Meaning                                                                                                                                                                                            |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one.                         |
-| **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                   |
-| **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                               |
-| **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                  |
-| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                                                      |
-| **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, eligibility conditions, keywords, technologies, responsibilities.       |
-| **Requirement**                | A single, atomic must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis (`{ text, minYears? }`), given a stable id `requirement-N`.                       |
-| **Eligibility condition**      | A knock-out condition of the posting (CNH, language level, mandatory degree, location, work authorization, travel, work model, schedule). Shown for the user to confirm; never scored or tailored. |
-| **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                                               |
-| **Proposal**                   | One rewritable text in the plan (headline, summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`, `evidenceIds?`.                                              |
-| **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                                         |
-| **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                                        |
-| **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                                              |
-| **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                                                     |
-| **Chat edit**                  | A change asked in the chat (`chatEdit` step) that patches the existing plan and adds a checkpoint.                                                                                                 |
-| **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                                              |
-| **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                                                       |
-| **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                                                    |
-| **Section Order**              | Ordered list of resume sections; default is global (settings), overridable per plan.                                                                                                               |
-| **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                                         |
-| **Instruction Skill**          | A writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI). It shapes tone, emphasis and format only; unrelated to résumé skills or Skill Categories.                         |
+| Term                           | Meaning                                                                                                                                                                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one.                                                    |
+| **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                                              |
+| **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                                                          |
+| **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                                             |
+| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                                                                                 |
+| **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, eligibility conditions, keywords, technologies, responsibilities.                                  |
+| **Requirement**                | A single, atomic must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis (`{ text, minYears? }`), given a stable id `requirement-N`.                                                  |
+| **Eligibility condition**      | A knock-out condition of the posting (CNH, language level, mandatory degree, location, work authorization, travel, work model, schedule). Shown for the user to confirm; never scored or tailored.                            |
+| **Tailoring Plan**             | The reviewable proposal: per-item inclusion toggles, per-bullet rewrites with a decision, skill selections, requirement assessments and match score.                                                                          |
+| **Proposal**                   | One rewritable text in the plan (headline, summary or bullet): `original`, `proposed`, `finalText`, `decision`, `included`, `reason`, `evidenceIds?`.                                                                         |
+| **Decision**                   | `approved` (use AI text), `edited` (user changed it), `original` (revert to profile text).                                                                                                                                    |
+| **Evidence**                   | A Master Profile id (profile, record, bullet, education, certification, language, skill category) cited to justify a claim.                                                                                                   |
+| **Assessment**                 | AI verdict for a requirement: `supported`, `partial`, `missing`, with cited evidence.                                                                                                                                         |
+| **Match Score**                | 0–100, **computed by the app** from assessments — never produced by the model.                                                                                                                                                |
+| **Chat edit**                  | A change asked in the chat (`chatEdit` step) that patches the existing plan and adds a checkpoint.                                                                                                                            |
+| **Tailored Resume Data**       | The materialized, final content derived from the profile + approved plan. Input to the DOCX renderer.                                                                                                                         |
+| **Template**                   | The single-column Word layout with a configurable section order and density.                                                                                                                                                  |
+| **Density Preset**             | `normal` or `compact`: typographic presets (margins, font size, spacing) used to fit the resume on fewer pages.                                                                                                               |
+| **Section Order**              | Ordered list of resume sections; default is global (settings), overridable per plan.                                                                                                                                          |
+| **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                                                                    |
+| **Instruction Skill**          | A writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI). It shapes tone, emphasis and format only; unrelated to résumé skills or Skill Categories.                                                    |
+| **AI Call**                    | Metadata recorded for one provider HTTP request (step, model, attempt, transport attempt, outcome, token counts, retry/rejection reasons, estimated cost in micro-dollars). Never stores prompt, résumé, job, or answer text. |
+| **Monthly AI Budget**          | Optional user-configured monthly spend cap in USD (`monthlyBudgetUsd`), evaluated against estimated spend in the current UTC calendar month. Warns at 80% and blocks new calls at 100%.                                       |
 
 ---
 
@@ -118,7 +120,7 @@ Rules:
 - Dates are free-form short strings (≤ 40 chars) formatted by `formatPeriod(start, end, { isCurrent })`; `isCurrent` overrides `endDate`.
 - Ordering inside a collection is controlled by `sortOrder`.
 - Skill categories without skills are dropped from AI input and from rendered output.
-- There is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`. Multi-user is out of scope.
+- Currently there is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`; per-user profiles and tenancy are part of the planned transition to SaaS.
 
 ### 2.2 Application (aggregate root of the tailoring workflow)
 
@@ -189,6 +191,26 @@ InstructionSkill
 - **Warnings never block** an import; the body is kept as written. Codes: `tools` (`allowed-tools`/`tools` in the frontmatter), `bundled-files` (mentions `scripts/`, `references/`, `assets/`), `code-blocks` (shell or Python blocks), `relative-links`, `name-truncated`, `description-truncated`. They tell the user that tools, scripts and attached files are not available here.
 - **Limits** (`packages/shared/src/domain/constants.ts`): content ≤ 10 000 chars (`MAX_INSTRUCTION_SKILL_CONTENT_LENGTH`), name ≤ 80 and description ≤ 300 (longer values are truncated with a warning), at most 30 saved skills and 3 per application.
 - **Snapshot**: when an application is created, the chosen skills are copied into `applications.instruction_skills_json` as `[{id, name, body}]`. Editing, disabling or deleting a skill later never changes an existing application; the skills of an application cannot be changed after creation. The review shows their names (`ApplicationDetail.appliedInstructionSkills: [{id, name}]`, without the body).
+
+### 2.5 AI Call & Usage Summary (persisted in `ai_calls`)
+
+Every provider HTTP request — accepted, retried, failed, or aborted — is recorded as an `AiCallRecord` (`packages/shared/src/schemas/ai-usage.ts`):
+
+```text
+AiCallRecord
+├─ id, createdAt, applicationId?, chatMessageId?
+├─ step, provider, model, reasoning
+├─ attempt (1..N corrective) · transportAttempt (1..N HTTP retry)
+├─ outcome ('accepted' | 'retried' | 'failed' | 'aborted')
+├─ errorKind?, httpStatus?, durationMs
+├─ promptTokens?, cachedTokens?, cacheMissTokens?, completionTokens?, reasoningTokens?
+├─ retryReason?, schemaIssues?, rejections? { evidence, number, term, length }
+└─ estCostMicros?  ← estimated integer micro-dollars (1 USD = 1,000,000 micros)
+```
+
+- **Cost estimation (`estimateCostMicros` in `packages/shared/src/domain/ai-pricing.ts`)**: derives `estCostMicros` from `MODEL_PRICING` (each model records an `asOf` reference date exposed on usage summaries as `pricingAsOf`). Returns `null` when the provider reports no token usage at all. Uncached input uses `cacheMissTokens` when reported (DeepSeek) or `max(0, promptTokens - cachedTokens)` (OpenAI); billed output uses `max(completionTokens, reasoningTokens)` so thinking tokens already counted inside `completionTokens` are never double-counted or dropped. All displayed spend figures are estimates.
+- **Retention & independence**: `ai_calls` intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be recorded before the application row exists. Rows older than the configured retention window (`AI_USAGE_RETENTION_MONTHS`, default 12 calendar months) are purged on startup. `ai_calls` is excluded from the temporary Master Profile backup/restore (`ProfileBackup`).
+- **Usage summaries**: `UsageSummary` (`GET /api/usage`) aggregates calls, failures, aborts, retries, tokens, and estimated spend over an optional ISO date/timestamp range grouped by `model`, `step`, `application`, or `day`; when `groupBy` is `step`, it also includes per-`(step, model)` quality metrics (`UsageQualityRow`: `retryRate`, `invalidJsonRate`, and summed evidence-guard `rejections`). `ApplicationUsageSummary` (`GET /api/applications/:id/usage`) returns one application's totals and per-model breakdown.
 
 ---
 
@@ -311,6 +333,7 @@ The materialized content includes edits made for this application. A successful 
 - `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
 - Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. `apiKeys` reports each source as `database | env | none` and a masked value; the key itself is never returned.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
+- `monthlyBudgetUsd` is an optional positive USD cap up to `10 000` (or `null` for no limit), persisted in `app_settings` (`monthly_budget_usd`). Updating it immediately clears the in-memory budget cache.
 
 ### 4.8 Instruction skills
 
@@ -319,6 +342,13 @@ The materialized content includes edits made for this application. A successful 
 - **Where skills are used**: only the proposal (`proposeTailoring`, `proposeFromFit`) and chat edits (`chatEdit`) receive them, as `instructionSkills: [{name, body}]`. Job analysis and fit assessment never see them, so skills cannot change the diagnosis or the match score.
 - **Precedence**: what the user asks in the chat wins over a skill.
 - Out of scope: running scripts or tools, importing folders, a marketplace, versioning, automatic skill selection, and changing the skills of an existing application.
+
+### 4.9 AI usage monitoring & monthly budget
+
+- **No content stored**: `ai_calls` records only operational metadata, token counts, retry/rejection diagnostics, and estimated cost. Prompt, résumé, job, and answer text are never written to usage records.
+- **Non-blocking recording**: usage persistence is fire-and-forget; an insert error is logged as a warning and never fails or delays an AI step. In-flight writes are flushed during graceful shutdown.
+- **Retry accounting**: each HTTP attempt to a provider is recorded separately (`attempt` for corrective/improvement retries; `transportAttempt` for app-level transport retries of `rate_limit`, `server`, `network`, or `timeout` errors).
+- **Soft monthly budget cap**: checked before each provider attempt against the current UTC calendar month's summed `estCostMicros` (cached for 30 seconds; when no budget is configured, `ai_calls` is not queried). At ≥ 80% of the cap, a warning is emitted at most once per chat turn (`budget_warning`). At ≥ 100%, new provider calls are rejected with HTTP 402 `BUDGET_EXCEEDED` (`retryable: false`) until the user raises or removes the limit in Settings. Because recording is asynchronous and spend totals are cached for up to 30 seconds, the cap is soft and concurrent or closely spaced calls may slightly exceed it.
 
 ---
 
@@ -358,3 +388,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                                       |
 | SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                                         |
 | Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |
+| AI cost estimation & pricing      | `packages/shared/src/domain/ai-pricing.ts` (`MODEL_PRICING`, `estimateCostMicros`)     |
+| AI usage contracts & queries      | `packages/shared/src/schemas/ai-usage.ts`                                              |
+| Non-blocking AI call persistence  | `apps/api/src/services/ai-usage-recorder.ts`                                           |
+| Monthly AI budget enforcement     | `apps/api/src/services/ai/budget-guard.ts`                                             |

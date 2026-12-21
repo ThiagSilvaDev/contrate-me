@@ -56,3 +56,33 @@ export function setOnScreen(applicationId: string | null): void {
 export function isOnScreen(applicationId: string): boolean {
   return onScreen === applicationId;
 }
+
+export const BUDGET_EXCEEDED_CODE = 'BUDGET_EXCEEDED';
+
+export const BUDGET_EXCEEDED_ALERT_MESSAGE =
+  'Você atingiu o orçamento mensal de IA. Aumente ou remova o limite em Configurações para continuar.';
+
+export interface TurnAlert {
+  message: string;
+  retryable: boolean;
+  settingsLink?: { href: string; label: string };
+}
+
+/** Shapes a chat error into a user-facing alert, mapping BUDGET_EXCEEDED to a non-retryable link to Settings. */
+export function describeTurnAlert(input: {
+  message: string;
+  code?: string;
+  retryable?: boolean;
+}): TurnAlert {
+  if (input.code === BUDGET_EXCEEDED_CODE) {
+    return {
+      message: input.message || BUDGET_EXCEEDED_ALERT_MESSAGE,
+      retryable: false,
+      settingsLink: { href: '/settings', label: 'Abrir Configurações' }
+    };
+  }
+  return {
+    message: input.message,
+    retryable: input.retryable ?? true
+  };
+}

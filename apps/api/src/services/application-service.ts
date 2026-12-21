@@ -49,6 +49,7 @@ import {
   type ResumeSizeTarget,
   type PromptInstructionSkill
 } from './ai/index.js';
+import { withAiContext } from './ai/ai-context.js';
 import { requestSignal } from './ai/request-signal.js';
 import type { PdfExporter } from './documents/pdf-export.js';
 import {
@@ -320,10 +321,12 @@ export class ApplicationService {
 
     assertJobText(rawJobText);
     stopIfAborted();
-    const analysis = await ai.analyzeJob(rawJobText, model);
+    const id = crypto.randomUUID();
+    const analysis = await withAiContext({ applicationId: id }, () =>
+      ai.analyzeJob(rawJobText, model)
+    );
     // Stopped during the analysis: no application is left behind.
     stopIfAborted();
-    const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     const created = await applicationRepo.insert(db, {
@@ -360,11 +363,14 @@ export class ApplicationService {
     const row = await this.requireRow(id);
     assertJobText(jobText);
     const model = resolveModel(input, row);
-    const analysis = await ai.analyzeJob(jobText, model);
-    stopIfAborted();
-    onAnalyzed();
-    const assessed = await ai.assessFit(await getFullProfile(db), analysis, model);
-    stopIfAborted();
+    const { analysis, assessed } = await withAiContext({ applicationId: id }, async () => {
+      const nextAnalysis = await ai.analyzeJob(jobText, model);
+      stopIfAborted();
+      onAnalyzed();
+      const nextAssessed = await ai.assessFit(await getFullProfile(db), nextAnalysis, model);
+      stopIfAborted();
+      return { analysis: nextAnalysis, assessed: nextAssessed };
+    });
     const updated = (await applicationRepo.updateById(db, id, {
       jobTitle: analysis.title || row.jobTitle,
       companyName: analysis.company || row.companyName,
@@ -382,7 +388,9 @@ export class ApplicationService {
     const row = await this.requireRow(id);
     const jobAnalysis = requireJobAnalysis(row);
     const model = resolveModel(input, row);
-    const assessed = await ai.assessFit(await getFullProfile(db), jobAnalysis, model);
+    const assessed = await withAiContext({ applicationId: id }, async () =>
+      ai.assessFit(await getFullProfile(db), jobAnalysis, model)
+    );
     const fit = carryFocus(assessed, rowFit(row));
 
     const updated = (await applicationRepo.updateById(db, row.id, {
@@ -430,11 +438,8 @@ export class ApplicationService {
       throw new HttpError(400, 'Faça o diagnóstico da vaga antes de gerar perguntas.');
     }
     const model = resolveModel(input, row);
-    const questions = await ai.askEvidenceQuestions(
-      await getFullProfile(db),
-      jobAnalysis,
-      fit,
-      model
+    const questions = await withAiContext({ applicationId: id }, async () =>
+      ai.askEvidenceQuestions(await getFullProfile(db), jobAnalysis, fit, model)
     );
     return await withTransaction(db, async () => {
       // Answers saved while the model was running belong to the current row, not the stale one.
@@ -558,13 +563,15 @@ export class ApplicationService {
       throw new HttpError(404, 'Pergunta não encontrada. Gere as perguntas de novo.');
     }
     const model = resolveModel(input, row);
-    const suggestion = await ai.polishEvidenceAnswer(
-      await getFullProfile(db),
-      jobAnalysis,
-      question,
-      input.answer,
-      rowFit(row),
-      model
+    const suggestion = await withAiContext({ applicationId: id }, async () =>
+      ai.polishEvidenceAnswer(
+        await getFullProfile(db),
+        jobAnalysis,
+        question,
+        input.answer,
+        rowFit(row),
+        model
+      )
     );
     // Re-read: other answers may have been saved while the model was running.
     return this.updateEvidenceQuestion(id, questionId, (item) => {
@@ -621,18 +628,20 @@ export class ApplicationService {
 
     const model = resolveModel(input, row);
     const fullProfile = await getFullProfile(db);
-    const plan = await ai.proposeTailoring(
-      {
-        profile: fullProfile,
-        jobAnalysis,
-        fit: rowFit(row) ?? undefined,
-        size: await sizeTarget(db, row),
-        instructionSkills: rowInstructionSkills(row),
-        answers: candidateAnswers(
-          applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
-        )
-      },
-      model
+    const plan = await withAiContext({ applicationId: id }, async () =>
+      ai.proposeTailoring(
+        {
+          profile: fullProfile,
+          jobAnalysis,
+          fit: rowFit(row) ?? undefined,
+          size: await sizeTarget(db, row),
+          instructionSkills: rowInstructionSkills(row),
+          answers: candidateAnswers(
+            applicationRepo.parseEvidenceQuestions(row.evidenceQuestionsJson)?.questions ?? []
+          )
+        },
+        model
+      )
     );
     return { plan, model };
   }

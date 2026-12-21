@@ -166,6 +166,8 @@ export interface AiServiceOptions {
   logUsage?: (usage: AiCallUsage) => void;
   /** Timeouts, SDK retries and model attempts; see `DEFAULT_AI_REQUEST_POLICY`. */
   requestPolicy?: AiRequestPolicyOverrides;
+  /** Optional soft monthly budget check run before each provider request. */
+  checkBudget?: () => Promise<unknown>;
 }
 
 /**
@@ -184,7 +186,8 @@ export class AiService implements AiClient {
       clientFactory:
         options.clientFactory ?? ((apiKey, baseURL) => new OpenAI({ apiKey, baseURL })),
       logUsage: options.logUsage ?? (() => {}),
-      policy: resolveRequestPolicy(options.requestPolicy)
+      policy: resolveRequestPolicy(options.requestPolicy),
+      checkBudget: options.checkBudget
     });
   }
 

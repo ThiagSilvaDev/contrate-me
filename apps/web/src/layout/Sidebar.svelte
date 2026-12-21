@@ -5,7 +5,6 @@
     LayoutDashboard,
     Moon,
     Plus,
-    Settings,
     Sun,
     UserRound
   } from '@lucide/svelte';
@@ -71,18 +70,11 @@
       path: '/profile',
       icon: UserRound,
       active: router.current.name === 'profile'
-    },
-    {
-      id: 'settings' as const,
-      label: 'Configurações',
-      path: '/settings',
-      icon: Settings,
-      active: router.current.name === 'settings'
     }
   ]);
 
-  const mainItems = $derived(navItems.filter(({ id }) => id !== 'profile' && id !== 'settings'));
-  const accountItems = $derived(navItems.filter(({ id }) => id === 'profile' || id === 'settings'));
+  const mainItems = $derived(navItems.filter(({ id }) => id !== 'profile'));
+  const accountItems = $derived(navItems.filter(({ id }) => id === 'profile'));
   const hasApplications = $derived(appState.applications.length > 0);
 
   const historySubItems = $derived<SidebarSubItem[]>(
@@ -253,5 +245,5 @@
     </nav>
   </Sidebar.Content>
 
-  <SidebarProfileFooter onclick={() => void goTo('/profile')} />
+  <SidebarProfileFooter onNavigate={(path) => void goTo(path)} />
 </Sidebar.Root>

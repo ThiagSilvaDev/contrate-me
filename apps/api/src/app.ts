@@ -2,17 +2,21 @@ import path from 'node:path';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import type { ApiErrorBody } from '@contrate-me/shared';
-import { loadConfig, type AppConfig } from './config.js';
+import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
 import { toUserError } from './lib/user-error.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
+import { getAiContext } from './services/ai/ai-context.js';
+import { AiBudgetGuard } from './services/ai/budget-guard.js';
+import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { ApplicationService } from './services/application-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
 import { ProfileService } from './services/profile-service.js';
 import { SettingsService } from './services/settings-service.js';
+import { UsageService } from './services/usage-service.js';
 import { ChatService } from './services/chat/chat-service.js';
 import { ChatTurns } from './services/chat/chat-turns.js';
 import { JobScraperService } from './services/scraper/index.js';
@@ -21,6 +25,7 @@ import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
+import { registerUsageRoutes } from './routes/usage.js';
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i,
@@ -82,13 +87,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const config = options.config ?? loadConfig();
   const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
   const scraper = options.scraper ?? new JobScraperService();
+  const usageRecorder = new AiUsageRecorder({
+    db: dbHandle.db,
+    logWarn: (err, msg) => app.log.warn({ err }, msg)
+  });
+  const budgetGuard = new AiBudgetGuard({
+    db: dbHandle.db,
+    onWarning: (status) => getAiContext().onBudgetWarning?.(status)
+  });
   const ai =
     options.ai ??
     new AiService({
       getApiKey: (provider) => getEffectiveApiKey(dbHandle.db, config, provider),
       baseUrls: { deepseek: config.deepseekBaseUrl, openai: config.openaiBaseUrl },
-      logUsage: (usage) => app.log.info({ ai: usage }, 'AI call'),
-      requestPolicy: config.aiRequestPolicy
+      logUsage: (usage) => {
+        app.log.info({ ai: usage }, 'AI call');
+        usageRecorder.record(usage);
+      },
+      requestPolicy: config.aiRequestPolicy,
+      checkBudget: () => budgetGuard.check()
     });
 
   const pdfExporter =
@@ -105,7 +122,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     pdfExporter
   });
   const profileService = new ProfileService(dbHandle.db);
-  const settingsService = new SettingsService({ db: dbHandle.db, config });
+  const settingsService = new SettingsService({
+    db: dbHandle.db,
+    config,
+    onBudgetChanged: () => budgetGuard.invalidate()
+  });
+  const usageService = new UsageService(dbHandle.db);
   const instructionSkillService = new InstructionSkillService(dbHandle.db);
 
   const app = Fastify({
@@ -164,10 +186,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     } catch (err) {
       app.log.warn({ err }, 'Could not sweep the generated files folder');
     }
+    try {
+      const retentionMonths = config.aiUsageRetentionMonths ?? DEFAULT_AI_USAGE_RETENTION_MONTHS;
+      const purgedCalls = await usageService.purgeOlderThanMonths(retentionMonths);
+      if (purgedCalls > 0) {
+        app.log.info(
+          { purgedCalls, retentionMonths },
+          'Deleted AI usage records past their retention period'
+        );
+      }
+    } catch (err) {
+      app.log.warn({ err }, 'Could not purge expired AI usage records');
+    }
   });
 
   registerProfileRoutes(app, profileService);
   registerSettingsRoutes(app, settingsService);
+  registerUsageRoutes(app, usageService);
   registerInstructionSkillRoutes(app, instructionSkillService);
   registerApplicationRoutes(app, applicationService);
   registerChatRoutes(app, chatService, chatTurns);
@@ -175,6 +210,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Before waiting for open connections, which a running turn would hold.
   app.addHook('preClose', () => chatTurns.shutdown());
   app.addHook('onClose', async () => {
+    await usageRecorder.flush();
     await dbHandle.close();
   });
 

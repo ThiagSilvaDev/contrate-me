@@ -26,7 +26,8 @@ export const SETTING_KEYS = {
   defaultModel: 'defaultModel',
   defaultReasoning: 'defaultReasoning',
   defaultSectionOrder: 'default_section_order',
-  targetPages: 'target_pages'
+  targetPages: 'target_pages',
+  monthlyBudgetUsd: 'monthly_budget_usd'
 } as const;
 
 const API_KEY_SETTINGS = {
@@ -134,6 +135,14 @@ export async function getTargetPages(db: AppDatabase): Promise<TargetPages> {
   return stored === '1' ? 1 : stored === '2' ? 2 : DEFAULT_TARGET_PAGES;
 }
 
+/** Optional monthly AI spend cap in USD; null when unset or empty. */
+export async function getMonthlyBudgetUsd(db: AppDatabase): Promise<number | null> {
+  const stored = (await getSettingValue(db, SETTING_KEYS.monthlyBudgetUsd))?.trim();
+  if (!stored) return null;
+  const parsed = Number(stored);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export async function getSettingsResponse(
   db: AppDatabase,
   config: AppConfig
@@ -144,6 +153,7 @@ export async function getSettingsResponse(
     defaultReasoning: defaultChoice.reasoning,
     defaultSectionOrder: await getDefaultSectionOrder(db),
     targetPages: await getTargetPages(db),
+    monthlyBudgetUsd: await getMonthlyBudgetUsd(db),
     apiKeys: {
       deepseek: await apiKeyStatus(db, config, 'deepseek'),
       openai: await apiKeyStatus(db, config, 'openai')
@@ -171,6 +181,13 @@ export async function updateSettings(
       db,
       SETTING_KEYS.targetPages,
       String(input.targetPages ?? NO_TARGET_PAGES)
+    );
+  }
+  if (input.monthlyBudgetUsd !== undefined) {
+    await setSettingValue(
+      db,
+      SETTING_KEYS.monthlyBudgetUsd,
+      input.monthlyBudgetUsd === null ? '' : String(input.monthlyBudgetUsd)
     );
   }
   if (input.clearStoredApiKey) {

@@ -1,4 +1,5 @@
 export * from './domain/constants.js';
+export * from './domain/ai-pricing.js';
 export * from './domain/education-degrees.js';
 export * from './domain/formatting.js';
 export * from './domain/application-stage.js';
@@ -22,6 +23,7 @@ export * from './domain/term-aliases.js';
 export * from './schemas/profile.js';
 export * from './schemas/profile-backup.js';
 export * from './schemas/ai-model.js';
+export * from './schemas/ai-usage.js';
 export * from './schemas/job-analysis.js';
 export * from './schemas/plan.js';
 export * from './schemas/evidence.js';

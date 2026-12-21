@@ -164,8 +164,11 @@ describe('AiService', () => {
     expect(logUsage.mock.calls.map(([usage]) => usage)).toEqual([
       {
         step: 'analyzeJob',
+        provider: 'deepseek',
         ...FLASH,
         attempt: 1,
+        transportAttempt: 1,
+        outcome: 'retried',
         durationMs: expect.any(Number),
         promptTokens: 100,
         cachedTokens: 64,
@@ -174,7 +177,15 @@ describe('AiService', () => {
         retryReason: 'schema',
         schemaIssues: 'title (too_small)'
       },
-      { step: 'analyzeJob', ...FLASH, attempt: 2, durationMs: expect.any(Number) }
+      {
+        step: 'analyzeJob',
+        provider: 'deepseek',
+        ...FLASH,
+        attempt: 2,
+        transportAttempt: 1,
+        outcome: 'accepted',
+        durationMs: expect.any(Number)
+      }
     ]);
   });
 
