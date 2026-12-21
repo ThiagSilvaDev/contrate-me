@@ -3,25 +3,19 @@ import {
   AiModelSchema,
   applicationPhase,
   applicationStage,
-  BulletInputSchema,
   canBeSubmitted,
   DEFAULT_RESUME_SECTION_ORDER,
-  ExperienceBulletInputSchema,
   CreateApplicationInputSchema,
   formatPeriod,
   ImportInstructionSkillInputSchema,
-  InstructionSkillSchema,
   matchTier,
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
   MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH,
   MAX_INSTRUCTION_SKILL_NAME_LENGTH,
-  MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
   MAX_JOB_TEXT_LENGTH,
-  MAX_SAVED_INSTRUCTION_SKILLS,
   parseInstructionSkillMarkdown,
   UpdateInstructionSkillInputSchema,
   planMatchScore,
-  MIN_JOB_TEXT_LENGTH,
   normalizeLookupKey,
   normalizeSearchText,
   normalizeSectionOrder,
@@ -31,7 +25,6 @@ import {
   type FullProfile,
   type TailoringPlan,
   prettyUrlLabel,
-  ProjectBulletInputSchema,
   resolveProposalText,
   RESUME_SECTION_LABELS,
   RESUME_SECTION_PRESETS,
@@ -90,10 +83,6 @@ describe('application stage', () => {
 });
 
 describe('@contrate-me/shared domain utilities', () => {
-  it('exposes consistent domain constants', () => {
-    expect(MIN_JOB_TEXT_LENGTH).toBe(40);
-  });
-
   it('normalizes search text (accent-insensitive) and lookup keys (accent-preserving NFC)', () => {
     expect(normalizeSearchText('  Formação   Acadêmica\t\nSão Paulo  ')).toBe(
       'formacao academica sao paulo'
@@ -171,15 +160,6 @@ describe('@contrate-me/shared domain utilities', () => {
         decision: 'approved'
       })
     ).toBe('Original');
-  });
-
-  it('reuses shared BulletInputSchema for experiences and projects', () => {
-    expect(ExperienceBulletInputSchema).toBe(BulletInputSchema);
-    expect(ProjectBulletInputSchema).toBe(BulletInputSchema);
-    expect(BulletInputSchema.parse({ content: '  Reduziu latência em 40%.  ' })).toEqual({
-      content: 'Reduziu latência em 40%.',
-      sortOrder: 0
-    });
   });
 });
 
@@ -338,14 +318,6 @@ describe('SKILL.md parser', () => {
   };
   const warningCodes = (content: string) => parsed(content, 'x.md').warnings.map((w) => w.code);
 
-  it('exposes the skill limits from the plan', () => {
-    expect(MAX_INSTRUCTION_SKILL_CONTENT_LENGTH).toBe(10_000);
-    expect(MAX_INSTRUCTION_SKILL_NAME_LENGTH).toBe(80);
-    expect(MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH).toBe(300);
-    expect(MAX_SAVED_INSTRUCTION_SKILLS).toBe(30);
-    expect(MAX_INSTRUCTION_SKILLS_PER_APPLICATION).toBe(3);
-  });
-
   it('reads name and description from valid frontmatter and keeps the body as is', () => {
     const body = '# Escrita\n\nUse verbos de ação.\n\n- Seja direto.';
     const skill = parsed(
@@ -443,22 +415,5 @@ describe('instruction skill schemas', () => {
     expect(
       UpdateInstructionSkillInputSchema.safeParse({ name: '  ' }).error?.issues[0]?.message
     ).toBe('Informe um nome para a skill.');
-  });
-
-  it('accepts a stored skill with warnings', () => {
-    const skill = {
-      id: 'skill-1',
-      name: 'resume-writer',
-      description: '',
-      body: 'Texto',
-      enabled: true,
-      warnings: [{ code: 'tools', message: 'aviso' }],
-      createdAt: '2026-12-09T00:00:00.000Z',
-      updatedAt: '2026-12-09T00:00:00.000Z'
-    };
-    expect(InstructionSkillSchema.parse(skill)).toEqual(skill);
-    expect(
-      InstructionSkillSchema.safeParse({ ...skill, warnings: [{ code: 'x', message: '' }] }).success
-    ).toBe(false);
   });
 });

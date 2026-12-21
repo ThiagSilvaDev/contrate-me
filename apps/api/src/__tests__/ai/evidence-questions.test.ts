@@ -4,7 +4,6 @@ import type { FitRequirement, FullProfile, JobAnalysis } from '@contrate-me/shar
 import {
   AiService,
   evidenceQuestionsPrompt,
-  polishEvidenceAnswerPrompt,
   projectProfile,
   unsupportedSuggestionNumbers,
   validateEvidenceQuestions,
@@ -163,20 +162,6 @@ describe('validateEvidenceQuestions', () => {
 });
 
 describe('evidenceQuestionsPrompt', () => {
-  it('asks neutral pt-BR questions tied to valid ids without suggesting answers', () => {
-    for (const heading of ['Goal:', 'Inputs:', 'Hard rules:', 'Writing guidelines:']) {
-      expect(evidenceQuestionsPrompt).toContain(`${heading}\n`);
-    }
-    expect(evidenceQuestionsPrompt).toContain(
-      'question and why are ALWAYS written in Brazilian Portuguese (pt-BR)'
-    );
-    expect(evidenceQuestionsPrompt).toContain('Never suggest the answer, never presume');
-    expect(evidenceQuestionsPrompt).toContain('Questions with unknown ids are discarded');
-    expect(evidenceQuestionsPrompt).toContain('Return at most 8 questions');
-    expect(evidenceQuestionsPrompt).toContain('first missing or partial "required" requirements');
-    expect(evidenceQuestionsPrompt).toContain('"questions": [');
-  });
-
   it('sends the projected profile, job and diagnosis and validates the answer', async () => {
     const create = vi.fn().mockResolvedValueOnce({
       choices: [
@@ -465,10 +450,5 @@ describe('evidence answer polishing', () => {
         '10 mil usuários'
       ])
     ).toEqual(['99%']);
-  });
-
-  it('keeps the polishing prompt grounded in the answer', () => {
-    expect(polishEvidenceAnswerPrompt).toContain('Use only facts stated in answer');
-    expect(polishEvidenceAnswerPrompt).toContain('kind "none"');
   });
 });

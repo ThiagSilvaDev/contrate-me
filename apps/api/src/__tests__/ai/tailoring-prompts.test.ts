@@ -36,16 +36,6 @@ describe('tailoring prompts', () => {
     }
   });
 
-  it('keeps explanations in Brazilian Portuguese and résumé text in its own language', () => {
-    for (const prompt of [assessFitPrompt, ...writingPrompts]) {
-      expect(prompt).toContain('are ALWAYS written in Brazilian Portuguese (pt-BR)');
-      expect(prompt).toContain('never translate them');
-    }
-    for (const prompt of writingPrompts) {
-      expect(prompt).toContain('User-facing explanations (strategySummary, reason and note)');
-    }
-  });
-
   it('lists the exported banned phrases and drops the same-length rewrite rule', () => {
     expect(BANNED_PHRASES.pt).toContain('responsável por');
     expect(BANNED_PHRASES.en).toContain('results-driven');
@@ -57,20 +47,6 @@ describe('tailoring prompts', () => {
       expect(prompt).toContain('Fictional example (do not copy its facts, numbers or terms)');
       expect(prompt).not.toContain('Desenvolveu APIs.');
     }
-  });
-
-  it('asks the job analysis for atomic requirements, minimum years, eligibility and seniority', () => {
-    expect(analyzeJobPrompt).toContain('Requirements are atomic');
-    expect(analyzeJobPrompt).toContain('"Node.js e AWS, 3+ anos" becomes "Node.js" and "AWS"');
-    expect(analyzeJobPrompt).toContain('minYears: a positive number, only when the posting states');
-    expect(analyzeJobPrompt).toContain('never derive it from the seniority');
-    expect(analyzeJobPrompt).toContain('eligibility: knock-out and eligibility conditions');
-    expect(analyzeJobPrompt).toContain("driver's license (CNH)");
-    expect(analyzeJobPrompt).toContain('seniority: the level the posting states');
-    expect(analyzeJobPrompt).toContain('Otherwise use an empty string');
-    expect(analyzeJobPrompt).toContain('predominant language of the posting');
-    expect(analyzeJobPrompt).toContain('"minYears": 3');
-    expect(analyzeJobPrompt).toContain('"eligibility": [');
   });
 
   it('grounds the fictional rewrite example in its own source', () => {

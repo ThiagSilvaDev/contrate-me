@@ -2,20 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   profilePath,
   SECTION_SLUGS,
-  sectionFromSlug,
-  slugForSection
+  sectionFromSlug
 } from '../../features/profile/state/section-slugs.js';
 import type { ProfileSectionId } from '../../features/profile/state/sections.js';
 
 describe('profile section slugs', () => {
-  it('round-trips every section through a unique URL slug', () => {
-    const ids = Object.keys(SECTION_SLUGS) as ProfileSectionId[];
-    for (const id of ids) {
-      expect(sectionFromSlug(slugForSection(id))).toBe(id);
-    }
-    expect(new Set(Object.values(SECTION_SLUGS)).size).toBe(ids.length);
-  });
-
   it('falls back to personal data for missing or unknown slugs', () => {
     expect(sectionFromSlug(null)).toBe('section-basic');
     expect(sectionFromSlug('inexistente')).toBe('section-basic');

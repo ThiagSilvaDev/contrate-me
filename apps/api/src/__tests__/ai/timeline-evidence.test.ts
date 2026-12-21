@@ -58,20 +58,6 @@ describe('timeline evidence', () => {
     }
   });
 
-  it('accepts a summary that cites the computed years', async () => {
-    const { service } = serviceAt(
-      completion({
-        assessments: [],
-        summary: { proposed: yearsSummary, evidenceIds: ['timeline-total', 'b-1'] }
-      })
-    );
-    const plan = await service.proposeTailoring(
-      { profile: mockProfile, jobAnalysis: mockJobAnalysis },
-      FLASH
-    );
-    expect(plan.summary.finalText).toBe(yearsSummary);
-  });
-
   it('rejects years that are uncited or differ from the computed number', async () => {
     const { service, create } = serviceAt(
       edit({

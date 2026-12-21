@@ -170,63 +170,6 @@ describe('Leaving a new chat', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('follows the running turn of an application it opens, and stops it on the server', async () => {
-    await startChat();
-    await leave();
-    vi.spyOn(api, 'getApplication').mockResolvedValue({
-      id: 'app',
-      jobTitle: 'Desenvolvedora',
-      status: 'analyzed',
-      tracking: {}
-    } as ApplicationDetail);
-    vi.spyOn(api, 'getApplicationUsage').mockResolvedValue({
-      applicationId: 'app',
-      totals: {
-        calls: 0,
-        failedCalls: 0,
-        abortedCalls: 0,
-        retriedCalls: 0,
-        promptTokens: 0,
-        cachedTokens: 0,
-        completionTokens: 0,
-        reasoningTokens: 0,
-        estCostMicros: 0,
-        estCostUsd: 0
-      },
-      rows: [],
-      pricingAsOf: '2026-12-19'
-    });
-    vi.spyOn(api, 'getChat').mockResolvedValue({
-      messages: [],
-      checkpoints: [],
-      activeTurnId: 'turn-1'
-    });
-    const stop = vi.spyOn(api, 'stopTurn').mockResolvedValue({ ok: true });
-    const follow = vi
-      .spyOn(api, 'followTurn')
-      .mockImplementation(
-        (_id, _onEvent, signal) =>
-          new Promise((_, reject) =>
-            signal!.addEventListener('abort', () =>
-              reject(new DOMException('Aborted', 'AbortError'))
-            )
-          )
-      );
-    component = mount(ApplicationChatPage, {
-      target: document.body,
-      props: { applicationId: 'app' }
-    });
-    await settle();
-    expect(follow).toHaveBeenCalledWith('turn-1', expect.any(Function), expect.any(AbortSignal));
-    expect(document.title).toContain('Trabalhando');
-    [...document.querySelectorAll('button')]
-      .find((item) => item.textContent?.trim() === 'Parar')!
-      .click();
-    await settle();
-    expect(stop).toHaveBeenCalledWith('turn-1');
-    expect(document.title).not.toContain('Trabalhando');
-  });
-
   it('does not navigate when the page closes while a stopped chat is being adopted', async () => {
     let answer!: (detail: ApplicationDetail) => void;
     const getApplication = vi

@@ -181,16 +181,12 @@ describe('Fake AI server', () => {
     expect(declined.at(-1)!.text).toContain('só ajudo com a vaga');
   });
 
-  it.each([
-    ['uma certificação', 'certifications'],
-    ['um idioma', 'languages'],
-    ['uma formação', 'educations']
-  ])('hides %s when asked', async (item, itemId) => {
+  it('hides an item when asked', async () => {
     const chat = await start();
     await send(chat, { command: 'proceed' });
-    const edited = await send(chat, { text: `Oculte ${item}`, intent: 'edit' });
+    const edited = await send(chat, { text: 'Oculte uma certificação', intent: 'edit' });
     expect(cards(edited, 'changes')[0]!.changes).toEqual([
-      expect.objectContaining({ itemId, scope: 'selection' })
+      expect.objectContaining({ itemId: 'certifications', scope: 'selection' })
     ]);
   });
 

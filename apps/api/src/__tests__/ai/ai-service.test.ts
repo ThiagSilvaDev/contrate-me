@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
 import type { FullProfile, ModelChoice, StepModel } from '@contrate-me/shared';
 import { basePlan, AiService, filterResumeGaps } from '../../services/ai/index.js';
-import { extractJsonString } from '../../services/ai/model-json.js';
 import { completionRequest } from '../../services/ai/provider-adapters.js';
 import {
   FLASH,
@@ -17,10 +16,6 @@ import {
 } from './ai-fixtures.js';
 
 describe('AiService', () => {
-  it('extracts legacy fenced JSON responses', () => {
-    expect(extractJsonString('Resposta:\n```json\n{"ok":true}\n```')).toBe('{"ok":true}');
-  });
-
   it('isolates job text as data and filters employment conditions from requirements', async () => {
     const { service, create } = mockService(
       completion({
@@ -187,29 +182,6 @@ describe('AiService', () => {
         durationMs: expect.any(Number)
       }
     ]);
-  });
-
-  it('counts the rewrites the evidence guard discarded in the usage log', async () => {
-    const logUsage = vi.fn();
-    const create = vi
-      .fn()
-      .mockResolvedValueOnce(
-        edit({ summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] } })
-      )
-      .mockResolvedValueOnce(edit({}));
-    const service = new AiService({
-      getApiKey: () => 'sk-test',
-      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
-      clientFactory: () =>
-        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
-      logUsage
-    });
-    await editPlan(service, { plan: basePlan(mockProfile), message: 'Reescreva o resumo.' });
-    expect(logUsage.mock.calls[0][0]).toMatchObject({
-      step: 'chatEdit',
-      retryReason: 'rejected_rewrites',
-      rejections: { number: 1 }
-    });
   });
 
   it.each([

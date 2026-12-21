@@ -1,9 +1,3 @@
-/** Formats a free-text date range such as "Jan 2022 – Atual". */
-export function formatPeriod(start: string, end: string, isCurrent = false): string {
-  const finish = isCurrent ? 'Atual' : end.trim();
-  return [start.trim(), finish].filter(Boolean).join(' – ');
-}
-
 /** Returns an absolute href for a user-typed URL, or null when it cannot be linked safely. */
 export function externalHref(value: string): string | null {
   const trimmed = value.trim();

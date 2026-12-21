@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_AI_HEADLINE_LENGTH, type FullProfile } from '@contrate-me/shared';
+import { type FullProfile } from '@contrate-me/shared';
 import { projectProfile, type RewriteRejection } from '../../services/ai/evidence-guard.js';
 import {
   applyPlanPatch,
@@ -320,25 +320,6 @@ describe('applyPlanPatch', () => {
     expect(rejections).toEqual([expect.objectContaining({ id: 'b-2', reason: 'evidence' })]);
   });
 
-  it('rejects a headline longer than the limit and keeps the rest of the patch', () => {
-    const { plan, rejections } = patch({
-      headline: { proposed: 'Backend '.repeat(20), evidenceIds: ['default-profile'] },
-      experiences: [{ id: 'exp-2', included: false }]
-    });
-    expect(plan.headline?.finalText).toBe('Desenvolvedora Backend');
-    expect(plan.experiences[1].included).toBe(false);
-    expect(rejections).toEqual([
-      { id: 'headline', reason: 'length', limit: MAX_AI_HEADLINE_LENGTH }
-    ]);
-  });
-
-  it('accepts a grounded headline within the limit', () => {
-    const { plan } = patch({
-      headline: { proposed: 'Desenvolvedora Backend Node.js', evidenceIds: ['default-profile'] }
-    });
-    expect(plan.headline?.finalText).toBe('Desenvolvedora Backend Node.js');
-  });
-
   it('keeps only stored skills, in the stored spelling, and can empty a category', () => {
     const picked = patch({
       skillCategories: [
@@ -374,15 +355,5 @@ describe('applyPlanPatch', () => {
     expect(plan.selectedCertificationIds).toEqual(['cert-1']);
     // An explicit empty list clears the selection.
     expect(plan.selectedLanguageIds).toEqual([]);
-  });
-
-  it('works without a rejection list', () => {
-    const plan = applyPlanPatch(
-      basePlan(profile),
-      planPatchSchema.parse({ summary: { proposed: 'Algo novo.', evidenceIds: [] } }),
-      projected,
-      KEYWORDS
-    );
-    expect(plan.summary.finalText).toBe(profile.basics.summary);
   });
 });

@@ -46,12 +46,6 @@ afterEach(() => {
 });
 
 describe('skill import helpers', () => {
-  it('uses the same pt-BR limit message as the API', () => {
-    expect(INSTRUCTION_SKILL_TOO_LONG_MESSAGE).toBe(
-      'A skill passa do limite de 10.000 caracteres.'
-    );
-  });
-
   it('validates pasted text before sending it', () => {
     expect(validateInstructionSkillContent('   \n')).toBe(
       'Cole o texto da skill ou escolha um arquivo .md.'

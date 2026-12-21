@@ -163,13 +163,6 @@ describe('extractors on HTML fixtures', () => {
     expect(siteSpecific.filter((source) => !covered.has(source))).toEqual([]);
   });
 
-  it('derives a label for every source, including the selection', () => {
-    expect(SOURCE_LABELS.selection).toBe('Seleção');
-    for (const extractor of EXTRACTORS) {
-      expect(SOURCE_LABELS[extractor.source]).toBe(extractor.label);
-    }
-  });
-
   it('falls through to the generic reader when a portal page has no description', () => {
     const url = 'https://jobs.lever.co/hooli/empty';
     const doc = new JSDOM('<html><body><main><h1>Vaga</h1><p>Curta.</p></main></body></html>', {

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { Calendar } from '@lucide/svelte';
-  import type { FullProfile } from '@contrate-me/shared';
+  import { formatPeriod, type FullProfile } from '@contrate-me/shared';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';
-  import { formatPeriod } from '../editors/profile-display.js';
 
   type EducationItem = FullProfile['educations'][number];
 

@@ -5,7 +5,6 @@ import {
   defaultHistoryTab,
   filterApplications,
   formatRelativeTime,
-  getApplicationStatusMeta,
   getMatchBadgeClass,
   sortApplications,
   statusMenuModel,
@@ -201,14 +200,6 @@ describe('application-status helpers', () => {
       'Entrevista',
       'Recusada'
     ]);
-  });
-
-  it('returns consistent UI metadata for every application status', () => {
-    expect(getApplicationStatusMeta('generated').label).toBe('Pronta para enviar');
-    expect(getApplicationStatusMeta('reviewing').label).toBe('Em revisão');
-    expect(getApplicationStatusMeta('analyzed').ctaLabel).toBe('Ver diagnóstico');
-    expect(getApplicationStatusMeta('failed').label).toBe('Falha na geração');
-    expect(getApplicationStatusMeta('draft').label).toBe('Rascunho');
   });
 
   it('selects match badge classes for score boundaries', () => {

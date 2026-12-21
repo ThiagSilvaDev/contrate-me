@@ -77,8 +77,24 @@ describe('Automatic résumé layout', () => {
 
   it('falls back to the page estimate when the PDF export fails', async () => {
     vi.mocked(ctx.pdfExporter).mockRejectedValue(new Error('LibreOffice ausente'));
-    const res = await generate();
-    expect(res.application).toMatchObject({ hasDocx: true, hasPdf: false });
-    expect(['normal', 'compact']).toContain(res.application.densityPreset);
+    const short = await generate();
+    expect(short.application).toMatchObject({
+      hasDocx: true,
+      hasPdf: false,
+      densityPreset: 'normal'
+    });
+
+    // A résumé estimated above one page in Normal switches to Compacto without a page count.
+    const plan = (await ctx.applications.getById(id)).tailoringPlan!;
+    await ctx.applications.saveTailoringPlan(id, {
+      ...plan,
+      summary: {
+        ...plan.summary,
+        decision: 'edited',
+        finalText: 'Experiência com APIs. '.repeat(250)
+      }
+    });
+    const long = await generate();
+    expect(long.application).toMatchObject({ hasPdf: false, densityPreset: 'compact' });
   });
 });

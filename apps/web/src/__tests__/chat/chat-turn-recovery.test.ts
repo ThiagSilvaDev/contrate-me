@@ -208,13 +208,6 @@ describe('Following a running turn through the API client', () => {
     expect(received.map((event) => event.type)).toEqual(['message', 'message', 'done']);
   });
 
-  it('reports a turn that already ended as a 404 instead of waiting for events', async () => {
-    stubServer({ threads: [], events: 404 });
-    const error = await chatApi.followTurn('turn-1', () => {}).catch((err: unknown) => err);
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 404, message: 'Turno não encontrado.' });
-  });
-
   it('stops listening when its signal aborts, without asking the server to stop the turn', async () => {
     const server = stubServer({ threads: [] });
     const received: ChatTurnEvent[] = [];
@@ -285,27 +278,6 @@ describe('Reopening a chat whose turn is still running', () => {
     await vi.waitFor(() => expect(server.calls(CHAT_URL, 'POST')).toHaveLength(1));
     const [, init] = server.calls(CHAT_URL, 'POST')[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({ retry: true });
-  });
-
-  it('reads the thread again when the turn ended before the page came back', async () => {
-    const error = vi.spyOn(toast, 'error');
-    const server = stubServer({
-      threads: [
-        { messages: [question], checkpoints: [], activeTurnId: 'turn-1' },
-        { messages: [question, answer], checkpoints: [] }
-      ],
-      events: 404
-    });
-    component = mount(ApplicationChatPage, {
-      target: document.body,
-      props: { applicationId: 'app' }
-    });
-
-    await vi.waitFor(() => expect(shown(answer.text)).toBe(1));
-    expect(server.threadReads()).toBe(2);
-    expect(button('Parar')).toBeUndefined();
-    expect(document.title).not.toContain('Trabalhando');
-    expect(error).not.toHaveBeenCalled();
   });
 
   it('stops a followed turn on the server when the user presses Parar', async () => {

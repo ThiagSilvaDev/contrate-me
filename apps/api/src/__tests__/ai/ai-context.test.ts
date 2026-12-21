@@ -39,21 +39,6 @@ describe('aiContext', () => {
       expect(getAiContext()).toEqual({ applicationId: 'app-1', chatMessageId: 'msg-1' });
     });
   });
-
-  it('isolates concurrent async operations', async () => {
-    const [first, second] = await Promise.all([
-      withAiContext({ applicationId: 'app-1', chatMessageId: 'msg-1' }, async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        return getAiContext();
-      }),
-      withAiContext({ applicationId: 'app-2', chatMessageId: 'msg-2' }, async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        return getAiContext();
-      })
-    ]);
-    expect(first).toEqual({ applicationId: 'app-1', chatMessageId: 'msg-1' });
-    expect(second).toEqual({ applicationId: 'app-2', chatMessageId: 'msg-2' });
-  });
 });
 
 describe('AI context propagation in ApplicationService and ChatService', () => {

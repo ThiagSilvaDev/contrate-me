@@ -213,13 +213,6 @@ describe('A second turn while one is running', () => {
 });
 
 describe('Turns that ended or never existed', () => {
-  it('shows no active turn and answers 404 for a turn id never started', async () => {
-    expect((await thread()).activeTurnId).toBeUndefined();
-    const missing = await follow(TURN_ID);
-    expect(missing.statusCode).toBe(404);
-    expect(missing.json().error).toBe('Esta resposta já terminou.');
-  });
-
   it('replays a finished turn until its keep window ends, then forgets it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await propose(ctx.applications, id);

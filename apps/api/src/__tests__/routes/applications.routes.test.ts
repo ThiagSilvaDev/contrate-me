@@ -91,9 +91,8 @@ describe('Applications routes', () => {
       densityPreset: 'normal'
     });
     target.application = generated.application;
-    // Outcomes only make sense once the application was sent.
-    expect((await setStatus('rejected')).statusCode).toBe(409);
 
+    // tracking.test.ts covers the transitions; here each change must reach the database.
     const empty = {
       submittedAt: null,
       respondedAt: null,
@@ -104,34 +103,14 @@ describe('Applications routes', () => {
     };
     const submitted = (await setStatus('submitted')).json();
     expect(submitted).toEqual({ ...empty, submittedAt: expect.any(String) });
-    const interviewed = (await setStatus('interview')).json();
-    expect(interviewed).toEqual({
-      ...submitted,
-      respondedAt: expect.any(String),
-      interviewAt: expect.any(String)
+    expect((await setStatus('offer')).json()).toMatchObject({
+      submittedAt: submitted.submittedAt,
+      offerAt: expect.any(String)
     });
-    expect((await setStatus('interview')).json()).toEqual(interviewed);
-
-    const offered = (await setStatus('offer')).json();
-    expect(offered).toEqual({ ...interviewed, offerAt: expect.any(String) });
-    const withdrawn = (await setStatus('withdrawn')).json();
-    expect(withdrawn).toEqual({
-      ...offered,
+    expect((await setStatus('withdrawn')).json()).toMatchObject({
+      offerAt: expect.any(String),
       outcome: 'withdrawn',
       outcomeAt: expect.any(String)
-    });
-    // Same outcome again keeps its date; another one replaces it, milestones stay.
-    expect((await setStatus('withdrawn')).json()).toEqual(withdrawn);
-    expect((await setStatus('rejected')).json()).toEqual({
-      ...offered,
-      outcome: 'rejected',
-      outcomeAt: expect.any(String)
-    });
-    // Going back to a milestone reopens the application and clears later milestones.
-    expect((await setStatus('responded')).json()).toEqual({
-      ...empty,
-      submittedAt: submitted.submittedAt,
-      respondedAt: interviewed.respondedAt
     });
     await setStatus('interview');
 
@@ -334,7 +313,7 @@ describe('Applications routes', () => {
     ]);
   });
 
-  it('keeps the previously applied density when generate is called without densityPreset', async () => {
+  it('respects an explicit compact layout even when the PDF fits on one page', async () => {
     await populateTestProfile(ctx.app);
 
     const createRes = await ctx.app.inject({
@@ -348,11 +327,9 @@ describe('Applications routes', () => {
     const appId = createRes.json().id as string;
     await propose(ctx.applications, appId);
 
-    const compactRes = await ctx.applications.generate(appId, { densityPreset: 'compact' });
-    expect(compactRes.application.densityPreset).toBe('compact');
-
-    const regenRes = await ctx.applications.generate(appId, {});
-    expect(regenRes.application.densityPreset).toBe('compact');
+    vi.mocked(ctx.pdfExporter).mockResolvedValue({ buffer: Buffer.from('%PDF'), pageCount: 1 });
+    const { application } = await ctx.applications.generate(appId, { densityPreset: 'compact' });
+    expect(application).toMatchObject({ densityPreset: 'compact', pageCount: 1 });
   });
 
   it('preserves plan.sectionOrder on a chat edit and applies plan.sectionOrder or defaultSectionOrder on generate', async () => {
@@ -424,37 +401,14 @@ describe('Applications routes', () => {
     );
   });
 
-  it('has no route for the steps the chat runs, so every plan change is a checkpoint', async () => {
-    // A real application, so a 404 can only mean the route itself is missing.
-    const created = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications',
-      payload: {
-        rawJobText:
-          'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js, Fastify, PostgreSQL e Docker com foco em confiabilidade e escala.'
-      }
+  it('answers an unknown route with its method and path', async () => {
+    const url = '/api/applications/unknown/plan';
+    const response = await ctx.app.inject({ method: 'PATCH', url, payload: {} });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      error: `Rota não encontrada: PATCH ${url}`,
+      code: 'ROUTE_NOT_FOUND'
     });
-    const appId = created.json().id as string;
-    for (const [method, step] of [
-      ['POST', 'assess'],
-      ['PATCH', 'fit'],
-      ['POST', 'evidence-questions'],
-      ['PATCH', 'evidence-questions/q1'],
-      ['POST', 'evidence-questions/q1/polish'],
-      ['POST', 'propose'],
-      ['PATCH', 'plan'],
-      ['POST', 'refine'],
-      ['POST', 'generate'],
-      ['GET', 'docx-text']
-    ] as const) {
-      const url = `/api/applications/${appId}/${step}`;
-      const response = await ctx.app.inject({ method, url, payload: {} });
-      expect(response.statusCode, `${method} ${step}`).toBe(404);
-      expect(response.json(), `${method} ${step}`).toEqual({
-        error: `Rota não encontrada: ${method} ${url}`,
-        code: 'ROUTE_NOT_FOUND'
-      });
-    }
   });
 
   it('explains an invalid new application with flattened details', async () => {

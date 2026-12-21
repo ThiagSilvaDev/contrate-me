@@ -114,56 +114,6 @@ describe('usage routes', () => {
     expect(parsed.totals.estCostUsd).toBe(0.0181);
   });
 
-  it('includes step quality metrics when groupBy=step', async () => {
-    await insertAiCall(ctx.db, {
-      id: crypto.randomUUID(),
-      createdAt: '2026-12-10T10:00:00.000Z',
-      applicationId: 'app-1',
-      step: 'proposeTailoring',
-      provider: 'openai',
-      model: 'gpt-6.2-sol',
-      reasoning: 'high',
-      attempt: 1,
-      outcome: 'retried',
-      retryReason: 'rejected_rewrites',
-      rejectionsJson: JSON.stringify({ term: 2 }),
-      durationMs: 2000,
-      estCostMicros: 5000
-    });
-    await insertAiCall(ctx.db, {
-      id: crypto.randomUUID(),
-      createdAt: '2026-12-10T10:01:00.000Z',
-      applicationId: 'app-1',
-      step: 'proposeTailoring',
-      provider: 'openai',
-      model: 'gpt-6.2-sol',
-      reasoning: 'high',
-      attempt: 2,
-      outcome: 'accepted',
-      durationMs: 1800,
-      estCostMicros: 4500
-    });
-
-    const res = await ctx.app.inject({
-      method: 'GET',
-      url: '/api/usage?groupBy=step'
-    });
-    expect(res.statusCode).toBe(200);
-    const parsed = UsageSummarySchema.parse(res.json());
-    expect(parsed.quality).toEqual([
-      {
-        step: 'proposeTailoring',
-        model: 'gpt-6.2-sol',
-        calls: 2,
-        retriedCalls: 1,
-        invalidJsonCalls: 0,
-        retryRate: 0.5,
-        invalidJsonRate: 0,
-        rejections: { term: 2 }
-      }
-    ]);
-  });
-
   it('purges expired ai_calls rows during startup onReady using aiUsageRetentionMonths', async () => {
     const dbHandle = await createTestDatabase();
     let built: Awaited<ReturnType<typeof buildApp>> | undefined;

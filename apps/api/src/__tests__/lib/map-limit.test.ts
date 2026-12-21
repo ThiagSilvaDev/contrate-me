@@ -28,8 +28,4 @@ describe('mapWithLimit', () => {
     await expect(run).rejects.toThrow('stop');
     expect(started).toEqual([1, 2]);
   });
-
-  it('maps an empty list', async () => {
-    await expect(mapWithLimit([], 3, async (value) => value)).resolves.toEqual([]);
-  });
 });

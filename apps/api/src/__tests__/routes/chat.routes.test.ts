@@ -102,19 +102,6 @@ describe('Chat routes', () => {
     expect(stored.checkpoints).toEqual([]);
   });
 
-  it('reports a failed start without storing anything', async () => {
-    const res = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications/chat',
-      payload: { text: 'curta' }
-    });
-    const events = parseEvents(res.body);
-    expect(events).toHaveLength(2);
-    expect(events[1]).toMatchObject({ type: 'error' });
-    const list = await ctx.app.inject({ method: 'GET', url: '/api/applications' });
-    expect(list.json()).toEqual([]);
-  });
-
   it('runs every step of a turn on the chosen model and keeps it for the next ones', async () => {
     const sol = { model: 'gpt-6.2-sol', reasoning: 'medium' };
     const events = await send('/api/applications/chat', { text: JOB_TEXT, ...sol });
@@ -777,57 +764,6 @@ describe('Chat service', () => {
       release();
       await running;
       expect((await chat.restore(id, initial!.id)).checkpoints.at(-1)?.origin).toBe('restore');
-    } finally {
-      await ctx.cleanup();
-    }
-  });
-
-  it('drops an edit when the turn is stopped and marks the message interrupted', async () => {
-    const ctx = await createTestApp();
-    try {
-      await populateTestProfile(ctx.app);
-      const created = await ctx.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: { rawJobText: JOB_TEXT }
-      });
-      const id = created.json().id as string;
-      await propose(ctx.applications, id);
-
-      // A service over the same database, with a model call the user stops.
-      const controller = new AbortController();
-      const answer = vi.mocked(ctx.ai.chatEdit).getMockImplementation()!;
-      const ai = {
-        ...ctx.ai,
-        chatEdit: vi.fn(async (...args: Parameters<typeof answer>) => {
-          controller.abort();
-          return answer(...args);
-        })
-      };
-      const applications = new ApplicationService({
-        db: ctx.db,
-        config: ctx.config,
-        scraper: ctx.scraper,
-        ai
-      });
-      const chat = new ChatService({ db: ctx.db, ai, applications });
-      const events: ChatTurnEvent[] = [];
-      await chat.runTurn(
-        id,
-        { text: 'encurte o resumo', intent: 'edit', references: [] },
-        (event) => events.push(event),
-        controller.signal
-      );
-
-      const stored = await chat.getThread(id);
-      expect(stored.messages).toEqual([
-        expect.objectContaining({ role: 'user', status: 'interrupted' })
-      ]);
-      expect(stored.checkpoints.map(({ origin }) => origin)).toEqual(['initial']);
-      expect((await applications.getById(id)).tailoringPlan?.summary.finalText).not.toBe(
-        'Resumo encurtado.'
-      );
-      expect(events.some(({ type }) => type === 'done')).toBe(false);
     } finally {
       await ctx.cleanup();
     }

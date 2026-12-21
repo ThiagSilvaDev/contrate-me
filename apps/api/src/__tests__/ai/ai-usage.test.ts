@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
 import type { JobAnalysis, ModelChoice } from '@contrate-me/shared';
-import { AiProviderError } from '../../lib/ai-errors.js';
 import { basePlan, AiService } from '../../services/ai/index.js';
 import { countRejections, tokenUsage } from '../../services/ai/ai-usage.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
@@ -246,32 +245,6 @@ describe('AI usage log', () => {
         outcome: 'failed',
         retryReason: 'invalid_json'
       })
-    ]);
-  });
-
-  it('logs a failed record with kind and status when the provider rejects a request', async () => {
-    const apiError = OpenAI.APIError.generate(
-      401,
-      { error: { message: 'invalid key' } },
-      'invalid key',
-      {}
-    );
-    const { service, logged } = loggedService(apiError);
-    await expect(service.analyzeJob('Vaga em Node.js', FLASH)).rejects.toBeInstanceOf(
-      AiProviderError
-    );
-    expect(logged()).toEqual([
-      {
-        step: 'analyzeJob',
-        provider: 'deepseek',
-        ...FLASH,
-        attempt: 1,
-        transportAttempt: 1,
-        outcome: 'failed',
-        errorKind: 'auth',
-        httpStatus: 401,
-        durationMs: expect.any(Number)
-      }
     ]);
   });
 

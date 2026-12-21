@@ -1,10 +1,9 @@
 <script lang="ts">
   import { Calendar, MapPin } from '@lucide/svelte';
-  import type { FullProfile } from '@contrate-me/shared';
+  import { formatPeriod, type FullProfile } from '@contrate-me/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';
-  import { formatPeriod } from '../editors/profile-display.js';
 
   type ExperienceItem = FullProfile['experiences'][number];
 
@@ -32,7 +31,7 @@
   {#if experiences.length > 0}
     <ul class="divide-border divide-y" aria-label="Experiências profissionais">
       {#each experiences as exp (exp.id)}
-        {@const period = formatPeriod(exp.startDate, exp.endDate, exp.isCurrent)}
+        {@const period = formatPeriod(exp.startDate, exp.endDate, { isCurrent: exp.isCurrent })}
         <ProfileItemRow
           title={exp.role || 'Cargo não informado'}
           subtitle={[exp.company, exp.subtitle].filter(Boolean).join(' · ')}

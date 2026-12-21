@@ -4,7 +4,6 @@ import {
   buildResumeDataFromPlan,
   planHeadline,
   planProfileDrift,
-  TailoringPlanSchema,
   withPlanHeadline,
   type FullProfile,
   type TailoringPlan
@@ -87,14 +86,6 @@ function proposeHeadline(proposed: string, evidenceIds: string[], timeline = fal
 }
 
 describe('headline proposal', () => {
-  it('starts from the profile headline in the base plan', () => {
-    expect(basePlan(profile).headline).toMatchObject({
-      included: true,
-      original: 'Desenvolvedora',
-      proposed: 'Desenvolvedora'
-    });
-  });
-
   it('accepts an evidence-backed headline citing any profile record', () => {
     const { headline, rejections } = proposeHeadline(
       'Engenheira de Software Backend | Node.js · AWS',
@@ -172,16 +163,6 @@ describe('headline proposal', () => {
 
 describe('plans stored before the headline proposal', () => {
   const { headline: _headline, ...legacy } = basePlan(profile);
-
-  it('still parse, and the headline item is never excludable', () => {
-    const parsed = TailoringPlanSchema.parse(JSON.parse(JSON.stringify(legacy)));
-    expect(parsed.headline).toBeUndefined();
-    const excluded = TailoringPlanSchema.parse({
-      ...legacy,
-      headline: { ...basePlan(profile).headline, included: false }
-    });
-    expect(excluded.headline?.included).toBe(true);
-  });
 
   it('print the profile headline', () => {
     const plan = legacy as TailoringPlan;

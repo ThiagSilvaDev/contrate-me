@@ -1,10 +1,9 @@
 <script lang="ts">
   import { Calendar, GitBranch, Globe } from '@lucide/svelte';
-  import type { FullProfile } from '@contrate-me/shared';
+  import { formatPeriod, type FullProfile } from '@contrate-me/shared';
   import ExternalLink from '../editors/ExternalLink.svelte';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';
-  import { formatPeriod } from '../editors/profile-display.js';
 
   type ProjectItem = FullProfile['projects'][number];
 
@@ -32,7 +31,9 @@
   {#if projects.length > 0}
     <ul class="divide-border divide-y" aria-label="Projetos">
       {#each projects as proj (proj.id)}
-        {@const period = formatPeriod(proj.startDate, proj.endDate, proj.isCurrent)}
+        {@const period = formatPeriod(proj.startDate, proj.endDate, {
+          isCurrent: proj.isCurrent
+        })}
         <ProfileItemRow
           title={proj.name || 'Projeto sem nome'}
           subtitle={proj.roleOrContext}
