@@ -68,6 +68,7 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 - Never fetch job links or other third-party pages. `assertJobText` rejects a bare link and asks for the pasted text.
 - Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/admin/settings` exposes only each key's source and a masked value; `GET /api/settings` only whether each one is set.
 - Never log sign-in codes, cookies or tokens outside `src/dev/`.
+- Production logs leave the server. Log only IDs, codes, counts and fixed text, never what a person wrote or an error's message. A new field reaches Grafana only after it is added to `deploy/observability/config.alloy` (see [OBSERVABILITY.md](../../docs/OBSERVABILITY.md)).
 - When you add an AI step, or change the prompt, input or response format of one, update its answer in `src/dev/fake-ai.ts` in the same change and cover a new step in `src/__tests__/ai/fake-ai.test.ts`. `mise run dev:fake` must keep running the whole chat without a real provider.
 
 ## Verification (§8)

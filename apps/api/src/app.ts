@@ -81,6 +81,7 @@ export interface BuildAppOptions {
   ai?: AiClient;
   /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
   pdfExporter?: PdfExporter;
+  /** Off by default. Production uses `privateLogger`, which leaves personal content out. */
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -154,7 +155,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     db,
     config: config.auth,
     email: emailSender,
-    logError: (err, message) => app.log.error({ err }, message)
+    logError: (err, message) => app.log.error({ err }, message),
+    logRefusal: (message) => app.log.warn(message)
   });
   const adminService = new AdminService({
     db,

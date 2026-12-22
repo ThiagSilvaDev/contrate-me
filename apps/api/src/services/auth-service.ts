@@ -44,6 +44,8 @@ export interface AuthServiceDeps {
   config: AuthConfig;
   email: EmailSender;
   logError?: (err: unknown, message: string) => void;
+  /** Refused sign-ins, which anyone can cause; a real failure also answers 500. */
+  logRefusal?: (message: string) => void;
 }
 
 /** What people read when a sign-in fails; Better Auth's own messages are in English. */
@@ -65,7 +67,7 @@ async function toHttpError(response: Response): Promise<HttpError> {
   return new HttpError(response.status, (code && ERROR_MESSAGES[code]) || fallback, { code });
 }
 
-function createAuth({ db, config, email, logError }: AuthServiceDeps) {
+function createAuth({ db, config, email, logError, logRefusal }: AuthServiceDeps) {
   const assertInvited = async (address: string): Promise<void> => {
     if (!(await accessRepo.findActiveAccess(db, address))) {
       throw new APIError('FORBIDDEN', { code: NOT_INVITED_CODE, message: NOT_INVITED_MESSAGE });
@@ -80,7 +82,7 @@ function createAuth({ db, config, email, logError }: AuthServiceDeps) {
     trustedOrigins: [new URL(config.appUrl).origin],
     database: prismaAdapter(db, { provider: 'postgresql' }),
     telemetry: { enabled: false },
-    logger: { level: 'error', log: (_level, message) => logError?.(message, 'Sign-in failed') },
+    logger: { level: 'error', log: () => logRefusal?.('Sign-in failed') },
     // Refused sign-ins return to the sign-in page with `?error=<code>`.
     onAPIError: { errorURL: `${config.appUrl}/login` },
     socialProviders: config.google

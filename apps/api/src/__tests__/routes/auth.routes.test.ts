@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FullProfileSchema, type Invite } from '@contrate-me/shared';
 import type { AuthConfig } from '../../config.js';
 import { clientWith, cookieOf, signIn } from '../../dev/sign-in.js';
+import { privateLogger } from '../../logging.js';
 import { grantAccess } from '../../repositories/access-repository.js';
 import {
   createTestApp,
@@ -307,7 +308,7 @@ describe('Sign-in with Google', () => {
 describe('Sign-in endpoints and limits', () => {
   it('keeps the code Google returns out of the logs', async () => {
     const lines: string[] = [];
-    const logger = { stream: { write: (line: string) => void lines.push(line) } };
+    const logger = privateLogger({ write: (line) => void lines.push(line) });
     ctx = await createTestApp({ auth: { google: { clientId: 'id', clientSecret: 's' } }, logger });
     await ctx.server.inject('/api/auth/callback/google?code=secret-code&state=secret-state');
     expect(lines.join('')).toContain('"route":"/api/auth/*"');

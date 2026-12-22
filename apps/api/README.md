@@ -76,6 +76,7 @@ src/
 ├── index.ts            # Entry point: load config, open DB, listen
 ├── app.ts              # Fastify app factory, wiring of routes and services
 ├── config.ts           # Environment loading
+├── logging.ts          # Production logger, which keeps personal content out
 ├── routes/             # Thin HTTP/SSE handlers: validate with shared Zod schemas, call services
 │   └── access-guard.ts         # Session, admin and same-origin checks for every route
 ├── services/

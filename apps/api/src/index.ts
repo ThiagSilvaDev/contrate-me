@@ -1,10 +1,17 @@
 import { buildApp } from './app.js';
 import { assertProductionConfig, loadConfig } from './config.js';
+import { privateLogger } from './logging.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
   assertProductionConfig(config);
-  const { app } = await buildApp({ config, logger: true });
+  const { app } = await buildApp({ config, logger: privateLogger() });
+
+  // Node would print the error's message, which may quote personal content.
+  process.on('uncaughtException', (err) => {
+    app.log.fatal({ err }, 'The API stopped after an unexpected error');
+    process.exit(1);
+  });
 
   const shutdown = async () => {
     await app.close();
