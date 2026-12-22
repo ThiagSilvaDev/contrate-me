@@ -58,7 +58,6 @@ import {
   type GenerateApplicationResult,
   type ResumeDownload
 } from './document-service.js';
-import { canonicalLinkedInJobUrl, type JobScraperService } from './scraper/index.js';
 import { applicationAnalytics } from './application-analytics.js';
 import { nextTracking } from './tracking.js';
 
@@ -68,7 +67,6 @@ export type CreateApplicationInput = z.infer<typeof CreateApplicationInputSchema
 export interface ApplicationServiceDeps {
   db: AppDatabase;
   config: AppConfig;
-  scraper: JobScraperService;
   ai: AiClient;
   /** Without one, generated résumés are Word only. */
   pdfExporter?: PdfExporter;
@@ -200,7 +198,16 @@ function carryQuestions(
   return [...carried, ...declared];
 }
 
+/** Links are never opened: the user pastes the text of the posting. */
+const URL_ONLY = /^https?:\/\/\S+$/i;
+
 export function assertJobText(text: string): void {
+  if (URL_ONLY.test(text.trim())) {
+    throw new HttpError(
+      400,
+      'Não é possível ler vagas a partir de um link. Cole o texto da descrição da vaga.'
+    );
+  }
   if (text.trim().length < MIN_JOB_TEXT_LENGTH) {
     throw new HttpError(
       400,
@@ -296,29 +303,12 @@ export class ApplicationService {
   }
 
   async createAndAnalyze(input: CreateApplicationInput): Promise<ApplicationDetail> {
-    const { db, config, scraper, ai } = this.deps;
+    const { db, config, ai } = this.deps;
     // Resolved before any network call, so an invalid choice fails fast.
     const skills = await chooseInstructionSkills(db, input.instructionSkillIds);
 
     const model = withDefaults(input, await getEffectiveDefaultModel(db, config));
-    let rawJobText = input.rawJobText;
-    let jobUrl = input.jobUrl || null;
-    if (jobUrl) {
-      try {
-        jobUrl = canonicalLinkedInJobUrl(new URL(jobUrl)) ?? jobUrl;
-      } catch {
-        // Invalid URLs will be reported by scrapeUrl or stored as-is when rawJobText is given.
-      }
-    }
-
-    if (!rawJobText && jobUrl) {
-      const scraped = await scraper.scrapeUrl(jobUrl);
-      if (!scraped.ok) {
-        throw new HttpError(422, scraped.reason, { code: scraped.code });
-      }
-      rawJobText = scraped.text;
-    }
-
+    const { rawJobText } = input;
     assertJobText(rawJobText);
     stopIfAborted();
     const id = crypto.randomUUID();
@@ -332,7 +322,6 @@ export class ApplicationService {
     const created = await applicationRepo.insert(db, {
       id,
       profileId: DEFAULT_PROFILE_ID,
-      jobUrl,
       jobTitle: analysis.title || 'Nova Vaga',
       companyName: analysis.company || '',
       rawJobText,

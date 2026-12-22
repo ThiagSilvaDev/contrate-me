@@ -14,7 +14,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                                              |
 | **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                                                          |
 | **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                                             |
-| **Job Posting / Raw Job Text** | The vacancy text, scraped from a URL or pasted by the user (40–20 000 chars).                                                                                                                                                 |
+| **Job Posting / Raw Job Text** | The vacancy text, pasted by the user (40–20 000 chars).                                                                                                                                                                       |
 | **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, eligibility conditions, keywords, technologies, responsibilities.                                  |
 | **Requirement**                | A single, atomic must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis (`{ text, minYears? }`), given a stable id `requirement-N`.                                                  |
 | **Eligibility condition**      | A knock-out condition of the posting (CNH, language level, mandatory degree, location, work authorization, travel, work model, schedule). Shown for the user to confirm; never scored or tailored.                            |
@@ -128,7 +128,7 @@ An **Application** is one attempt to apply to one job. It aggregates, as JSON co
 
 | Field                                                   | Produced by                                | Type                  |
 | ------------------------------------------------------- | ------------------------------------------ | --------------------- |
-| `rawJobText`, `jobUrl`                                  | user / scraper                             | text                  |
+| `rawJobText`, `jobUrl` (legacy, read-only)              | user                                       | text                  |
 | `jobAnalysisJson`                                       | `analyzeJob`                               | `JobAnalysis`         |
 | `fitAssessmentJson`                                     | `assessFit`, user focus                    | `FitAssessment`       |
 | `evidenceQuestionsJson`                                 | `askEvidenceQuestions`, user answers       | `EvidenceQuestionSet` |
@@ -218,7 +218,7 @@ AiCallRecord
 
 ```mermaid
 stateDiagram-v2
-    [*] --> analyzed: POST /applications<br/>(scrape + analyzeJob)
+    [*] --> analyzed: POST /applications<br/>(analyzeJob)
     analyzed --> reviewing: chat turn (first draft)
     reviewing --> reviewing: chat edit, manual edit,<br/>undo or restore
     reviewing --> generated: chat generates ✓
@@ -232,16 +232,16 @@ stateDiagram-v2
 
 Preconditions enforced by `ApplicationService`:
 
-| Operation           | Requires                                                                                   | Error                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Create              | `jobUrl` **or** `rawJobText`; text ≥ 40 chars                                              | 400 / 422 (`MANUAL_PASTE_REQUIRED`, `BLOCKED_PRIVATE_HOST`, `INVALID_URL`) |
-| Replace job text    | Text ≥ 40 chars                                                                            | 400                                                                        |
-| Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400                                                                        |
-| Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404                                                                        |
-| Propose             | Job analysis present                                                                       | 400                                                                        |
-| Chat edit           | Job analysis **and** an existing plan                                                      | 400                                                                        |
-| Generate            | Approved plan for an existing application                                                  | 400 / 500                                                                  |
-| Download DOCX / PDF | `docxPath` / `pdfPath` present                                                             | 404                                                                        |
+| Operation           | Requires                                                                                   | Error     |
+| ------------------- | ------------------------------------------------------------------------------------------ | --------- |
+| Create              | `rawJobText` ≥ 40 chars, not a bare link                                                   | 400       |
+| Replace job text    | Text ≥ 40 chars                                                                            | 400       |
+| Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400       |
+| Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404       |
+| Propose             | Job analysis present                                                                       | 400       |
+| Chat edit           | Job analysis **and** an existing plan                                                      | 400       |
+| Generate            | Approved plan for an existing application                                                  | 400 / 500 |
+| Download DOCX / PDF | `docxPath` / `pdfPath` present                                                             | 404       |
 
 Model selection: when an application is **created**, it takes the global default (DB setting ▸ `DEEPSEEK_DEFAULT_MODEL` / `DEEPSEEK_DEFAULT_REASONING` ▸ `auto`) for any of `model` and `reasoning` the request omits. Afterwards every AI step uses the request's `model` and `reasoning` if given, otherwise the application's own `modelUsed` and `reasoningUsed`; changing the global default never alters existing applications. The discontinued IDs `deepseek-chat` and `deepseek-reasoner` are still accepted and mean Flash with reasoning `off` and `high`.
 
@@ -322,11 +322,10 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.6 Job ingestion
 
-- URL or pasted text; pasted text wins when both are given.
-- One limit applies everywhere: `MAX_JOB_TEXT_LENGTH` (20 000 chars). Scraped text is cut to it, pasted text above it is rejected by validation, and the AI never sees more.
-- Login walls, anti-bot challenges, HTTP 401/403/429, and insufficient content yield `MANUAL_PASTE_REQUIRED` — the system never tries to bypass them.
+- Pasted text is the only input.
+- One limit applies everywhere: `MAX_JOB_TEXT_LENGTH` (20 000 chars). Pasted text above it is rejected by validation, and the AI never sees more.
+- Job text is always pasted by the user. The system never opens job links; a bare link is rejected with a request to paste the text.
 - The user can replace the job text later (`reanalyze` in the chat). The analysis and the diagnosis are redone, keeping the focus of unchanged requirements; the tailoring plan is not changed.
-- Private, loopback, link-local and reserved hosts are rejected before any request.
 
 ### 4.7 Settings
 
@@ -385,7 +384,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
 | Text resolution                   | `packages/shared/src/domain/proposal.ts`                                               |
 | Plan → resume materialization     | `packages/shared/src/domain/resume-builder.ts`                                         |
-| SSRF / manual-paste policy        | `apps/api/src/services/scraper/`                                                       |
+| Pasted-text-only policy           | `assertJobText` in `apps/api/src/services/application-service.ts`                      |
 | SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                                         |
 | Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |
 | AI cost estimation & pricing      | `packages/shared/src/domain/ai-pricing.ts` (`MODEL_PRICING`, `estimateCostMicros`)     |

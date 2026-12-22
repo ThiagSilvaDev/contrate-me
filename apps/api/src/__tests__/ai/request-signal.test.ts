@@ -113,10 +113,10 @@ describe('request signal in the application service', () => {
     const running = new AbortController();
 
     const first = requestSignal.run(stopped.signal, () =>
-      ctx.applications.createAndAnalyze({ jobUrl: '', rawJobText: JOB_TEXT })
+      ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT })
     );
     const second = requestSignal.run(running.signal, () =>
-      ctx.applications.createAndAnalyze({ jobUrl: '', rawJobText: JOB_TEXT })
+      ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT })
     );
     await vi.waitFor(() => expect(ctx.ai.analyzeJob).toHaveBeenCalledTimes(2));
 
@@ -134,7 +134,7 @@ describe('request signal in the application service', () => {
 
     await expect(
       requestSignal.run(stopped.signal, () =>
-        ctx.applications.createAndAnalyze({ jobUrl: '', rawJobText: JOB_TEXT })
+        ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT })
       )
     ).rejects.toThrow('Parado pelo usuário');
     expect(ctx.ai.analyzeJob).not.toHaveBeenCalled();

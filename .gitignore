@@ -10,7 +10,6 @@ data/
 .DS_Store
 coverage/
 .svelte-kit/
-apps/api/jobspy/.venv/
 apps/api/src/generated/
 __pycache__/
 generated_images/

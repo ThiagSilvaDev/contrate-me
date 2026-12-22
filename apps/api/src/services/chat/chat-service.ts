@@ -47,9 +47,6 @@ import { ChatAbortedError, ChatTurn, type ChatEmit, type ChatServiceDeps } from 
 
 export type { ChatEmit, ChatServiceDeps } from './turn.js';
 
-/** A pasted link on its own is a job URL to read; anything else is the posting text. */
-const URL_ONLY = /^https?:\/\/\S+$/i;
-
 function inputRequest({
   intent,
   command,
@@ -170,18 +167,13 @@ export class ChatService {
   }
 
   /**
-   * The first message of a new application: a job URL or the posting text. The
-   * application exists only once the job was read and analyzed, so a failure
+   * The first message of a new application: the posting text. The
+   * application exists only once the job was analyzed, so a failure
    * here stores nothing and is reported as an error event. A stop stores nothing either.
    */
   async startApplication(input: ChatTurnInput, emit: ChatEmit, signal: AbortSignal): Promise<void> {
     const text = input.text.trim();
-    const isUrl = URL_ONLY.test(text);
-    emit({
-      type: 'status',
-      stage: isUrl ? 'reading' : 'analyzing',
-      message: isUrl ? STATUS.readingUrl : STATUS.analyzing
-    });
+    emit({ type: 'status', stage: 'analyzing', message: STATUS.analyzing });
     const userMessageId = crypto.randomUUID();
     const onBudgetWarning = this.budgetWarningEmitter(emit);
     let created: ApplicationDetail;
@@ -189,8 +181,7 @@ export class ChatService {
       created = await withAiContext({ chatMessageId: userMessageId, onBudgetWarning }, () =>
         requestSignal.run(signal, () =>
           this.deps.applications.createAndAnalyze({
-            jobUrl: isUrl ? text : '',
-            rawJobText: isUrl ? '' : text,
+            rawJobText: text,
             ...(input.model ? { model: input.model } : {}),
             ...(input.reasoning ? { reasoning: input.reasoning } : {})
           })
@@ -213,7 +204,7 @@ export class ChatService {
         id: userMessageId,
         role: 'user',
         text,
-        // Trying again after the job was read resumes the stages that are missing.
+        // Trying again after the job was analyzed resumes the stages that are missing.
         request: { command: 'continue', answers: [] }
       });
       await this.guarded(turn, userMessage, () => continuePipeline(turn));

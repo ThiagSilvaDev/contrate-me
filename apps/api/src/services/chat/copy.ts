@@ -16,7 +16,6 @@ export const COMMAND_TEXT = {
 
 /** The status line shown while each stage runs. */
 export const STATUS = {
-  readingUrl: 'Lendo a vaga no link…',
   analyzing: 'Analisando a vaga…',
   analyzingNewText: 'Analisando o novo texto da vaga…',
   assessing: 'Comparando a vaga com o seu Perfil mestre…',

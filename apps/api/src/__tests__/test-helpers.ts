@@ -17,7 +17,6 @@ import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/cli
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
 import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
-import { JobScraperService } from '../services/scraper/index.js';
 import { buildPlan, FIXED_TIMESTAMP } from './fixtures.js';
 
 const TEMPLATE_CLONE_LOCK_KEY = 728391042;
@@ -113,7 +112,6 @@ export interface TestAppContext {
   tempArtifactsDir: string;
   pdfExporter: PdfExporter;
   ai: AiClient;
-  scraper: JobScraperService;
   /** The steps the chat runs, for tests that need one of them alone. */
   applications: ApplicationService;
   cleanup: () => Promise<void>;
@@ -299,20 +297,18 @@ export async function createTestApp(): Promise<TestAppContext> {
       }))
     };
 
-    const scraper = new JobScraperService();
     const pdfExporter: PdfExporter = vi.fn(async () => ({
       buffer: Buffer.from('%PDF-1.4 test'),
       pageCount: 2
     }));
 
     dbHandle = await createDatabase(provisioned.url);
-    ({ app } = await buildApp({ config, dbHandle, ai, scraper, pdfExporter }));
+    ({ app } = await buildApp({ config, dbHandle, ai, pdfExporter }));
     await app.ready();
 
     const applications = new ApplicationService({
       db: dbHandle.db,
       config,
-      scraper,
       ai,
       pdfExporter
     });
@@ -339,7 +335,6 @@ export async function createTestApp(): Promise<TestAppContext> {
       tempArtifactsDir,
       pdfExporter,
       ai,
-      scraper,
       applications,
       cleanup
     };

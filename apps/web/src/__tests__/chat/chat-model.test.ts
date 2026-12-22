@@ -6,7 +6,6 @@ import {
   chatActions,
   chatPhase,
   documentsStale,
-  isJobUrl,
   isLongText,
   latestChangesCard,
   latestDocumentsMessageId,
@@ -140,11 +139,6 @@ describe('chat model', () => {
     expect(documentsStale({ ...app, hasDocx: false, hasPdf: false } as ApplicationDetail)).toBe(
       false
     );
-  });
-
-  it('treats only a bare link as a job URL', () => {
-    expect(isJobUrl(' https://vagas.example/123 ')).toBe(true);
-    expect(isJobUrl('Veja https://vagas.example/123')).toBe(false);
   });
 });
 
@@ -289,7 +283,7 @@ describe('changes undone one by one', () => {
 
 describe('progress steps', () => {
   it('places the stages on the way to the draft', () => {
-    expect(pipelineStep('reading', 'new')).toBe(0);
+    expect(pipelineStep('analyzing', 'new')).toBe(0);
     expect(pipelineStep('assessing', 'pipeline')).toBe(1);
     expect(pipelineStep('drafting', 'questions')).toBe(3);
   });

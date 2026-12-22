@@ -47,8 +47,7 @@ export const applicationsApi = {
     request(`/api/applications/${id}`, { method: 'DELETE' }, OkResponseSchema),
 
   createApplication: (payload: {
-    jobUrl?: string;
-    rawJobText?: string;
+    rawJobText: string;
     model?: ModelChoice['model'];
     reasoning?: ModelChoice['reasoning'];
     /** Omitted = the API uses the active skills; [] = none. */

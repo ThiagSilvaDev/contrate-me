@@ -23,7 +23,6 @@ export const CreateApplicationInputSchema = z.preprocess(
   withLegacyReasoning,
   z
     .object({
-      jobUrl: z.string().trim().optional().default(''),
       rawJobText: z
         .string()
         .trim()
@@ -37,8 +36,8 @@ export const CreateApplicationInputSchema = z.preprocess(
       reasoning: ReasoningEffortSchema.optional(),
       instructionSkillIds: InstructionSkillIdsSchema.optional()
     })
-    .refine((data) => Boolean(data.jobUrl || data.rawJobText), {
-      message: 'Informe uma URL de vaga ou cole o texto da descrição.'
+    .refine((data) => Boolean(data.rawJobText), {
+      message: 'Cole o texto da descrição da vaga.'
     })
 );
 

@@ -75,7 +75,7 @@ describe('AI context propagation in ApplicationService and ChatService', () => {
 
   it('sets applicationId for every ApplicationService AI workflow, including createAndAnalyze', async () => {
     const seen = captureContexts();
-    const created = await ctx.applications.createAndAnalyze({ jobUrl: '', rawJobText: JOB_TEXT });
+    const created = await ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT });
     expect(seen.analyzeJob).toEqual([{ applicationId: created.id }]);
 
     await ctx.applications.assessFit(created.id, {});

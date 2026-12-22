@@ -13,7 +13,6 @@ export default defineConfig(
     '**/node_modules/**',
     '**/coverage/**',
     '**/.svelte-kit/**',
-    'apps/api/jobspy/.venv/**',
     'apps/api/src/generated/**',
     'data/**'
   ]),
@@ -24,12 +23,7 @@ export default defineConfig(
 
   // Node.js and backend
   {
-    files: [
-      'packages/**/*.ts',
-      'apps/api/**/*.ts',
-      'apps/extension/scripts/**/*.{js,mjs}',
-      'eslint.config.mjs'
-    ],
+    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'eslint.config.mjs'],
     languageOptions: {
       globals: globals.node
     }
@@ -37,7 +31,7 @@ export default defineConfig(
 
   // Browser
   {
-    files: ['apps/web/**/*.{js,ts,svelte}', 'apps/extension/src/**/*.ts'],
+    files: ['apps/web/**/*.{js,ts,svelte}'],
     languageOptions: {
       globals: globals.browser
     }

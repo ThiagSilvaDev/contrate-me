@@ -29,10 +29,6 @@ Workspace scripts (use `-w @contrate-me/api` from the root):
 
 From the repository root, `mise run db:up` starts local Postgres (`compose.yaml`), `mise run db:push` syncs the schema, `mise run db:generate` regenerates the client, and `mise run db:studio` or `mise run db:psql` inspects the database. Run `npm run build:shared` first if `packages/shared` has not been built or has changed.
 
-### LinkedIn job descriptions
-
-Public LinkedIn job URLs are parsed in-process with `cheerio` (`src/services/scraper/linkedin.ts`), with no external Python dependency. For logged-in LinkedIn views and other dynamic/authenticated job boards, use the browser extension in [`apps/extension`](../extension/README.md), which sends the rendered description directly to `POST /api/applications`.
-
 ## Configuration
 
 Settings are read from the repository-root `.env` (see [`.env.example`](../../.env.example)). Relative paths resolve against the repository root.
@@ -64,10 +60,9 @@ src/
 ├── config.ts           # Environment loading
 ├── routes/             # Thin HTTP/SSE handlers: validate with shared Zod schemas, call services
 ├── services/
-│   ├── application-service.ts  # Workflow orchestration (scrape → analyze → propose → generate)
+│   ├── application-service.ts  # Workflow orchestration (analyze → propose → generate)
 │   ├── ai/                     # AI client and provider adapters, prompts, evidence guard, plan patcher, requirement scoring
 │   ├── chat/                   # Chat service, commands, plan store and chat copy
-│   ├── scraper/                # URL guard, HTTP + JSON-LD + Readability extraction, Playwright fallback
 │   ├── documents/              # DOCX rendering, text extraction, and PDF export
 │   └── artifact-storage.ts
 ├── repositories/       # Prisma queries, raw FOR UPDATE locks, and row mapping
@@ -115,14 +110,14 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 ## Invariants
 
 - **Truthfulness**: AI output keeps the profile's original language and every rewrite points at existing profile record IDs. Nothing is invented. The evidence guard and plan patcher in `services/ai/` enforce this.
-- **SSRF protection**: `services/scraper/url-guard.ts` rejects non-HTTP(S) and private, loopback, or link-local targets. A login wall or bot challenge yields `MANUAL_PASTE_REQUIRED`.
+- **No scraping**: job text is always pasted by the user. The API never opens job links, and a bare link sent as job text returns `400`.
 - **Answers enter the profile only by user action**: evidence questions are suggestions. `add-to-profile` stores only the text in its request body, and nothing reruns the diagnosis or proposal afterwards.
 - **Skills never authorize facts**: instruction skills reach only the proposal and chat edit prompts, as `instructionSkills`, and may change only tone, emphasis and format. Their content is never executed. Rewrites that obey a skill still pass the same evidence guard and plan patcher, so invented numbers, terms or ids are dropped.
 - **Secrets**: the provider keys never appear in API responses.
 
 ## Testing
 
-Tests run against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`), so Docker must be running. Vitest's `globalSetup` starts one container per run and pushes the Prisma schema once into a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. External dependencies use test doubles for the AI client, the scraper, and the PDF exporter (see `src/__tests__/test-helpers.ts`). `src/dev/` is the fake provider behind `mise run dev:fake` (which uses a dedicated `contrate_me_fake` database on the local Postgres container and artifacts under `data/fake/artifacts`); a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
+Tests run against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`), so Docker must be running. Vitest's `globalSetup` starts one container per run and pushes the Prisma schema once into a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. External dependencies use test doubles for the AI client and the PDF exporter (see `src/__tests__/test-helpers.ts`). `src/dev/` is the fake provider behind `mise run dev:fake` (which uses a dedicated `contrate_me_fake` database on the local Postgres container and artifacts under `data/fake/artifacts`); a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
 
 ```bash
 npm run typecheck -w @contrate-me/api

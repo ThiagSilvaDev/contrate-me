@@ -170,7 +170,7 @@ export function needsAi(action: ChatActionId): boolean {
 export type TextMode = 'job' | ChatIntent;
 
 export const TEXT_MODES: Record<TextMode, { title: string; placeholder: string }> = {
-  job: { title: 'Vaga', placeholder: 'Cole o link ou o texto da vaga…' },
+  job: { title: 'Vaga', placeholder: 'Cole o texto da vaga…' },
   edit: {
     title: 'Pedir um ajuste',
     placeholder: 'O que mudar no currículo? Ex.: destaque a migração para a nuvem…'
@@ -255,7 +255,6 @@ export function suggestionApplied(
 }
 
 export const STAGE_FALLBACK: Record<ChatStage, string> = {
-  reading: 'Lendo a vaga…',
   analyzing: 'Analisando a vaga…',
   assessing: 'Comparando com o seu perfil…',
   questions: 'Preparando perguntas…',
@@ -270,7 +269,6 @@ export const STAGE_FALLBACK: Record<ChatStage, string> = {
 export const PIPELINE_STEPS = ['Vaga', 'Aderência', 'Perguntas', 'Rascunho'] as const;
 
 const STAGE_STEP: Partial<Record<ChatStage, number>> = {
-  reading: 0,
   analyzing: 0,
   assessing: 1,
   questions: 2,
@@ -363,9 +361,4 @@ export function plural(count: number, one: string, many: string): string {
 
 export function pluralChanges(count: number): string {
   return plural(count, 'alteração', 'alterações');
-}
-
-/** A pasted line that is only a link: sent as the job URL. */
-export function isJobUrl(text: string): boolean {
-  return /^https?:\/\/\S+$/i.test(text.trim());
 }

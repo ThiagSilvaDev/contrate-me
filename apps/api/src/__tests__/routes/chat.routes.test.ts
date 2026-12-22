@@ -737,7 +737,6 @@ describe('Chat service', () => {
       const applications = new ApplicationService({
         db: ctx.db,
         config: ctx.config,
-        scraper: ctx.scraper,
         ai
       });
       const chat = new ChatService({ db: ctx.db, ai, applications });
@@ -800,7 +799,6 @@ describe('Chat service', () => {
         applications: new ApplicationService({
           db: ctx.db,
           config: ctx.config,
-          scraper: ctx.scraper,
           ai: provider
         })
       });
@@ -850,7 +848,6 @@ describe('Chat service', () => {
       const applications = new ApplicationService({
         db: ctx.db,
         config: ctx.config,
-        scraper: ctx.scraper,
         ai
       });
       const chat = new ChatService({ db: ctx.db, ai, applications });
@@ -880,7 +877,6 @@ describe('Chat service', () => {
     const applications = new ApplicationService({
       db: ctx.db,
       config: ctx.config,
-      scraper: ctx.scraper,
       ai
     });
     return { applications, chat: new ChatService({ db: ctx.db, ai, applications }) };
@@ -919,23 +915,26 @@ describe('Chat service', () => {
     }
   });
 
-  it('skips the analysis when stopped while the link is read', async () => {
+  it('asks for the text instead of analyzing or fetching a bare link', async () => {
     const ctx = await createTestApp();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     try {
-      const controller = new AbortController();
-      vi.spyOn(ctx.scraper, 'scrapeUrl').mockImplementation(async () => {
-        controller.abort();
-        return { ok: true, text: JOB_TEXT } as Awaited<ReturnType<typeof ctx.scraper.scrapeUrl>>;
-      });
       const { chat, applications } = chatWith(ctx, {});
+      const events: ChatTurnEvent[] = [];
       await chat.startApplication(
-        { text: 'https://example.com/vaga', references: [] },
-        () => {},
-        controller.signal
+        { text: 'https://example.com/vagas/pessoa-desenvolvedora-typescript', references: [] },
+        (event) => events.push(event),
+        new AbortController().signal
       );
+      expect(events.at(-1)).toMatchObject({
+        type: 'error',
+        message: expect.stringContaining('Cole o texto')
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
       expect(ctx.ai.analyzeJob).not.toHaveBeenCalled();
       expect(await applications.list()).toEqual([]);
     } finally {
+      fetchSpy.mockRestore();
       await ctx.cleanup();
     }
   });

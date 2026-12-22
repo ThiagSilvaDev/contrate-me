@@ -181,8 +181,8 @@ export const ChatThreadSchema = z.object({
 });
 
 /**
- * Button actions: `continue` runs the next pipeline stages (after the extension
- * created an application, or to retry a failed stage), `proceed` stores the
+ * Button actions: `continue` runs the next pipeline stages (after an
+ * application was created through the API, or to retry a failed stage), `proceed` stores the
  * evidence answers sent with it and writes the draft, `generate` exports Word &
  * PDF, `reassess` redoes the fit diagnosis, `ask_questions` looks for new
  * evidence questions, `reanalyze` replaces the job text, then redoes the job
@@ -333,7 +333,6 @@ export const RequirementFocusInputSchema = z.object({
 });
 
 export const ChatStageSchema = z.enum([
-  'reading',
   'analyzing',
   'assessing',
   'questions',

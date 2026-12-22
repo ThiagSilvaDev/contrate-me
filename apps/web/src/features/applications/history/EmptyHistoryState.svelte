@@ -55,7 +55,7 @@
         {:else if needsKey}
           Adicione a chave da API do modelo escolhido para analisar vagas e adaptar o currículo.
         {:else}
-          Cole o link ou a descrição de uma vaga para adaptar seu currículo.
+          Cole a descrição de uma vaga para adaptar seu currículo.
         {/if}
       </p>
       <Button onclick={handlePrimaryAction} class="mt-6 rounded-xl px-4 py-2.5">

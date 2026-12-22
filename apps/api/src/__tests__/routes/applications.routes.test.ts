@@ -417,22 +417,6 @@ describe('Applications routes', () => {
     expect(invalid.json()).toMatchObject({ error: 'Dados inválidos', details: expect.any(Object) });
   });
 
-  it('stores the canonical LinkedIn job URL when created from a search-results link', async () => {
-    const createRes = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications',
-      payload: {
-        jobUrl:
-          'https://www.linkedin.com/jobs/search-results/?currentJobId=4492647173&keywords=Software&trackingId=abc',
-        rawJobText:
-          'Vaga de estágio em desenvolvimento de software com TypeScript, Node.js, SQL e testes automatizados.'
-      }
-    });
-
-    expect(createRes.statusCode).toBe(201);
-    expect(createRes.json().jobUrl).toBe('https://www.linkedin.com/jobs/view/4492647173/');
-  });
-
   it('diagnoses the job, keeps focus choices across reassessment, and proposes from the diagnosis', async () => {
     await populateTestProfile(ctx.app);
     const created = await ctx.app.inject({

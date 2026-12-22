@@ -41,7 +41,7 @@ describe('stage timing', () => {
     expect(expectedSeconds('drafting', flashHigh)).toBe(40);
     expect(expectedSeconds('drafting', sol)).toBe(25);
     expect(expectedSeconds('polishing', flash)).toBe(8);
-    expect(expectedSeconds('reading', flash)).toBeNull();
+    expect(expectedSeconds('questions', flash)).toBeNull();
   });
 
   it('survives a reload because durations live in localStorage', async () => {
@@ -52,10 +52,10 @@ describe('stage timing', () => {
   });
 
   it('does not mention durations shorter than five seconds', () => {
-    rememberStage('reading', flash, 4.4);
-    expect(expectedSeconds('reading', flash)).toBeNull();
-    rememberStage('reading', flash, 5);
-    expect(expectedSeconds('reading', flash)).toBe(5);
+    rememberStage('questions', flash, 4.4);
+    expect(expectedSeconds('questions', flash)).toBeNull();
+    rememberStage('questions', flash, 5);
+    expect(expectedSeconds('questions', flash)).toBe(5);
   });
 
   it('ignores corrupt or non-object stored data', () => {

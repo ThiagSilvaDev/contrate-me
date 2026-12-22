@@ -273,8 +273,8 @@
                     : 'Qual é a vaga?'}
                 </h2>
                 <p class="text-muted-foreground mx-auto max-w-md text-[15px]">
-                  Cole o link ou o texto. A IA compara com o seu Perfil mestre e escreve o rascunho
-                  do currículo.
+                  Cole o texto da vaga. A IA compara com o seu Perfil mestre e escreve o rascunho do
+                  currículo.
                 </p>
               </div>
             {:else if session.application && !session.messages.length && !session.running}

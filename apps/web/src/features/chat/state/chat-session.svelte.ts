@@ -36,7 +36,6 @@ import {
   chatPhase,
   changedItemIdsOf,
   documentsStale,
-  isJobUrl,
   latestChangesCard,
   latestDocumentsMessageId,
   ONE_PAGE_INSTRUCTION,
@@ -390,7 +389,7 @@ export class ChatSession {
         this.#view.focusComposer();
       }
     } else if (this.application && !this.messages.length && !this.blockedReason) {
-      // Captured by the extension (or drafted before the chat): run what is missing.
+      // Created through the API (or drafted before the chat): run what is missing.
       void this.runTurn({ command: 'continue' });
     }
   }
@@ -711,7 +710,7 @@ export class ChatSession {
     if (mode === 'job') {
       this.pendingText = text;
       await this.#view.scrollToBottom();
-      await this.runTurn({ text: isJobUrl(text) ? text.trim() : text, ...this.model });
+      await this.runTurn({ text, ...this.model });
       await tick();
       if (document.activeElement !== document.body) return;
       if (this.loadedId) this.#view.focusAction();

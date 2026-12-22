@@ -8,10 +8,6 @@ _.file = ".env"
 description = "Install npm dependencies"
 run = "npm install"
 
-[tasks."build:extension"]
-description = "Build the browser extension bundle into apps/extension/dist/chrome and dist/firefox"
-run = "npm run build:extension"
-
 [tasks."db:up"]
 description = "Start the local Postgres server (compose.yaml) and wait until it is ready"
 run = "docker compose up -d --wait postgres"
@@ -57,7 +53,7 @@ description = "Run web dev server"
 run = "npm run dev:web"
 
 [tasks.build]
-description = "Build shared, API, web, and extension workspaces"
+description = "Build shared, API, and web workspaces"
 run = "npm run build"
 
 [tasks.typecheck]
@@ -65,7 +61,7 @@ description = "Run TypeScript and Svelte type checks"
 run = "npm run typecheck"
 
 [tasks.test]
-description = "Run shared, API, web, and extension tests"
+description = "Run shared, API, and web tests"
 run = "npm run test"
 
 [tasks.lint]

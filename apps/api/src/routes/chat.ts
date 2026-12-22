@@ -69,7 +69,7 @@ export function registerChatRoutes(
     return { ok: true };
   });
 
-  // The first message of a new application: a job URL or the posting text.
+  // The first message of a new application: the posting text.
   app.post('/api/applications/chat', async (request, reply) => {
     const input = parseBodyOrThrow(ChatTurnInputSchema, request.body, 'Mensagem inválida');
     if (!input.text) throw new HttpError(400, 'Cole o link ou o texto da vaga.');

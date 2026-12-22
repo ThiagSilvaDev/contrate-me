@@ -138,7 +138,7 @@
       bind:value={quickStart}
       rows={3}
       autosize
-      placeholder="Cole o link ou o texto da vaga. A conversa com a IA começa a partir daqui."
+      placeholder="Cole o texto da vaga. A conversa com a IA começa a partir daqui."
       class="max-h-60"
     />
     <div class="flex justify-end">

@@ -19,7 +19,6 @@ import { SettingsService } from './services/settings-service.js';
 import { UsageService } from './services/usage-service.js';
 import { ChatService } from './services/chat/chat-service.js';
 import { ChatTurns } from './services/chat/chat-turns.js';
-import { JobScraperService } from './services/scraper/index.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
@@ -27,14 +26,11 @@ import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
 import { registerUsageRoutes } from './routes/usage.js';
 
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i,
-  /^(?:chrome|moz)-extension:\/\/[a-z0-9-]+$/i
-];
+const ALLOWED_ORIGIN_PATTERN = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
 
 function isAllowedCorsOrigin(origin: string | undefined): boolean {
   if (!origin) return true;
-  return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
+  return ALLOWED_ORIGIN_PATTERN.test(origin);
 }
 
 /** Messages for the client errors Fastify raises itself, such as an unreadable JSON body. */
@@ -69,7 +65,6 @@ function toErrorBody(err: unknown, statusCode: number): ApiErrorBody {
 export interface BuildAppOptions {
   config?: AppConfig;
   dbHandle?: DatabaseHandle;
-  scraper?: JobScraperService;
   /** Defaults to the real providers (`AiService`). */
   ai?: AiClient;
   /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
@@ -86,7 +81,6 @@ export interface BuiltApp {
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const config = options.config ?? loadConfig();
   const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
-  const scraper = options.scraper ?? new JobScraperService();
   const usageRecorder = new AiUsageRecorder({
     db: dbHandle.db,
     logWarn: (err, msg) => app.log.warn({ err }, msg)
@@ -117,7 +111,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const applicationService = new ApplicationService({
     db: dbHandle.db,
     config,
-    scraper,
     ai,
     pdfExporter
   });

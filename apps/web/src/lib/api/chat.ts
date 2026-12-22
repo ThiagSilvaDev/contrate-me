@@ -47,7 +47,7 @@ const chatUrl = (id: string) => `/api/applications/${encodeURIComponent(id)}/cha
 export const chatApi = {
   getChat: (id: string) => request<ChatThread>(chatUrl(id), undefined, ChatThreadSchema),
 
-  /** The first message of a new application: a job URL or the posting text. */
+  /** The first message of a new application: the posting text. */
   startChat: (
     payload: ChatTurnPayload,
     onEvent: (event: ChatTurnEvent) => void,

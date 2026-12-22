@@ -6,7 +6,6 @@ import { withAiContext } from '../../services/ai/ai-context.js';
 import { AiService } from '../../services/ai/index.js';
 import { AiUsageRecorder } from '../../services/ai-usage-recorder.js';
 import { ApplicationService } from '../../services/application-service.js';
-import { JobScraperService } from '../../services/scraper/index.js';
 import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 const JOB_TEXT =
@@ -143,11 +142,10 @@ describe('AiUsageRecorder', () => {
         deepseekDefaultModel: 'deepseek-flash',
         deepseekDefaultReasoning: 'off'
       },
-      scraper: new JobScraperService(),
       ai
     });
 
-    const created = await applications.createAndAnalyze({ jobUrl: '', rawJobText: JOB_TEXT });
+    const created = await applications.createAndAnalyze({ rawJobText: JOB_TEXT });
     await recorder.flush();
 
     const rows = await listAiCallsByApplication(dbHandle.db, created.id);
