@@ -79,6 +79,48 @@ export default defineConfig(
     }
   },
 
+  // API: routes talk to services only (see apps/api/AGENTS.md).
+  {
+    files: ['apps/api/src/routes/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/repositories/**', '**/db/**', '**/generated/**', '@prisma/*', 'pg'],
+              message:
+                "Routes must not reach a repository or the database. Add a method to the route's service instead."
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  // Web: numbers and dates go through the shared pt-BR formatters.
+  {
+    files: ['apps/web/src/**/*.{ts,svelte}'],
+    ignores: [
+      'apps/web/src/lib/format.ts',
+      'apps/web/src/lib/components/ui/**',
+      'apps/web/src/__tests__/**'
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'MemberExpression[property.name=/^toLocale(Date|Time)?String$/]',
+          message: 'Use the pt-BR formatters in $lib/format.js.'
+        },
+        {
+          selector: ":matches(NewExpression, CallExpression)[callee.object.name='Intl']",
+          message: 'Use the pt-BR formatters in $lib/format.js, or add a new one there.'
+        }
+      ]
+    }
+  },
+
   // Disable formatting-related ESLint rules last
   prettier,
   svelte.configs.prettier
