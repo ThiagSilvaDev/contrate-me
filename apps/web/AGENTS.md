@@ -20,6 +20,8 @@ The web app uses Svelte 5, Vite, Tailwind CSS v4 and `shadcn-svelte` (`bits-ui` 
 - `http.ts` reports any 401 `UNAUTHENTICATED` to `session`, which opens the sign-in page and returns the person afterwards. Do not handle it in features.
 - When something personal is kept in `localStorage` or `sessionStorage`, add its key to `src/lib/private-data.ts`, so it is cleared at sign-out and when someone else signs in.
 
+- Error reports go to a third party. Send nothing in them that `src/lib/error-reporting/private-report.ts` does not list, and add new route segments there.
+
 ## Conventions
 
 - Always use the `shadcn-svelte` component when one exists for the UI you need (table, dropdown menu, sidebar, dialog, tabs, and so on). If it is not installed yet, add it from `apps/web` with `mise exec -- npx shadcn-svelte@latest add <component>` and import it from `$lib/components/ui/...`. Do not hand-roll an equivalent or use raw `bits-ui` primitives for something shadcn already wraps. Fall back to `bits-ui` or custom markup only when shadcn has no matching component, and say so in the change description.

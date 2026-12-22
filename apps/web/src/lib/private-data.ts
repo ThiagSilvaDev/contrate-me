@@ -5,7 +5,8 @@
 
 const OWNER_KEY = 'contrate-me:owner';
 const PRIVATE_LOCAL_KEYS = ['contrate-me:chat-drafts'];
-const PRIVATE_SESSION_KEYS = ['contrate-me:chat-start'];
+// The second is the random session ID of error reports, so two people never share one.
+const PRIVATE_SESSION_KEYS = ['contrate-me:chat-start', 'com.grafana.faro.session'];
 
 function withStorage(step: () => void): void {
   try {
