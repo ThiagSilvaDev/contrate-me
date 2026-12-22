@@ -1,0 +1,149 @@
+// Sends the API's logs and the metrics of the server and Postgres to Grafana Cloud.
+// Nothing else leaves: each log line is rebuilt from the fields listed here, and only the
+// metrics listed here are kept. See docs/OBSERVABILITY.md before adding to either list.
+
+logging {
+	level = "warn"
+}
+
+// ---- Logs: containers with the label `contrate-me.logs=api` ----
+
+discovery.docker "api" {
+	host = "unix:///var/run/docker.sock"
+
+	filter {
+		name   = "label"
+		values = ["contrate-me.logs=api"]
+	}
+}
+
+loki.source.docker "api" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.docker.api.targets
+	labels     = {service_name = "contrate-me-api"}
+	forward_to = [loki.process.api.receiver]
+}
+
+loki.process "api" {
+	forward_to = [loki.write.cloud.receiver]
+
+	stage.json {
+		expressions = {
+			level         = "level",
+			msg           = "msg",
+			req_id        = "reqId",
+			method        = "method",
+			route         = "route",
+			status        = "status",
+			ms            = "ms",
+			err_type      = "err.type",
+			err_code      = "err.code",
+			err_kind      = "err.kind",
+			err_status    = "err.status",
+			err_stack     = "err.stack",
+			err_cause     = "err.cause.type",
+			cause_code    = "err.cause.code",
+			ai_step       = "ai.step",
+			ai_model      = "ai.model",
+			ai_outcome    = "ai.outcome",
+			ai_attempt    = "ai.attempt",
+			ai_error      = "ai.errorKind",
+			ai_status     = "ai.httpStatus",
+			ai_retry      = "ai.retryReason",
+			ai_ms         = "ai.durationMs",
+			ai_tokens_in  = "ai.promptTokens",
+			ai_tokens_out = "ai.completionTokens",
+		}
+	}
+
+	// Text the API did not write as a log entry, such as a library's warning or a crash in
+	// Node itself, may quote anything. Only the fact that it exists is sent.
+	stage.template {
+		source   = "level"
+		template = "{{ if and .level .msg }}{{ .level }}{{ else }}unstructured{{ end }}"
+	}
+
+	stage.template {
+		source   = "line"
+		template = `{{ if eq .level "unstructured" }}msg="Withheld a line that is not a log entry; read it on the server"{{ else }}msg={{ printf "%q" .msg }}{{ if .req_id }} req_id={{ .req_id }}{{ end }}{{ if .route }} method={{ .method }} route={{ printf "%q" .route }}{{ end }}{{ if .status }} status={{ .status }} ms={{ .ms }}{{ end }}{{ if .ai_outcome }} ai_step={{ .ai_step }} ai_model={{ .ai_model }} ai_outcome={{ .ai_outcome }} ai_attempt={{ .ai_attempt }} ai_ms={{ .ai_ms }}{{ if .ai_error }} ai_error={{ .ai_error }}{{ end }}{{ if .ai_status }} ai_status={{ .ai_status }}{{ end }}{{ if .ai_retry }} ai_retry={{ .ai_retry }}{{ end }}{{ if .ai_tokens_in }} ai_tokens_in={{ .ai_tokens_in }}{{ end }}{{ if .ai_tokens_out }} ai_tokens_out={{ .ai_tokens_out }}{{ end }}{{ end }}{{ if .err_type }} err_type={{ printf "%q" .err_type }}{{ if .err_code }} err_code={{ .err_code }}{{ end }}{{ if .err_kind }} err_kind={{ .err_kind }}{{ end }}{{ if .err_status }} err_status={{ .err_status }}{{ end }}{{ if .err_cause }} err_cause={{ printf "%q" .err_cause }}{{ end }}{{ if .cause_code }} err_cause_code={{ .cause_code }}{{ end }}{{ if .err_stack }} err_stack={{ printf "%q" .err_stack }}{{ end }}{{ end }}{{ end }}`
+	}
+
+	stage.labels {
+		values = {level = ""}
+	}
+
+	stage.output {
+		source = "line"
+	}
+}
+
+loki.write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_LOGS_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_LOGS_USER")
+			password = sys.env("GRAFANA_WRITE_TOKEN")
+		}
+	}
+}
+
+// ---- Metrics: the server and Postgres ----
+
+prometheus.exporter.unix "server" {
+	rootfs_path    = "/host/root"
+	procfs_path    = "/host/proc"
+	sysfs_path     = "/host/sys"
+	udev_data_path = "/host/root/run/udev/data"
+	set_collectors = ["cpu", "meminfo", "filesystem", "loadavg", "diskstats", "stat", "vmstat"]
+
+	filesystem {
+		mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker|var/lib/containerd)($|/)"
+	}
+}
+
+prometheus.exporter.postgres "app" {
+	data_source_names        = [sys.env("POSTGRES_MONITOR_URL")]
+	disable_settings_metrics = true
+}
+
+prometheus.scrape "server" {
+	targets         = prometheus.exporter.unix.server.targets
+	scrape_interval = "60s"
+	job_name        = "server"
+	forward_to      = [prometheus.relabel.kept.receiver]
+}
+
+prometheus.scrape "postgres" {
+	targets         = prometheus.exporter.postgres.app.targets
+	scrape_interval = "60s"
+	job_name        = "postgres"
+	forward_to      = [prometheus.relabel.kept.receiver]
+}
+
+prometheus.relabel "kept" {
+	forward_to = [prometheus.remote_write.cloud.receiver]
+
+	rule {
+		source_labels = ["__name__"]
+		regex         = "up|node_cpu_seconds_total|node_load(1|5|15)|node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|node_filesystem_(avail|size)_bytes|node_disk_io_time_seconds_total|node_boot_time_seconds|node_vmstat_oom_kill|pg_up|pg_database_size_bytes|pg_stat_activity_count|pg_stat_database_(numbackends|xact_commit|xact_rollback|deadlocks|blks_hit|blks_read)"
+		action        = "keep"
+	}
+
+	// The exporters name themselves after their container or their connection address.
+	rule {
+		target_label = "instance"
+		replacement  = "contrate-me"
+	}
+}
+
+prometheus.remote_write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_METRICS_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_METRICS_USER")
+			password = sys.env("GRAFANA_WRITE_TOKEN")
+		}
+	}
+}

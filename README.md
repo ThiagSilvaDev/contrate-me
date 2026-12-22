@@ -94,6 +94,8 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM` and an HTTPS `APP_URL`. Set `TRUSTED_PROXIES` to the proxy's address, or every client will share the proxy's sign-in rate limit. Run one API process: chat turns and locks live in its memory.
 
+To monitor it with Grafana Cloud (logs, metrics, browser errors and alerts), follow [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md).
+
 To offer Google sign-in, create an OAuth client of type **Web application** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) with `<APP_URL>/api/auth/callback/google` as an authorized redirect URI, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 ## Typical workflow

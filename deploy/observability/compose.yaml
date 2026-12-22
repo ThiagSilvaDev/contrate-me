@@ -1,0 +1,44 @@
+# Grafana Alloy, which sends logs and metrics to Grafana Cloud. Run it next to the app:
+#   docker compose --env-file deploy/observability/.env -f deploy/observability/compose.yaml up -d
+# Setup and what is sent: docs/OBSERVABILITY.md
+name: contrate-me-observability
+
+services:
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command:
+      - run
+      - --disable-reporting
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      GRAFANA_LOGS_URL: ${GRAFANA_LOGS_URL:?}
+      GRAFANA_LOGS_USER: ${GRAFANA_LOGS_USER:?}
+      GRAFANA_METRICS_URL: ${GRAFANA_METRICS_URL:?}
+      GRAFANA_METRICS_USER: ${GRAFANA_METRICS_USER:?}
+      GRAFANA_WRITE_TOKEN: ${GRAFANA_WRITE_TOKEN:?}
+      POSTGRES_MONITOR_URL: ${POSTGRES_MONITOR_URL:?}
+      GOMEMLIMIT: 350MiB
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+      # Finds the API's container and reads its output. Access to this socket is access to the
+      # whole server, so Alloy opens no port.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    networks: [app]
+    mem_limit: 400m
+    logging:
+      options: { max-size: 10m, max-file: '3' }
+
+volumes:
+  alloy-data:
+
+networks:
+  # The network Postgres is on.
+  app:
+    external: true
+    name: ${APP_NETWORK:-contrate-me_default}

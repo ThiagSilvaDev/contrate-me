@@ -23,7 +23,7 @@ export default defineConfig(
 
   // Node.js and backend
   {
-    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'eslint.config.mjs'],
+    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'deploy/**/*.mjs', 'eslint.config.mjs'],
     languageOptions: {
       globals: globals.node
     }

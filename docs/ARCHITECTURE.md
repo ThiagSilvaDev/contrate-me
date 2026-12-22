@@ -64,7 +64,7 @@ Routes never reach a repository or the database: each route module receives its 
 
 External dependencies of `ApplicationService` and `ChatService` (`ai`, `pdfExporter`) are injected through interfaces (`AiClient`, `PdfExporter`), so the API test suite runs without outbound network access, LibreOffice, or an API key (only local Docker for Testcontainers Postgres).
 
-Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, details? }`. `HttpError` messages are written for the user and pass through; any other 5xx is logged with `request.log.error` and answers a generic pt-BR message, and Fastify's own client errors (unreadable JSON, oversized body) and unknown routes (`ROUTE_NOT_FOUND`) use the same shape.
+Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, details? }`. `HttpError` messages are written for the user and pass through; any other 5xx is logged with `request.log.error` (in production without the error's message, see [OBSERVABILITY.md](./OBSERVABILITY.md)) and answers a generic pt-BR message, and Fastify's own client errors (unreadable JSON, oversized body) and unknown routes (`ROUTE_NOT_FOUND`) use the same shape.
 
 ### 1.2 Repository map
 
@@ -503,7 +503,7 @@ flowchart LR
 | Third-party content | No scraping: job links are never opened and the user pastes the text (§4.1).                                                                                                                                                                                                                                                                                                                              |
 | Prompt injection    | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `instructionSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
 | Secret hygiene      | Admins get each provider key's source and a masked value; other users only whether it is set. A key stored in the database is plaintext at rest: prefer `.env`, or encrypt it before a hosted deployment.                                                                                                                                                                                                 |
-| Data egress         | Job and résumé text goes only to the API of the chosen model (DeepSeek or OpenAI), without the profile's contact fields. Sign-in also reaches the configured SMTP server and, when enabled, Google.                                                                                                                                                                                                       |
+| Data egress         | Job and résumé text goes only to the API of the chosen model (DeepSeek or OpenAI), without the profile's contact fields. Sign-in also reaches the configured SMTP server and, when enabled, Google. Logs, metrics and browser errors can go to Grafana Cloud, without personal content ([OBSERVABILITY.md](./OBSERVABILITY.md)).                                                                          |
 
 ---
 
