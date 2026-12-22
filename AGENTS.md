@@ -1,6 +1,6 @@
 # Contrate-me agent guide
 
-Contrate-me is a workbench for tailoring résumés with AI and interactive review (currently a single-user deployment, transitioning toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [the domain model](docs/DOMAIN.md) for vocabulary, the application lifecycle, and business invariants. Read the domain model before changing business rules or naming a new concept.
+Contrate-me is a workbench for tailoring résumés with AI and interactive review (invite-only and multi-user, moving toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [the domain model](docs/DOMAIN.md) for vocabulary, the application lifecycle, and business invariants. Read the domain model before changing business rules or naming a new concept.
 
 ## Workspace map
 
@@ -13,8 +13,9 @@ Contrate-me is a workbench for tailoring résumés with AI and interactive revie
 - Write all documentation (`README.md`, `docs/`, `AGENTS.md`, and code comments) in English. Keep user-facing application UI copy in Brazilian Portuguese (pt-BR).
 - Update `packages/shared/src/schemas/` first when changing HTTP or AI JSON contracts. Update the API and web consumers that use the affected contracts.
 - Use strict TypeScript and explicit `.js` extensions in relative imports of TypeScript modules.
+- Everything a person stores belongs to them alone. New data needs an owner, and a new route that takes an ID needs a case in the API isolation test (see the API guide).
 - Do not add scraping: never fetch, crawl, or capture content from job sites or other third-party pages (legal requirement). Job text is pasted by the user.
-- Keep `.env` and `data/` out of version control. `data/` contains the local database and generated Word and PDF artifacts.
+- Keep `.env` and `data/` out of version control. `data/` contains generated Word and PDF artifacts.
 
 ## Development and verification
 
@@ -26,6 +27,7 @@ Always run `node`, `npm`, and `npx` through `mise run <task>` or `mise exec -- <
 mise run install      # Install workspace dependencies
 mise run dev          # Build shared, watch it, and start both development servers
 mise run dev:fake     # Same app with a fake AI and its own database (no tokens spent)
+mise run db:migrate   # Apply pending database migrations
 mise run build        # Build all workspaces
 mise run check        # Run lint, formatting, type checks, and tests
 ```

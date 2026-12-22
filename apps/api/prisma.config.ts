@@ -10,6 +10,7 @@ const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
+  migrations: { path: 'prisma/migrations' },
   datasource: {
     url: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL
   }

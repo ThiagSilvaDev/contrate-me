@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ChatApplicationTurnInputSchema,
   ChatCompareQuerySchema,
@@ -15,18 +15,25 @@ import { openSseStream } from '../lib/sse.js';
 import { toUserError } from '../lib/user-error.js';
 import type { ChatEmit, ChatService } from '../services/chat/chat-service.js';
 import type { ChatTurns } from '../services/chat/chat-turns.js';
+import type { ForUser } from '../services/for-user.js';
+import { userOf } from './access-guard.js';
 
 /**
  * Streams a turn as server-sent events, from its start. Closing the connection only
  * stops listening: the turn goes on until it ends or is stopped.
  */
-async function streamTurn(reply: FastifyReply, turns: ChatTurns, turnId: string): Promise<void> {
-  turns.require(turnId);
+async function streamTurn(
+  reply: FastifyReply,
+  turns: ChatTurns,
+  userId: string,
+  turnId: string
+): Promise<void> {
+  turns.require(userId, turnId);
   const left = new AbortController();
   reply.raw.on('close', () => left.abort());
   const stream = openSseStream<ChatTurnEvent>(reply);
   try {
-    await turns.follow(turnId, (event) => stream.send(event), left.signal);
+    await turns.follow(userId, turnId, (event) => stream.send(event), left.signal);
   } finally {
     stream.close();
   }
@@ -34,9 +41,11 @@ async function streamTurn(reply: FastifyReply, turns: ChatTurns, turnId: string)
 
 export function registerChatRoutes(
   app: FastifyInstance,
-  chat: ChatService,
+  chatOf: ForUser<ChatService>,
   turns: ChatTurns
 ): void {
+  const chat = (request: FastifyRequest) => chatOf(userOf(request).id);
+
   /** A failure nobody foresaw still reaches the page as an event. */
   const reporting =
     (run: (emit: ChatEmit, signal: AbortSignal) => Promise<void>) =>
@@ -51,9 +60,9 @@ export function registerChatRoutes(
     };
 
   app.get<{ Params: { id: string } }>('/api/applications/:id/chat', async (request) => {
-    const activeTurnId = turns.activeFor(request.params.id);
+    const activeTurnId = turns.activeFor(userOf(request).id, request.params.id);
     return {
-      ...(await chat.getThread(request.params.id)),
+      ...(await chat(request).getThread(request.params.id)),
       ...(activeTurnId ? { activeTurnId } : {})
     };
   });
@@ -61,11 +70,11 @@ export function registerChatRoutes(
   // Follows a running turn again, from its first event.
   app.get<{ Params: { turnId: string } }>(
     '/api/chat/turns/:turnId/events',
-    async (request, reply) => streamTurn(reply, turns, request.params.turnId)
+    async (request, reply) => streamTurn(reply, turns, userOf(request).id, request.params.turnId)
   );
 
   app.post<{ Params: { turnId: string } }>('/api/chat/turns/:turnId/stop', async (request) => {
-    turns.stop(request.params.turnId);
+    turns.stop(userOf(request).id, request.params.turnId);
     return { ok: true };
   });
 
@@ -73,11 +82,13 @@ export function registerChatRoutes(
   app.post('/api/applications/chat', async (request, reply) => {
     const input = parseBodyOrThrow(ChatTurnInputSchema, request.body, 'Mensagem inválida');
     if (!input.text) throw new HttpError(400, 'Cole o link ou o texto da vaga.');
+    const userId = userOf(request).id;
     const turnId = turns.start(
-      reporting((emit, signal) => chat.startApplication(input, emit, signal)),
+      userId,
+      reporting((emit, signal) => chat(request).startApplication(input, emit, signal)),
       { id: input.turnId }
     );
-    await streamTurn(reply, turns, turnId);
+    await streamTurn(reply, turns, userId, turnId);
   });
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat', async (request, reply) => {
@@ -88,13 +99,15 @@ export function registerChatRoutes(
     );
     // Unknown applications and turns that cannot run fail as plain JSON before the stream opens.
     const { id } = request.params;
-    await chat.getThread(id);
-    await chat.assertCanRun(id, input);
+    await chat(request).getThread(id);
+    await chat(request).assertCanRun(id, input);
+    const userId = userOf(request).id;
     const turnId = turns.start(
-      reporting((emit, signal) => chat.runTurn(id, input, emit, signal)),
+      userId,
+      reporting((emit, signal) => chat(request).runTurn(id, input, emit, signal)),
       { id: input.turnId, applicationId: id }
     );
-    await streamTurn(reply, turns, turnId);
+    await streamTurn(reply, turns, userId, turnId);
   });
 
   app.patch<{ Params: { id: string } }>('/api/applications/:id/fit/focus', async (request) => {
@@ -103,14 +116,14 @@ export function registerChatRoutes(
       request.body,
       'Prioridade inválida'
     );
-    return chat.setFocus(request.params.id, input);
+    return chat(request).setFocus(request.params.id, input);
   });
 
   app.post<{ Params: { id: string } }>(
     '/api/applications/:id/chat/manual-items',
     async (request) => {
       const input = parseBodyOrThrow(ChatManualItemsInputSchema, request.body, 'Itens inválidos');
-      return chat.manualItems(request.params.id, input);
+      return chat(request).manualItems(request.params.id, input);
     }
   );
 
@@ -120,12 +133,12 @@ export function registerChatRoutes(
       request.body,
       'Versão inválida'
     );
-    return chat.restore(request.params.id, checkpointId);
+    return chat(request).restore(request.params.id, checkpointId);
   });
 
   app.post<{ Params: { id: string } }>('/api/applications/:id/chat/undo', async (request) => {
     const input = parseBodyOrThrow(ChatUndoInputSchema, request.body, 'Alteração inválida');
-    return chat.undo(request.params.id, input);
+    return chat(request).undo(request.params.id, input);
   });
 
   app.get<{ Params: { id: string } }>('/api/applications/:id/chat/compare', async (request) => {
@@ -134,14 +147,14 @@ export function registerChatRoutes(
       request.query,
       'Escolha duas versões para comparar'
     );
-    return chat.compare(request.params.id, from, to);
+    return chat(request).compare(request.params.id, from, to);
   });
 
   app.post<{ Params: { id: string } }>(
     '/api/applications/:id/chat/manual-edit',
     async (request) => {
       const input = parseBodyOrThrow(ChatManualEditInputSchema, request.body, 'Edição inválida');
-      return chat.manualEdit(request.params.id, input);
+      return chat(request).manualEdit(request.params.id, input);
     }
   );
 }

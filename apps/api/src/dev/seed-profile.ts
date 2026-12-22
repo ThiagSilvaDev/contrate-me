@@ -1,4 +1,3 @@
-import type { FastifyInstance } from 'fastify';
 import type {
   CertificationInput,
   EducationInput,
@@ -9,6 +8,7 @@ import type {
   ProjectInput,
   SkillCategoryInput
 } from '@contrate-me/shared';
+import type { ApiClient } from './sign-in.js';
 
 type Unsorted<T> = Omit<T, 'sortOrder'>;
 type WithBullets<T> = Omit<Unsorted<T>, 'bullets'> & { bullets: string[] };
@@ -211,8 +211,8 @@ const COLLECTIONS: readonly (readonly [path: string, records: object[]])[] = [
   ['/languages', LANGUAGES]
 ];
 
-/** Fills the placeholder profile with a fictional person; an existing one is left alone. */
-export async function seedProfile(app: FastifyInstance): Promise<void> {
+/** Fills the empty profile with a fictional person; an existing one is left alone. */
+export async function seedProfile(app: ApiClient): Promise<void> {
   const current = await app.inject({ method: 'GET', url: '/api/profile' });
   const { experiences, projects } = current.json() as FullProfile;
   if (experiences.length || projects.length) return;

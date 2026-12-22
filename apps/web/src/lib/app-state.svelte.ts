@@ -10,6 +10,7 @@ import {
   type SettingsResponse
 } from '@contrate-me/shared';
 import { api } from './api/index.js';
+import { session } from './session.svelte.js';
 import { evaluateProfileReadiness } from './readiness.js';
 
 class AppStateStore {
@@ -29,8 +30,13 @@ class AppStateStore {
 
   /** Providers the model needs that have no key; empty until the settings load. */
   missingKeys(model: ModelOption): AiProvider[] {
-    const keys = this.settings?.apiKeys;
-    return keys ? modelProviders(model).filter((provider) => keys[provider].source === 'none') : [];
+    const configured = this.settings?.providers;
+    return configured ? modelProviders(model).filter((provider) => !configured[provider]) : [];
+  }
+
+  /** Where a missing key can be solved: only an admin may add one. */
+  get apiKeyPath(): string {
+    return session.isAdmin ? '/settings/admin' : '/settings/ai';
   }
 
   private profileRevision = 0;

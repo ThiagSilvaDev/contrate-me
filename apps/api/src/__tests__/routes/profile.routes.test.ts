@@ -317,6 +317,6 @@ describe('Profile routes', () => {
     expect(failed.statusCode).toBe(500);
     expect(failed.json()).toEqual({ error: expect.any(String) });
     expect(failed.json().error).not.toContain('internal detail');
-    expect((await getFullProfile(ctx.db)).languages).toEqual([]);
+    expect((await getFullProfile(ctx.db, ctx.userId)).languages).toEqual([]);
   });
 });

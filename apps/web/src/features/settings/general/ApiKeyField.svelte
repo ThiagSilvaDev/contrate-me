@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Eye, EyeOff, KeyRound, Trash2 } from '@lucide/svelte';
-  import { PROVIDER_LABELS, type AiProvider, type SettingsResponse } from '@contrate-me/shared';
+  import { PROVIDER_LABELS, type AiProvider, type ApiKeyStatus } from '@contrate-me/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
   import { Label } from '$lib/components/ui/label/index.js';
@@ -9,7 +9,7 @@
   interface Props {
     provider: AiProvider;
     /** Where the key in use comes from; absent until the settings load. */
-    status: SettingsResponse['apiKeys'][AiProvider] | undefined;
+    status: ApiKeyStatus | undefined;
     /** A new key being typed; empty keeps the current one. */
     value: string;
     /** The typed key is shown in clear text. */
@@ -40,7 +40,7 @@
     {#if status}
       <span class="text-muted-foreground text-[0.8125rem]">
         {#if status.source === 'database'}
-          Salva localmente: <code class="text-foreground font-mono text-xs">{status.masked}</code>
+          Salva no app: <code class="text-foreground font-mono text-xs">{status.masked}</code>
         {:else if status.source === 'env'}
           Via <code class="font-mono text-xs">.env</code>:
           <code class="text-foreground font-mono text-xs">{status.masked}</code>

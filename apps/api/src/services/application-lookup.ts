@@ -5,9 +5,16 @@ import type { ApplicationRow } from '../repositories/application-repository.js';
 
 export const APPLICATION_NOT_FOUND_MESSAGE = 'Candidatura não encontrada';
 
-/** The stored application, or a 404 the routes pass on as is. */
-export async function requireApplicationRow(db: AppDatabase, id: string): Promise<ApplicationRow> {
-  const row = await applicationRepo.findById(db, id);
+/**
+ * The stored application, or a 404 the routes pass on as is. Someone else's application
+ * answers the same as one that does not exist.
+ */
+export async function requireApplicationRow(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<ApplicationRow> {
+  const row = await applicationRepo.findById(db, userId, id);
   if (!row) {
     throw new HttpError(404, APPLICATION_NOT_FOUND_MESSAGE);
   }

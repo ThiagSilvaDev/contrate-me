@@ -4,14 +4,21 @@ The web app uses Svelte 5, Vite, Tailwind CSS v4 and `shadcn-svelte` (`bits-ui` 
 
 ## Where changes belong
 
+- `src/Root.svelte` decides between the sign-in page and the app. `App.svelte` is only fetched for someone signed in, so its code can assume a user.
 - `src/pages/` holds route-level screens. `src/App.svelte` lazy-loads each page through `src/lib/lazy-component.svelte.ts`, so every page is its own chunk. Register a new page there the same way, and do not import a page statically.
 - Keep pages mostly layout and wiring. When a page holds a lot of logic, move its state and actions into a controller class in its feature's `state/` folder, named `*.svelte.ts` (for example, `features/chat/state/chat-session.svelte.ts`). The controller owns the `$state` and `$derived` fields and the async workflows. The page creates it, keeps DOM-only state (scroll, element refs), and passes DOM operations in through a small view interface. Controllers set up no effects of their own. The page runs `$effect`s that call controller methods, so you can unit-test a controller without mounting the page.
 - `src/features/<feature>/` holds feature-specific components and logic. Group larger features into subfolders by role. The chat feature, for example, has `state/`, `thread/`, `cards/`, `panel/` and `dialogs/`. Keep pure helpers (`*-presentation.ts`, `*-model.ts`) next to the components that use them.
-- `src/layout/` holds the app shell: the sidebar, the mobile header, page headers and the page loading state. Note: the `Sair` (logout) menu item in `src/layout/sidebar/SidebarProfileFooter.svelte` is an intentional no-op placeholder reserved for future authentication; do not remove it.
+- `src/layout/` holds the app shell: the sidebar, the mobile header, page headers and the page loading state.
 - `src/lib/components/ui/` holds generated `shadcn-svelte` primitives (`components.json`, imported via `$lib/components/ui/...`). Do not hand-edit them beyond what shadcn generates.
 - `src/lib/components/composed/` holds app-specific shared components built from those primitives (`ConfirmDialog`, `ErrorAlert`, `IconButton`, `Modal`, `ModelSelector`). Import them via `$lib/components/composed/...`.
 - `src/lib/` holds shared client state and utilities. `$lib/utils.js` provides `cn()`. `$lib/format.js` holds the pt-BR number and date formatters: use it instead of calling `toLocaleString`, `toLocaleDateString` or `toLocaleTimeString`, or creating `Intl` formatters (ESLint enforces this).
 - `src/lib/api/` is the typed API client. `request`, `postJson`, `putJson` and `patchJson` take an optional Zod response schema from `@contrate-me/shared`. In development and tests, the client validates the body against the schema and throws on a mismatch. In production, it casts the body without parsing. Pass a schema whenever one exists for the response. Error bodies are read through `ApiErrorBodySchema` into an `ApiError`. Use `openStream` for server-sent events, so that streams fail the same way as JSON requests.
+
+## Session and private data
+
+- Read the signed-in person from `session` (`src/lib/session.svelte.ts`). Hide admin screens with `session.isAdmin`; the API enforces the rule.
+- `http.ts` reports any 401 `UNAUTHENTICATED` to `session`, which opens the sign-in page and returns the person afterwards. Do not handle it in features.
+- When something personal is kept in `localStorage` or `sessionStorage`, add its key to `src/lib/private-data.ts`, so it is cleared at sign-out and when someone else signs in.
 
 ## Conventions
 

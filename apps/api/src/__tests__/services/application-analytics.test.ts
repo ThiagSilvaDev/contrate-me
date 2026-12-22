@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_PROFILE_ID } from '../../db/seed.js';
 import { insert } from '../../repositories/application-repository.js';
+import { getProfileId } from '../../repositories/profile-repository.js';
 import { applicationAnalytics } from '../../services/application-analytics.js';
 import { FIXED_TIMESTAMP } from '../fixtures.js';
 import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
@@ -41,7 +41,7 @@ describe('applicationAnalytics', () => {
     const id = `app-${++count}`;
     await insert(handle.db, {
       id,
-      profileId: DEFAULT_PROFILE_ID,
+      profileId: await getProfileId(handle.db, handle.userId),
       rawJobText: 'Vaga',
       jobAnalysisJson:
         options.jobAnalysisJson ??
@@ -66,7 +66,7 @@ describe('applicationAnalytics', () => {
   }
 
   it('returns empty analytics without applications', async () => {
-    expect(await applicationAnalytics(handle.db)).toEqual({
+    expect(await applicationAnalytics(handle.db, handle.userId)).toEqual({
       applications: [],
       assessedApplications: 0,
       requirements: [],
@@ -86,7 +86,7 @@ describe('applicationAnalytics', () => {
     await add({ seniority: 'Pleno', matchScore: null });
 
     // Most scored first; ties in pt-BR alphabetical order.
-    expect((await applicationAnalytics(handle.db)).seniorities).toEqual([
+    expect((await applicationAnalytics(handle.db, handle.userId)).seniorities).toEqual([
       { label: 'Sênior', scored: 3, average: 70 },
       { label: 'Não informada', scored: 2, average: 35 },
       { label: 'Especialista', scored: 1, average: 90 },
@@ -117,7 +117,7 @@ describe('applicationAnalytics', () => {
       ]
     });
 
-    const analytics = await applicationAnalytics(handle.db);
+    const analytics = await applicationAnalytics(handle.db, handle.userId);
     expect(analytics.assessedApplications).toBe(2);
     // Fully supported requirements are left out; labels come from the first application.
     expect([...analytics.requirements].sort((a, b) => a.label.localeCompare(b.label))).toEqual([
@@ -135,7 +135,7 @@ describe('applicationAnalytics', () => {
     await add({ plan: [requirement('Rust', 'required', 'partial')] });
     await add({});
 
-    const analytics = await applicationAnalytics(handle.db);
+    const analytics = await applicationAnalytics(handle.db, handle.userId);
     expect(analytics.assessedApplications).toBe(2);
     expect(analytics.requirements).toEqual([
       { label: 'Go', evaluated: 1, required: 1, missing: 1, partial: 0 },
@@ -146,9 +146,8 @@ describe('applicationAnalytics', () => {
   it('lists every application, most recently updated first', async () => {
     const older = await add({ updatedAt: '2026-01-01T00:00:00.000Z' });
     const newer = await add({ updatedAt: '2026-03-01T00:00:00.000Z' });
-    expect((await applicationAnalytics(handle.db)).applications.map(({ id }) => id)).toEqual([
-      newer,
-      older
-    ]);
+    expect(
+      (await applicationAnalytics(handle.db, handle.userId)).applications.map(({ id }) => id)
+    ).toEqual([newer, older]);
   });
 });

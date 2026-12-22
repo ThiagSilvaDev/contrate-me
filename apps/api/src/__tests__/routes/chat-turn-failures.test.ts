@@ -141,6 +141,7 @@ describe('A turn whose AI call fails', () => {
     const original = vi.mocked(ctx.ai.chatEdit).getMockImplementation()!;
     vi.mocked(ctx.ai.chatEdit).mockImplementationOnce(async (...args) => {
       getAiContext().onBudgetWarning?.({
+        scope: 'app',
         ratio: 0.85,
         spentMicros: 850_000,
         limitMicros: 1_000_000
@@ -172,7 +173,7 @@ describe('A turn whose AI call fails', () => {
           kind: 'error',
           code: BUDGET_EXCEEDED_CODE,
           retryable: false,
-          message: expect.stringContaining('Configurações')
+          message: BUDGET_EXCEEDED_MESSAGE
         }
       ]
     });
@@ -274,7 +275,7 @@ describe('Closing the server with a turn running', () => {
     await vi.waitFor(() => expect(ctx.ai.chatEdit).toHaveBeenCalled());
     const atClose = messagesWhenDbCloses();
 
-    await ctx.app.close();
+    await ctx.server.close();
     expect(atClose()).toEqual([expect.objectContaining({ role: 'user', status: 'interrupted' })]);
     const events = parseEvents((await request).body);
     expect(events.map(({ type }) => type)).toEqual(['message', 'status']);
@@ -285,7 +286,7 @@ describe('Closing the server with a turn running', () => {
     const atClose = messagesWhenDbCloses();
 
     let closed = false;
-    const closing = ctx.app.close().then(() => (closed = true));
+    const closing = ctx.server.close().then(() => (closed = true));
     for (let tick = 0; tick < 5; tick += 1) await new Promise((done) => setImmediate(done));
     expect(closed).toBe(false);
     expect(atClose()).toBeUndefined();

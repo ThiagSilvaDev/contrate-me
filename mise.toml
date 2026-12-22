@@ -24,10 +24,15 @@ run = "docker compose exec postgres psql -U contrate_me -d contrate_me"
 description = "Generate the Prisma client into apps/api/src/generated/prisma from schema.prisma"
 run = "npm run db:generate --workspace=@contrate-me/api"
 
-[tasks."db:push"]
-description = "Push the Prisma schema to the Postgres database"
+[tasks."db:migrate"]
+description = "Apply pending migrations to the Postgres database (add `-- --adopt` once for a database older than migrations)"
 depends = ["db:up"]
-run = "npm run db:push --workspace=@contrate-me/api"
+run = "npm run db:migrate --workspace=@contrate-me/api --"
+
+[tasks."db:migration"]
+description = "Write a new migration from the changes in schema.prisma without applying it (`-- --name what_changed`)"
+depends = ["db:up"]
+run = "npm run db:migration --workspace=@contrate-me/api --"
 
 [tasks."db:studio"]
 description = "Open Prisma Studio on the Postgres database"

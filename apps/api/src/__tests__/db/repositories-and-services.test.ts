@@ -23,6 +23,9 @@ import { KeyedMutex } from '../../lib/keyed-mutex.js';
 import { parseJobAnalysis } from '../../repositories/application-repository.js';
 import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
+/** Postgres refuses this character, so writing the bullet fails. */
+const UNSTORABLE = 'a\u0000b';
+
 describe('repositories and helpers', () => {
   let dbHandle: TestDatabaseHandle;
   let tempDir: string;
@@ -61,7 +64,7 @@ describe('repositories and helpers', () => {
 
   it('rolls back createExperience and updateExperience atomically when a bullet write fails', async () => {
     await expect(
-      createExperience(dbHandle.db, {
+      createExperience(dbHandle.db, dbHandle.userId, {
         company: 'Acme',
         role: 'Engineer',
         location: '',
@@ -70,15 +73,15 @@ describe('repositories and helpers', () => {
         isCurrent: true,
         sortOrder: 0,
         bullets: [
-          { id: 'dup-bullet', content: 'Primeiro bullet', sortOrder: 0 },
-          { id: 'dup-bullet', content: 'Bullet duplicado', sortOrder: 1 }
+          { content: 'Primeiro bullet', sortOrder: 0 },
+          { content: UNSTORABLE, sortOrder: 1 }
         ]
       })
     ).rejects.toThrow();
 
-    expect((await getFullProfile(dbHandle.db)).experiences).toHaveLength(0);
+    expect((await getFullProfile(dbHandle.db, dbHandle.userId)).experiences).toHaveLength(0);
 
-    const expId = await createExperience(dbHandle.db, {
+    const expId = await createExperience(dbHandle.db, dbHandle.userId, {
       company: 'Original Co',
       role: 'Dev',
       location: '',
@@ -90,7 +93,7 @@ describe('repositories and helpers', () => {
     });
 
     await expect(
-      updateExperience(dbHandle.db, expId, {
+      updateExperience(dbHandle.db, dbHandle.userId, expId, {
         company: 'Corrupted Co',
         role: 'Lead',
         location: '',
@@ -99,13 +102,13 @@ describe('repositories and helpers', () => {
         isCurrent: false,
         sortOrder: 0,
         bullets: [
-          { id: 'dup-update', content: 'A', sortOrder: 0 },
-          { id: 'dup-update', content: 'B', sortOrder: 1 }
+          { content: 'A', sortOrder: 0 },
+          { content: UNSTORABLE, sortOrder: 1 }
         ]
       })
     ).rejects.toThrow();
 
-    const profile = await getFullProfile(dbHandle.db);
+    const profile = await getFullProfile(dbHandle.db, dbHandle.userId);
     expect(profile.experiences).toHaveLength(1);
     expect(profile.experiences[0].company).toBe('Original Co');
     expect(profile.experiences[0].bullets).toHaveLength(1);
@@ -114,7 +117,7 @@ describe('repositories and helpers', () => {
 
   it('rolls back createProject and updateProject atomically when a bullet write fails', async () => {
     await expect(
-      createProject(dbHandle.db, {
+      createProject(dbHandle.db, dbHandle.userId, {
         name: 'Projeto Falho',
         roleOrContext: '',
         url: '',
@@ -125,15 +128,15 @@ describe('repositories and helpers', () => {
         isCurrent: true,
         sortOrder: 0,
         bullets: [
-          { id: 'dup-proj', content: 'Bullet 1', sortOrder: 0 },
-          { id: 'dup-proj', content: 'Bullet 2', sortOrder: 1 }
+          { content: 'Bullet 1', sortOrder: 0 },
+          { content: UNSTORABLE, sortOrder: 1 }
         ]
       })
     ).rejects.toThrow();
 
-    expect((await getFullProfile(dbHandle.db)).projects).toHaveLength(0);
+    expect((await getFullProfile(dbHandle.db, dbHandle.userId)).projects).toHaveLength(0);
 
-    const projId = await createProject(dbHandle.db, {
+    const projId = await createProject(dbHandle.db, dbHandle.userId, {
       name: 'Projeto Bom',
       roleOrContext: '',
       url: '',
@@ -147,7 +150,7 @@ describe('repositories and helpers', () => {
     });
 
     await expect(
-      updateProject(dbHandle.db, projId, {
+      updateProject(dbHandle.db, dbHandle.userId, projId, {
         name: 'Projeto Corrompido',
         roleOrContext: '',
         url: '',
@@ -158,13 +161,13 @@ describe('repositories and helpers', () => {
         isCurrent: false,
         sortOrder: 0,
         bullets: [
-          { id: 'dup-pb', content: 'A', sortOrder: 0 },
-          { id: 'dup-pb', content: 'B', sortOrder: 1 }
+          { content: 'A', sortOrder: 0 },
+          { content: UNSTORABLE, sortOrder: 1 }
         ]
       })
     ).rejects.toThrow();
 
-    const profile = await getFullProfile(dbHandle.db);
+    const profile = await getFullProfile(dbHandle.db, dbHandle.userId);
     expect(profile.projects).toHaveLength(1);
     expect(profile.projects[0].name).toBe('Projeto Bom');
     expect(profile.projects[0].bullets).toHaveLength(1);

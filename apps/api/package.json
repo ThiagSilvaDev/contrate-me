@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migration": "prisma migrate dev --create-only",
     "db:studio": "prisma studio",
-    "dev": "npm run db:generate && tsx watch src/index.ts",
+    "dev": "npm run db:generate && tsx watch src/dev/server.ts",
     "dev:fake": "npm run db:generate && tsx watch src/dev/index.ts",
     "build": "npm run db:generate && tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
@@ -17,12 +18,13 @@
   },
   "dependencies": {
     "@contrate-me/shared": "*",
-    "@fastify/cors": "^11.0.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "better-auth": "1.7.31",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.2",
     "fflate": "^0.8.3",
+    "nodemailer": "^11.1.0",
     "openai": "^4.91.1",
     "pg": "^8.23.1",
     "zod": "^3.24.2"
@@ -30,6 +32,7 @@
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^22.14.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "prisma": "^7.10.1",
     "testcontainers": "^12.2.3",

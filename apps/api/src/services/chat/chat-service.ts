@@ -70,15 +70,15 @@ function inputRequest({
  * `commands/`, and stores the assistant's answer with its cards. The model never
  * picks the action. Every plan change adds a checkpoint.
  *
- * The turn lock below lives in memory: the app is local-first and runs as a single
- * process, so one lock per application is enough.
+ * The turn lock (`active`) lives in memory: the app runs as a single process, so one lock
+ * per application is enough. A service works for one user; requests build one each.
  */
 export class ChatService {
-  /** Applications with a turn in flight: one turn, restore or edit at a time. */
-  private readonly active = new Set<string>();
+  private readonly active: Set<string>;
   private readonly store: PlanStore;
 
   constructor(private readonly deps: ChatServiceDeps) {
+    this.active = deps.active ?? new Set<string>();
     this.store = new PlanStore(deps);
   }
 
@@ -128,14 +128,17 @@ export class ChatService {
   /** Emits a budget warning status event at most once per turn. */
   private budgetWarningEmitter(emit: ChatEmit): (status: AiBudgetWarning) => void {
     let warned = false;
-    return ({ ratio }) => {
+    return ({ ratio, scope }) => {
       if (warned) return;
       warned = true;
       const pct = Math.min(99, Math.round(ratio * 100));
       emit({
         type: 'status',
         stage: 'budget_warning',
-        message: `Atenção: você já usou ${pct}% do orçamento mensal de IA. Ajuste o limite em Configurações.`
+        message:
+          scope === 'user'
+            ? `Atenção: você já usou ${pct}% do seu limite mensal de IA.`
+            : `Atenção: o app já usou ${pct}% do orçamento mensal de IA.`
       });
     };
   }
@@ -178,14 +181,16 @@ export class ChatService {
     const onBudgetWarning = this.budgetWarningEmitter(emit);
     let created: ApplicationDetail;
     try {
-      created = await withAiContext({ chatMessageId: userMessageId, onBudgetWarning }, () =>
-        requestSignal.run(signal, () =>
-          this.deps.applications.createAndAnalyze({
-            rawJobText: text,
-            ...(input.model ? { model: input.model } : {}),
-            ...(input.reasoning ? { reasoning: input.reasoning } : {})
-          })
-        )
+      created = await withAiContext(
+        { userId: this.deps.userId, chatMessageId: userMessageId, onBudgetWarning },
+        () =>
+          requestSignal.run(signal, () =>
+            this.deps.applications.createAndAnalyze({
+              rawJobText: text,
+              ...(input.model ? { model: input.model } : {}),
+              ...(input.reasoning ? { reasoning: input.reasoning } : {})
+            })
+          )
       );
     } catch (err) {
       if (signal.aborted) return;
@@ -314,6 +319,7 @@ export class ChatService {
       // The AI client reads the stop signal and usage identifiers from AsyncLocalStorage.
       await withAiContext(
         {
+          userId: this.deps.userId,
           applicationId: turn.applicationId,
           chatMessageId: userMessage?.id,
           onBudgetWarning: this.budgetWarningEmitter(turn.emit)

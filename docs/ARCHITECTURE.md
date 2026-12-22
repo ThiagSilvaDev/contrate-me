@@ -6,25 +6,27 @@ This document captures the architecture, key technical trade-offs, persistence m
 
 ## 1. Architectural Overview
 
-Contrate-me is an AI résumé-tailoring workbench (currently running as a single-user deployment while being re-architected toward a hosted SaaS model) split into two decoupled apps sharing a common package:
+Contrate-me is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
-2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns persistence, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns sign-in (Better Auth), persistence, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
 ```mermaid
 flowchart TB
     subgraph Web["apps/web (Svelte 5 + Vite)"]
+        LoginUI["Sign-in"]
         ProfileUI["Master Profile CRUD"]
         AppUI["Application Chat<br/>conversation + side panel (Currículo · Vaga · Histórico)"]
-        SettingsUI["Settings Modal<br/>(General · AI · Usage · Order · Skills)"]
+        SettingsUI["Settings Modal<br/>(General · AI · Usage · Order · Skills<br/>admins: People · Keys and budget)"]
         AnalyticsUI["Analytics"]
     end
 
     subgraph Api["apps/api (Fastify + TypeScript)"]
+        Guard["access guard — session, admin, same origin"]
         Routes["routes/ — thin REST + SSE handlers"]
-        Service["services — Application (+ Document, tracking),<br/>Profile, Settings, Usage, InstructionSkill, Chat"]
+        Service["services — Application (+ Document, tracking),<br/>Profile, Settings, Usage, InstructionSkill, Chat,<br/>Auth, Admin"]
         AI["ai/ — providers, prompts, budget guard,<br/>evidence guard, plan patcher, scoring"]
         Builder["resume-builder — plan → TailoredResumeData"]
         Renderer["documents/ — Word + PDF export"]
@@ -33,13 +35,15 @@ flowchart TB
         Artifacts[("data/artifacts/")]
     end
 
-    Web <-->|HTTP / SSE via /api proxy| Routes
+    Web <-->|HTTP / SSE via /api proxy| Guard
+    Guard --> Routes
     Routes --> Service
     Service --> AI
     Service --> Builder --> Renderer
     Renderer --> Writer["LibreOffice Writer"]
     Service --> Repos <--> Postgres
     Service --> Artifacts
+    Service --> Signin["SMTP server / Google"]
     AI <-->|HTTPS| DSAPI["api.deepseek.com / api.openai.com"]
     Shared[["packages/shared<br/>Zod schemas + domain helpers"]]
     Web -.-> Shared
@@ -48,15 +52,15 @@ flowchart TB
 
 ### 1.1 Layering rules (backend)
 
-| Layer        | Location             | Responsibility                                                                | Must not                        |
-| ------------ | -------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
-| Routes       | `src/routes/`        | Parse/validate input with shared Zod schemas, call a service, shape the reply | Contain business logic or SQL   |
-| Services     | `src/services/`      | Workflow, AI, and document export                                             | Know about HTTP request objects |
-| Lib          | `src/lib/`           | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE  | Import services or repositories |
-| Repositories | `src/repositories/`  | All Prisma/Postgres access, raw `FOR UPDATE` locks, row ↔ DTO mapping        | Call services or external APIs  |
-| DB           | `src/db/`, `prisma/` | `prisma/schema.prisma`, `PrismaPg` + `pg.Pool` client, transactions, seeding  | —                               |
+| Layer        | Location             | Responsibility                                                                  | Must not                        |
+| ------------ | -------------------- | ------------------------------------------------------------------------------- | ------------------------------- |
+| Routes       | `src/routes/`        | Parse/validate input with shared Zod schemas, call a service, shape the reply   | Contain business logic or SQL   |
+| Services     | `src/services/`      | Workflow, AI, and document export                                               | Know about HTTP request objects |
+| Lib          | `src/lib/`           | Framework-free helpers: `HttpError`, lenient JSON parsing, `KeyedMutex`, SSE    | Import services or repositories |
+| Repositories | `src/repositories/`  | All Prisma/Postgres access, raw `FOR UPDATE` locks, row ↔ DTO mapping          | Call services or external APIs  |
+| DB           | `src/db/`, `prisma/` | `prisma/schema.prisma`, `PrismaPg` + `pg.Pool` client, migrations, transactions | —                               |
 
-Routes never reach a repository or the database: each route module receives one service, built in `app.ts` (the composition root). `ProfileService`, `SettingsService`, `UsageService` and `InstructionSkillService` are thin wrappers over their repositories that own the 404/400 decisions; profile writes and the profile they answer with share one transaction. `ApplicationService` orchestrates the application workflow and delegates to `DocumentService` (Word/PDF generation, downloads and the startup sweep of orphan artifact files) and to the pure tracking state machine in `services/tracking.ts`. Both services share one `KeyedMutex`, so deleting an application never races a generation of its files. `AiUsageRecorder` and `AiBudgetGuard` are wired into `AiService` in `app.ts`, with `SettingsService` invalidating the budget guard cache whenever `monthlyBudgetUsd` changes.
+Routes never reach a repository or the database: each route module receives its service from `app.ts` (the composition root). Services that touch a person's data are built per request for one user (`ForUser<T> = (userId) => T`), and what must outlive a request (file locks, running chat turns, the spend cache) is shared between them. `ProfileService`, `SettingsService`, `UsageService` and `InstructionSkillService` are thin wrappers over their repositories that own the 404/400 decisions; profile writes and the profile they answer with share one transaction. `ApplicationService` orchestrates the application workflow and delegates to `DocumentService` (Word/PDF generation, downloads and the startup sweep of orphan artifact files) and to the pure tracking state machine in `services/tracking.ts`. Both services share one `KeyedMutex`, so deleting an application never races a generation of its files. `AiUsageRecorder` and `AiBudgetGuard` are wired into `AiService` in `app.ts`, with `AdminService` invalidating the budget guard cache whenever a budget or limit changes.
 
 External dependencies of `ApplicationService` and `ChatService` (`ai`, `pdfExporter`) are injected through interfaces (`AiClient`, `PdfExporter`), so the API test suite runs without outbound network access, LibreOffice, or an API key (only local Docker for Testcontainers Postgres).
 
@@ -70,7 +74,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 | `apps/api/src/services/ai`        | `ai-client` (contract), `ai-service`, `json-completion`, `provider-adapters`, `request-policy`, `ai-context`, `budget-guard`, `ai-usage`, `prompts`, `evidence-guard`, `plan-patcher`, `requirement-scoring` |
 | `apps/api/src/services/chat`      | `chat-service` (dispatcher and turn lock), `commands/`, `plan-store`, `cards`, `copy`, `conversation`, `evidence-answers`, `chat-turns`                                                                      |
 | `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                                                                                                                          |
-| `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`, `settings` (Geral, IA e chaves, Uso e orçamento, Ordem das seções, Skills de IA)                                                   |
+| `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`, `settings` (Geral, Modelo de IA, Uso de IA, Ordem das seções, Skills de IA), `admin` (Pessoas e limites, Chaves e orçamento)       |
 | `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                                                                                                            |
 
 ---
@@ -138,12 +142,25 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 - **Why**: The app has one job and a known sequence, so an open box only made the user guess what is possible and the model guess what was meant. Explicit intents replaced the earlier router call (`chatTurn`): commands need no routing call, a question can never change the résumé, and the question prompt keeps to the job, the résumé and the application. A change asked in the question field comes back as an `edit_suggestion` card that runs it as an edit with one click. The patcher and evidence guard are unchanged (ADR-06).
 - **Evidence answers**: answers given in the chat count as citable sources for this application only (`candidateAnswers`), whether written in the questions card or inside an edit request: a bullet may cite an answer about its own record, the summary and headline any answer. They reach the Master Profile only through the "Adicionar ao Perfil mestre" card (ADR-10). Question ids are never reused within an application: a question asked again keeps its id and answer, a new one gets a new id, and answers to a replaced question are refused with 409.
 
+### ADR-12: Better Auth Inside the API, Behind an Invite Check
+
+- **Decision**: Better Auth runs in the Fastify process and stores users and cookie sessions in our Postgres. People sign in with Google or a 6-digit email code; there are no passwords. An `invites` row decides who may sign in, and the check sits in the database hooks that create users and sessions, where both methods end.
+- **Why**: One process and one database, no external identity service, and sessions that end the moment access is removed.
+- **Boundaries**: only the five Better Auth endpoints the app uses are served; any other answers 404. Its rate limits are kept in Postgres. Email goes through the small `EmailSender` interface, implemented over SMTP so that no provider is built in.
+- **Production by default**: `src/index.ts` always demands the production settings. The shortcuts (codes in the terminal, a derived cookie secret, fake data) live in `src/dev/`, which is not compiled into `dist/`.
+
 ---
 
 ## 3. Data Model (PostgreSQL + Prisma ORM)
 
 ```mermaid
 erDiagram
+    users ||--o{ sessions : has
+    users ||--o{ accounts : has
+    users ||--o| profiles : owns
+    users ||--o| user_settings : has
+    users ||--o{ instruction_skills : owns
+    users ||--o{ ai_calls : spends
     profiles ||--o{ experiences : has
     experiences ||--o{ experience_bullets : has
     profiles ||--o{ educations : has
@@ -154,6 +171,26 @@ erDiagram
     profiles ||--o{ languages : has
     profiles ||--o{ applications : creates
 
+    users {
+        text id PK
+        text email UK
+        text name
+    }
+    invites {
+        text id PK
+        text email UK
+        text role
+        text limit_kind
+        float limit_usd
+        text removed_at
+    }
+    user_settings {
+        text user_id PK
+        text default_model
+        text default_reasoning
+        text section_order_json
+        text target_pages
+    }
     applications {
         text id PK
         text profile_id FK
@@ -180,6 +217,7 @@ erDiagram
     }
     instruction_skills {
         text id PK
+        text user_id FK
         text name
         text description
         text body
@@ -195,6 +233,7 @@ erDiagram
     }
     ai_calls {
         text id PK
+        text user_id FK
         text created_at
         text application_id
         text chat_message_id
@@ -220,18 +259,29 @@ erDiagram
     }
 ```
 
-- `app_settings` is a key/value table for the default model, default section order, target résumé length (`target_pages`), optional monthly AI spend cap (`monthly_budget_usd`), and optional DeepSeek and OpenAI API keys stored in the database.
+- `app_settings` is a key/value table for what admins control: the app-wide monthly AI budget, the default user limit, and optional DeepSeek and OpenAI API keys. `user_settings` holds each user's default model and thinking level, section order and target length; an empty column follows the app default.
+- `users`, `sessions`, `accounts`, `verifications` and `rate_limits` are written by Better Auth. Codes are stored hashed and Google tokens encrypted. `invites` is ours, keyed by lowercase email, and has no foreign key to `users` because an invite comes before the first sign-in.
+- Applications belong to a user through their profile. Deleting a `users` row that still owns data is refused by the database.
 - `ai_calls` records metadata for every provider call — accepted answers, retries, provider failures, and user aborts — including `attempt`, `transport_attempt`, token/cache counts, retry reasons, schema issue paths, evidence-guard rejection counts, and estimated cost in micro-dollars (`est_cost_micros`). It never stores prompt, résumé, job, or answer text. It intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be logged before the application row exists. Indexed on `(created_at)` and `(application_id, created_at)`. On startup (`onReady`), `UsageService.purgeOlderThanMonths` deletes rows older than `AI_USAGE_RETENTION_MONTHS` (default 12 months). `ai_calls` is intentionally excluded from the temporary Master Profile JSON backup/restore (`ProfileBackup`).
 - `application_messages` and `application_checkpoints` hold the chat: messages ordered by `seq` (unique per application) with JSON `cards_json` and `references_json`, `request_json` (the intent or command of a user message, so a retry repeats it), and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
 - `instruction_skills` holds imported `SKILL.md` preferences, listed by `created_at` and then by the identity column `seq`. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
-- Detailed column lists and indexes for all 15 tables live in `apps/api/prisma/schema.prisma` (the pre-launch single source of truth; profile table shapes mirror `packages/shared/src/schemas/profile.ts`).
-- Schema workflow (pre-launch): there is no `prisma/migrations/` history yet. Sync databases with `mise run db:push` (`prisma db push`), regenerate the Prisma client into `apps/api/src/generated/prisma/` with `mise run db:generate` (also wired into build, lint, typecheck, and test), and inspect data with `mise run db:studio` or `mise run db:psql`.
-- Startup: `createDatabase` connects to PostgreSQL via `pg.Pool` + `@prisma/adapter-pg` (`PrismaPg`) and runs idempotent `ensureDefaultRecords(db)` to ensure the default profile exists; reads do not repeat the check, and `createDatabase` does not run migrations at startup.
+- Detailed column lists and indexes for all 22 tables live in `apps/api/prisma/schema.prisma` (the single source of truth; profile table shapes mirror `packages/shared/src/schemas/profile.ts`).
+- Schema workflow: write a migration with `mise run db:migration -- --name what_changed` and apply pending ones with `mise run db:migrate` (`src/db/migrations.ts`, which adopts databases older than migrations only after comparing them with the baseline). Regenerate the Prisma client into `apps/api/src/generated/prisma/` with `mise run db:generate` (also wired into build, lint, typecheck, and test), and inspect data with `mise run db:studio` or `mise run db:psql`.
+- Startup: `createDatabase` connects to PostgreSQL via `pg.Pool` + `@prisma/adapter-pg` (`PrismaPg`) and refuses a database with pending migrations; it never applies them. `buildApp` then makes sure `ADMIN_EMAIL` has an admin invite, hands that account the data stored before login existed, and refuses to start while there is no admin.
 - Dates stay ISO-8601 text and JSON stays text columns, as in the earlier SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
-- `DATABASE_URL` is always a PostgreSQL connection string (`postgres://…`). The local server comes from `compose.yaml` (`mise run db:up`, `postgres:18-alpine`). `mise run dev:fake` depends on `db:up` and uses a dedicated `contrate_me_fake` database on that container (auto-created, schema pushed with `prisma db push`, seeded idempotently) with artifacts under `data/fake/artifacts/`. Back up the server with `pg_dump`.
+- `DATABASE_URL` is always a PostgreSQL connection string (`postgres://…`). The local server comes from `compose.yaml` (`mise run db:up`, `postgres:18-alpine`). `mise run dev:fake` depends on `db:up` and uses a dedicated `contrate_me_fake` database on that container (created, migrated and seeded automatically) with artifacts under `data/fake/artifacts/`. Back up the server with `pg_dump`.
 - Transactions & locks: `withTransaction(db, work)` (`src/db/transaction.ts`) wraps `PrismaClient` / `Prisma.TransactionClient` with `AsyncLocalStorage` + `Proxy`, so queries made through `db` inside `work` join the active transaction (and nested calls join the outer one) without passing a transaction object around. Row-level locks (`SELECT … FOR UPDATE`) use parameterized `db.$queryRaw` inside transactions (e.g., `findByIdForUpdate`, chat sequence locking, and profile bullet/skill appends).
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
+
+### 3.1 Access and ownership
+
+1. **Guard** (`routes/access-guard.ts`): an `onRequest` hook that covers every route. It refuses changes that do not come from `APP_URL`, then requires a session unless the route is in `PUBLIC_ROUTES`, then requires the admin role under `/api/admin/`. A new route is protected without doing anything.
+2. **Session** (`AuthService.currentUser`): the cookie must match a session, and the user's invite must still stand. Both are read on every request, so removing someone takes effect at once.
+3. **Ownership** (repositories): each query on a person's data filters by `userId`. IDs in a path or a body that belong to someone else are not found, so they answer 404.
+4. **Running work**: chat turns are kept per user, so nobody can follow or stop another person's turn, and removing someone stops theirs.
+
+`routes/isolation.routes.test.ts` calls every registered route that takes an ID as another user, and fails when a route has no case.
 
 ---
 
@@ -261,7 +311,7 @@ The chat (§4.5) runs these steps; they have no endpoints of their own. An appli
 
 `ApplicationService.generate` reports its progress as `GenerateProgressEvent` (`preparing → rendering → compiling → completed`), which the chat forwards as `status` events.
 
-Other routes: `GET/DELETE /api/applications[/:id]`, `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `GET/PUT /api/settings`, `GET /api/usage` (`from?`, `to?`, `groupBy?: model | step | application | day`; includes per-step/model `quality` metrics when `groupBy=step`), `GET /api/applications/:id/usage`, `GET/POST /api/instruction-skills`, `PATCH/DELETE /api/instruction-skills/:id`, `GET /api/health`.
+Other routes: `GET/DELETE /api/applications[/:id]`, `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `GET/PUT /api/settings` (own preferences), `GET/PUT /api/admin/settings`, `GET/POST /api/admin/invites`, `PATCH/DELETE /api/admin/invites/:id`, `GET /api/session`, `GET /api/auth/options`, `/api/auth/*`, `GET /api/usage` (`from?`, `to?`, `groupBy?: model | step | application | day`; includes per-step/model `quality` metrics when `groupBy=step`), `GET /api/applications/:id/usage`, `GET/POST /api/instruction-skills`, `PATCH/DELETE /api/instruction-skills/:id`, `GET /api/health`.
 
 ### 4.3 AI Pipeline (`apps/api/src/services/ai/`)
 
@@ -302,7 +352,7 @@ flowchart LR
 | `provider-adapters.ts`   | One `ProviderAdapter` per provider (`buildRequest`, `readAnswer`, `thinks`, `label`, `apiKeyEnv`). DeepSeek's `thinking` field, its `max` effort and `reasoning_content` are typed only there; OpenAI gets `max_completion_tokens` and no sampling settings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `request-policy.ts`      | `DEFAULT_AI_REQUEST_POLICY`, `resolveRequestPolicy`, `isRetryableTransportError`, and `transportRetryDelayMs`: per-request timeout, app-level transport retry limits and exponential backoff (honoring `retry-after-ms` / `retry-after`, capped at 60 s), and model attempts per step.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `ai-context.ts`          | `AsyncLocalStorage` store (`withAiContext`, `getAiContext`) propagating `applicationId`, `chatMessageId`, and `onBudgetWarning` across `ApplicationService` and `ChatService` without changing `AiClient` signatures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `budget-guard.ts`        | `AiBudgetGuard`: soft monthly spend cap checked before provider calls against a 30-second cache of the current UTC calendar month's spend (invalidated on `monthlyBudgetUsd` updates), firing a warning callback at ≥ 80% and throwing HTTP 402 `BUDGET_EXCEEDED` at ≥ 100%.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `budget-guard.ts`        | `AiBudgetGuard`: soft monthly caps of the user and of the whole app, checked before provider calls against a 30-second cache of the current UTC calendar month's spend, firing a warning callback at ≥ 80% and throwing HTTP 402 `BUDGET_EXCEEDED` at ≥ 100%.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `ai-usage.ts`            | `AiCallUsage`, provider token/cache normalization (`tokenUsage`), and guard rejection counters (`countRejections`); consumed by `AiUsageRecorder` (`services/ai-usage-recorder.ts`) for fire-and-forget persistence into `ai_calls`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `evidence-guard.ts`      | `projectProfile` (what the model may see) and `patchGroundedText` (what it may change).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `plan-patcher.ts`        | Patch schemas, `basePlan`, `applyPlanPatch`, skill-subset and id-selection rules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -327,10 +377,10 @@ flowchart LR
 - Every request passes `maxRetries: 0` to the OpenAI SDK and runs transport retries inside `JsonCompletion` so each HTTP attempt is recorded with its `transportAttempt` (`1`, `2`, …). Steps that think (DeepSeek with thinking on, every OpenAI step) get 6 minutes and 1 transport retry; direct steps get 2 minutes and 2 retries. Only retryable transport failures (`rate_limit`, `server`, `network`, `timeout`) retry, with exponential backoff (500 ms base) or the provider's `retry-after-ms` / `retry-after` header (capped at 60 s), aborting immediately on the turn's stop signal. `AI_TIMEOUT_MS`, `AI_THINKING_TIMEOUT_MS`, `AI_MAX_RETRIES` and `AI_MAX_ATTEMPTS` override them (`.env.example`).
 - A failed request becomes an `AiProviderError` (`lib/ai-errors.ts`) with `kind` `auth`, `quota`, `rate_limit`, `timeout`, `server`, `network` or `rejected`, classified from the SDK error class and HTTP status. `toUserError` shows the fixed pt-BR message of the kind and whether retrying can help; the provider's text stays in the log. A request the user stopped is recorded as `aborted` and passed on unchanged.
 
-**Monthly budget cap (`AiBudgetGuard`)**
+**Monthly caps (`AiBudgetGuard`)**
 
-- Before each attempt, `JsonCompletion` calls `budgetGuard.check()`. When `monthly_budget_usd` is unset (`null`), `ai_calls` is never queried. When set, the guard sums `est_cost_micros` for the current UTC calendar month and caches the total for 30 seconds (`SettingsService` calls `budgetGuard.invalidate()` whenever `monthlyBudgetUsd` changes).
-- At ≥ 80% of the cap, `onBudgetWarning` fires (read from `aiContext`, emitted at most once per chat turn as a `status` event with `stage: 'budget_warning'`). At ≥ 100%, the guard throws HTTP 402 with `code: 'BUDGET_EXCEEDED'` (`retryable: false`) before making a provider request.
+- Before each attempt, `JsonCompletion` calls `budgetGuard.check(userId)` with the user in `aiContext`; a call without one is refused. The guard checks the user's own limit, then the app-wide budget. Without a cap, `ai_calls` is not queried for it. With one, the guard sums `est_cost_micros` for the current UTC calendar month and caches the total for 30 seconds (`AdminService` clears it whenever a budget or limit changes).
+- At ≥ 80% of either cap, `onBudgetWarning` fires for the closest one (read from `aiContext`, emitted at most once per chat turn as a `status` event with `stage: 'budget_warning'`). At ≥ 100%, the guard throws HTTP 402 with `code: 'BUDGET_EXCEEDED'` (`retryable: false`) before making a provider request.
 
 **Validation & retry (`JsonCompletion.run`)**
 
@@ -395,14 +445,17 @@ flowchart LR
 
 - **Routing**: custom History-API router (`lib/router.svelte.ts`) with an unsaved-changes guard (`lib/unsaved-guard.svelte.ts`) that blocks navigation away from dirty forms.
 - **State**: Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`, `$bindable`); module-level rune stores in `lib/*.svelte.ts` (app state, theme, toasts, confirm dialogs). No legacy stores.
-- **Pages** (`src/pages/`): Home (overview with a quick start that opens the chat), Applications (history), Profile, ApplicationChat (one page for `/applications/new` and `/applications/:id`; a new chat keeps its state when it adopts the created id, and the header displays a per-application estimated cost and call count line fetched silently from `GET /api/applications/:id/usage`), Analytics, and Settings (`SettingsPage.svelte`, rendered as a ChatGPT/Claude-style dialog modal overlaid on the active background route).
-- **Features** (`src/features/`): `profile` (section editors, modals, preview), `chat` (messages and cards, the action bar with the buttons of the current step, the text field they open and the model picker, and the side panel: **Currículo** with the live preview (or the generated PDF), the latest changes tinted, a jump from a change card to the passages it touched, edits, questions and quick text fixes about a clicked passage; **Vaga** with the job analysis, requirement coverage, a new diagnosis and new questions; **Histórico** with checkpoints to restore), `applications` (history list, status menu, résumé preview), `settings` (modal tabs: **Geral**, **IA e chaves**, **Uso e orçamento**, **Ordem das seções**, **Skills de IA**), `analytics` (metrics derived client-side from application summaries). On phones the side panel opens as a bottom sheet. Typed text that was not sent stays in `localStorage` per application (`draft-store.ts`); the tab title, an optional system notification and a toast tell when a turn ends out of sight (`turn-alerts.ts`, which also maps `BUDGET_EXCEEDED` alerts to a non-retryable "Abrir Configurações" action, while `budget_warning` SSE status events raise a toast linking to Settings).
-- **Settings modal & AI usage**: Settings is opened from the sidebar profile footer dropdown (`SidebarProfileFooter.svelte`) and keeps the underlying route mounted while `/settings`, `/settings/ai`, `/settings/usage`, `/settings/section-order` (alias `/template`), and `/settings/instruction-skills` switch modal tabs:
+- **Session**: `Root.svelte` asks `GET /api/session` first and shows the sign-in page or loads the app. A 401 at any time opens the sign-in page, which returns to the same address afterwards. Signing out clears chat drafts from the browser, reloads the page so nothing stays in memory, and signs out the other tabs.
+- **Pages** (`src/pages/`): Login, Home (overview with a quick start that opens the chat), Applications (history), Profile, ApplicationChat (one page for `/applications/new` and `/applications/:id`; a new chat keeps its state when it adopts the created id, and the header displays a per-application estimated cost and call count line fetched silently from `GET /api/applications/:id/usage`), Analytics, and Settings (`SettingsPage.svelte`, rendered as a ChatGPT/Claude-style dialog modal overlaid on the active background route).
+- **Features** (`src/features/`): `profile` (section editors, modals, preview), `chat` (messages and cards, the action bar with the buttons of the current step, the text field they open and the model picker, and the side panel: **Currículo** with the live preview (or the generated PDF), the latest changes tinted, a jump from a change card to the passages it touched, edits, questions and quick text fixes about a clicked passage; **Vaga** with the job analysis, requirement coverage, a new diagnosis and new questions; **Histórico** with checkpoints to restore), `applications` (history list, status menu, résumé preview), `settings` (modal tabs: **Geral**, **Modelo de IA**, **Uso de IA**, **Ordem das seções**, **Skills de IA**), `admin` (modal tabs for admins: **Pessoas e limites**, **Chaves e orçamento**), `analytics` (metrics derived client-side from application summaries). On phones the side panel opens as a bottom sheet. Typed text that was not sent stays in `localStorage` per application (`draft-store.ts`); the tab title, an optional system notification and a toast tell when a turn ends out of sight (`turn-alerts.ts`, which also maps `BUDGET_EXCEEDED` alerts to a non-retryable action that opens Settings, while `budget_warning` SSE status events raise a toast linking to Settings).
+- **Settings modal & AI usage**: Settings is opened from the sidebar profile footer dropdown (`SidebarProfileFooter.svelte`) and keeps the underlying route mounted while `/settings`, `/settings/ai`, `/settings/usage`, `/settings/section-order` (alias `/template`), `/settings/instruction-skills` and, for admins, `/settings/people` and `/settings/admin` switch modal tabs:
   - `GeneralSettings.svelte` (**Geral**): appearance theme, target page length, and environment health checks.
-  - `AiSettings.svelte` (**IA e chaves**): default model/thinking level and per-provider API keys.
-  - `UsageSettings.svelte` (**Uso e orçamento**): current-month estimated spend, call/token/failure counts, per-model breakdown, a collapsible "Qualidade das respostas" table (loaded lazily via `GET /api/usage?groupBy=step` with per-step/model retry rate, invalid-JSON rate, and guard rejections), pricing `asOf` note, and an inline monthly USD budget cap editor with progress bar.
+  - `AiSettings.svelte` (**Modelo de IA**): default model/thinking level.
+  - `UsageSettings.svelte` (**Uso de IA**): the user's own current-month estimated spend, call/token/failure counts, per-model breakdown, a collapsible "Qualidade das respostas" table (loaded lazily via `GET /api/usage?groupBy=step` with per-step/model retry rate, invalid-JSON rate, and guard rejections), pricing `asOf` note, and progress toward their monthly limit.
   - `SectionOrderSettings.svelte` (**Ordem das seções**): default résumé section order.
   - `InstructionSkillsSettings.svelte` (**Skills de IA**): import a `.md` file or pasted text, inspect warnings, enable/disable and delete (the API also accepts a rename). New applications use the enabled skills (at most 3).
+  - `PeopleSettings.svelte` (**Pessoas e limites**): invite and remove people, roles, month spend and limits.
+  - `AdminSettings.svelte` (**Chaves e orçamento**): provider keys, app-wide budget and default user limit.
 - **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; `lib/api/usage.ts` also validates usage responses against `UsageSummarySchema` and `ApplicationUsageSummarySchema`); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
 - **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings modal.
@@ -411,22 +464,28 @@ flowchart LR
 
 ## 6. Configuration
 
-| Variable                     | Default                     | Notes                                                                                                                                         |
-| ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT` / `HOST`              | `3001` / `127.0.0.1`        | Keep loopback-only                                                                                                                            |
-| `DATABASE_URL`               | local Docker Postgres       | PostgreSQL connection string (`postgres://…`); local Docker Postgres comes from `compose.yaml` (`mise run db:up`)                             |
-| `ARTIFACTS_DIR`              | `./data/artifacts`          | Word and PDF output                                                                                                                           |
-| `DEEPSEEK_API_KEY`           | —                           | Alternatively stored via Settings (DB); never returned                                                                                        |
-| `DEEPSEEK_BASE_URL`          | `https://api.deepseek.com`  |                                                                                                                                               |
-| `DEEPSEEK_DEFAULT_MODEL`     | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`; legacy IDs map to Flash                                                                            |
-| `DEEPSEEK_DEFAULT_REASONING` | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high`                                                                                            |
-| `OPENAI_API_KEY`             | —                           | Alternatively stored via Settings (DB); never returned                                                                                        |
-| `OPENAI_BASE_URL`            | `https://api.openai.com/v1` |                                                                                                                                               |
-| `AI_TIMEOUT_MS`              | `120000`                    | Per-request timeout of direct steps                                                                                                           |
-| `AI_THINKING_TIMEOUT_MS`     | `360000`                    | Per-request timeout of thinking steps (all OpenAI steps)                                                                                      |
-| `AI_MAX_RETRIES`             | `2` direct / `1` thinking   | App-level transport retries of `rate_limit`, `server`, `network`, and `timeout` failures; `0` turns them off; thinking steps never exceed `1` |
-| `AI_MAX_ATTEMPTS`            | `2`                         | Model calls per step, counting the corrective retry                                                                                           |
-| `AI_USAGE_RETENTION_MONTHS`  | `12`                        | Months to retain `ai_calls` rows before startup cleanup purges them                                                                           |
+| Variable                                    | Default                     | Notes                                                                                                                                         |
+| ------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT` / `HOST`                             | `3001` / `127.0.0.1`        | Keep loopback-only, behind a reverse proxy                                                                                                    |
+| `ADMIN_EMAIL`                               | —                           | First admin; required until an admin exists                                                                                                   |
+| `APP_URL`                                   | `http://localhost:5173`     | Public origin of the app; HTTPS in production                                                                                                 |
+| `AUTH_SECRET`                               | —                           | Signs session cookies; required in production                                                                                                 |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | —                           | Optional Google sign-in                                                                                                                       |
+| `SMTP_URL` / `EMAIL_FROM`                   | —                           | Sends the codes; required in production                                                                                                       |
+| `TRUSTED_PROXIES`                           | —                           | Proxies allowed to report the client IP                                                                                                       |
+| `DATABASE_URL`                              | local Docker Postgres       | PostgreSQL connection string (`postgres://…`); local Docker Postgres comes from `compose.yaml` (`mise run db:up`)                             |
+| `ARTIFACTS_DIR`                             | `./data/artifacts`          | Word and PDF output                                                                                                                           |
+| `DEEPSEEK_API_KEY`                          | —                           | Alternatively stored via Settings (DB); never returned                                                                                        |
+| `DEEPSEEK_BASE_URL`                         | `https://api.deepseek.com`  |                                                                                                                                               |
+| `DEEPSEEK_DEFAULT_MODEL`                    | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`; legacy IDs map to Flash                                                                            |
+| `DEEPSEEK_DEFAULT_REASONING`                | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high`                                                                                            |
+| `OPENAI_API_KEY`                            | —                           | Alternatively stored via Settings (DB); never returned                                                                                        |
+| `OPENAI_BASE_URL`                           | `https://api.openai.com/v1` |                                                                                                                                               |
+| `AI_TIMEOUT_MS`                             | `120000`                    | Per-request timeout of direct steps                                                                                                           |
+| `AI_THINKING_TIMEOUT_MS`                    | `360000`                    | Per-request timeout of thinking steps (all OpenAI steps)                                                                                      |
+| `AI_MAX_RETRIES`                            | `2` direct / `1` thinking   | App-level transport retries of `rate_limit`, `server`, `network`, and `timeout` failures; `0` turns them off; thinking steps never exceed `1` |
+| `AI_MAX_ATTEMPTS`                           | `2`                         | Model calls per step, counting the corrective retry                                                                                           |
+| `AI_USAGE_RETENTION_MONTHS`                 | `12`                        | Months to retain `ai_calls` rows before startup cleanup purges them                                                                           |
 
 `.env` is loaded from the repo root (and by `mise`). `.env` and `data/` are never committed.
 
@@ -436,17 +495,21 @@ flowchart LR
 
 | Concern             | Control                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Network exposure    | Fastify binds to `127.0.0.1`; there is no authentication layer because the tool is single-user and local. **Do not expose it publicly.**                                                                                                                                                                                                                                                                  |
+| Network exposure    | Fastify binds to `127.0.0.1`. In production, put a reverse proxy with HTTPS in front of it, serving the web app and `/api` from one origin.                                                                                                                                                                                                                                                               |
+| Access              | Every route needs a session by default, admin routes an admin, and every record its owner (§3.1). Sign-in needs an invite, with either method (ADR-12).                                                                                                                                                                                                                                                   |
+| Cross-site requests | Session cookies are `HttpOnly`, `SameSite=Lax` and, over HTTPS, `Secure`. Requests that change something must also carry the app's own `Origin`. There is no CORS.                                                                                                                                                                                                                                        |
+| Guessing codes      | Codes are hashed, expire, and allow 3 attempts. Requests are limited per address and per IP. `X-Forwarded-For` counts only when it comes from `TRUSTED_PROXIES`, so a forged one changes nothing.                                                                                                                                                                                                         |
+| Account discovery   | Asking for a code answers the same for invited and uninvited emails, without waiting for the email to be sent.                                                                                                                                                                                                                                                                                            |
 | Third-party content | No scraping: job links are never opened and the user pastes the text (§4.1).                                                                                                                                                                                                                                                                                                                              |
 | Prompt injection    | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `instructionSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
-| Secret hygiene      | `GET /api/settings` returns each provider key's source and a masked value only. A key stored in the database is plaintext at rest — acceptable for a local single-user DB; encrypt it before any hosted deployment.                                                                                                                                                                                       |
-| Data egress         | The only outbound destination is the API of the chosen model (DeepSeek or OpenAI). Profile contact fields are not included in prompts.                                                                                                                                                                                                                                                                    |
+| Secret hygiene      | Admins get each provider key's source and a masked value; other users only whether it is set. A key stored in the database is plaintext at rest: prefer `.env`, or encrypt it before a hosted deployment.                                                                                                                                                                                                 |
+| Data egress         | Job and résumé text goes only to the API of the chosen model (DeepSeek or OpenAI), without the profile's contact fields. Sign-in also reaches the configured SMTP server and, when enabled, Google.                                                                                                                                                                                                       |
 
 ---
 
 ## 8. Testing & Quality Gates
 
-- **API** (`apps/api/src/__tests__`, Vitest, requires Docker): runs against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). Vitest `globalSetup` starts one container per run and pushes the Prisma schema once into a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. Suites are grouped by layer: `routes/` (route, usage and chat tests with fake `ai` / `pdfExporter`), `services/` (workflows, documents, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (database setup, transactions/locks, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
+- **API** (`apps/api/src/__tests__`, Vitest, requires Docker): runs against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). Vitest `globalSetup` starts one container per run and applies the migrations once to a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. Suites are grouped by layer: `routes/` (access, isolation between users, sign-in, admin, route, usage and chat tests with fake `ai` / `pdfExporter`), `services/` (workflows, documents, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (database setup, transactions/locks, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies, AI pricing/usage contracts, and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, usage API/formatting, budget alerts, analytics and UI logic.
@@ -461,5 +524,5 @@ When changing AI behavior, add a regression test for the **guard or patcher** (d
 - **New LLM provider**: for an OpenAI-compatible API, add a `ProviderAdapter` in `provider-adapters.ts`; otherwise implement `AiClient`. Either way, reuse `projectProfile`, `applyPlanPatch` and `evaluateRequirements` unchanged to keep the truthfulness guarantees.
 - **Word layout**: update the renderer styles in `services/documents/docx.ts`.
 - **New resume section**: add a key in `domain/resume-sections.ts`, a label, a template block, and builder support.
-- **Multi-profile / multi-user (SaaS transition)**: not yet implemented — the profile and template ids are currently fixed defaults and there is no authentication layer yet; adding auth, per-user tenancy, encrypted provider keys, and multi-process turn locking is part of the planned transition to SaaS.
+- **Hosted service**: people, sessions and ownership are in place (§3.1). Still missing are encryption of provider keys at rest and turn locking across processes; until then, run a single API process.
 - **Limits**: one current Word file and one last successful PDF per application; page-fit is controlled by exclusions and one automatic density step (Normal, then Compacto when the PDF passes one page), not a full layout search; the grounding guard is lexical (exact numbers, known-term matching), so paraphrases that add unlisted facts in prose are mitigated by prompts and human review, not by code.

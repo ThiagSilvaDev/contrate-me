@@ -294,10 +294,14 @@ async function queryStepQuality(
     );
 }
 
-export async function summarizeUsage(db: AppDatabase, query: UsageQuery): Promise<UsageSummary> {
+export async function summarizeUsage(
+  db: AppDatabase,
+  userId: string,
+  query: UsageQuery
+): Promise<UsageSummary> {
   const from = normalizeStartBound(query.from);
   const to = normalizeEndBound(query.to);
-  const conditions: Prisma.Sql[] = [];
+  const conditions: Prisma.Sql[] = [Prisma.sql`user_id = ${userId}`];
   if (from) conditions.push(Prisma.sql`created_at >= ${from}`);
   if (to) conditions.push(Prisma.sql`created_at <= ${to}`);
 
@@ -316,9 +320,13 @@ export async function summarizeUsage(db: AppDatabase, query: UsageQuery): Promis
 
 export async function summaryForApplication(
   db: AppDatabase,
+  userId: string,
   applicationId: string
 ): Promise<ApplicationUsageSummary> {
-  const rows = await queryGroupedRows(db, 'model', [Prisma.sql`application_id = ${applicationId}`]);
+  const rows = await queryGroupedRows(db, 'model', [
+    Prisma.sql`user_id = ${userId}`,
+    Prisma.sql`application_id = ${applicationId}`
+  ]);
   return {
     applicationId,
     totals: sumTotals(rows),
@@ -327,9 +335,10 @@ export async function summaryForApplication(
   };
 }
 
-/** Sums `est_cost_micros` for rows in `[fromIso, toIso]`. */
+/** Sums `est_cost_micros` for rows in `[fromIso, toIso]`, of one user or of everyone (null). */
 export async function sumCostMicrosInRange(
   db: AppDatabase,
+  userId: string | null,
   fromIso: string,
   toIso: string
 ): Promise<number> {
@@ -337,8 +346,26 @@ export async function sumCostMicrosInRange(
     SELECT coalesce(sum(est_cost_micros), 0) AS total
     FROM ai_calls
     WHERE created_at >= ${fromIso} AND created_at <= ${toIso}
+      ${userId === null ? Prisma.empty : Prisma.sql`AND user_id = ${userId}`}
   `);
   return Number(rows[0]?.total ?? 0);
+}
+
+/** Estimated spend per user id for rows in `[fromIso, toIso]`. */
+export async function costMicrosByUser(
+  db: AppDatabase,
+  fromIso: string,
+  toIso: string
+): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ userId: string; total: bigint | number | string }>>(
+    Prisma.sql`
+      SELECT user_id AS "userId", coalesce(sum(est_cost_micros), 0) AS total
+      FROM ai_calls
+      WHERE created_at >= ${fromIso} AND created_at <= ${toIso}
+      GROUP BY user_id
+    `
+  );
+  return new Map(rows.map(({ userId, total }) => [userId, Number(total)]));
 }
 
 /** Deletes `ai_calls` rows older than `cutoffIso` and returns how many rows were removed. */

@@ -5,6 +5,7 @@ import {
   type ChatMessage,
   type ChatMutationResult,
   type EvidenceQuestion,
+  type FullProfile,
   type PlanChange,
   type RejectedChange,
   type TailoringPlan
@@ -61,21 +62,28 @@ export function rowQuestions(row: ApplicationRow): EvidenceQuestion[] {
  * and the message that announces it, all or nothing.
  */
 export class PlanStore {
-  constructor(private readonly deps: { db: AppDatabase; applications: ApplicationService }) {}
+  constructor(
+    private readonly deps: { db: AppDatabase; userId: string; applications: ApplicationService }
+  ) {}
+
+  /** The Master Profile of the application's owner. */
+  async profile(): Promise<FullProfile> {
+    return await getFullProfile(this.deps.db, this.deps.userId);
+  }
 
   async requireRow(id: string): Promise<ApplicationRow> {
-    const row = await applicationRepo.findById(this.deps.db, id);
+    const row = await applicationRepo.findById(this.deps.db, this.deps.userId, id);
     if (!row) throw new HttpError(404, 'Candidatura não encontrada');
     return row;
   }
 
   /** Applications drafted before the chat get their current plan as the first checkpoint. */
   async ensureInitialCheckpoint(id: string): Promise<void> {
-    const { db } = this.deps;
+    const { db, userId } = this.deps;
     if (await chatRepo.latestCheckpoint(db, id)) return;
     await withTransaction(db, async () => {
       // Locked, so two requests opening the chat at once store one checkpoint, not two.
-      const row = await applicationRepo.findByIdForUpdate(db, id);
+      const row = await applicationRepo.findByIdForUpdate(db, userId, id);
       if (!row) throw new HttpError(404, 'Candidatura não encontrada');
       const plan = rowPlan(row);
       if (!plan || (await chatRepo.latestCheckpoint(db, id))) return;
@@ -94,7 +102,7 @@ export class PlanStore {
     before: TailoringPlan,
     after: TailoringPlan
   ): Promise<PlanChange[]> {
-    const profile = await getFullProfile(this.deps.db);
+    const profile = await this.profile();
     return diffPlans(
       withPlanHeadline(before, profile.basics),
       withPlanHeadline(after, profile.basics),
@@ -111,11 +119,11 @@ export class PlanStore {
     announce: (ids: { beforeCheckpointId: string | null; checkpointId: string }) => NewChatMessage,
     { save, basedOn }: StorePlanOptions = {}
   ): Promise<ChatMessage> {
-    const { db, applications } = this.deps;
+    const { db, userId, applications } = this.deps;
     const id = target.applicationId;
     const message = await withTransaction(db, async () => {
       // The row stays locked until the commit, so nothing writes between the check and the write.
-      const row = await applicationRepo.findByIdForUpdate(db, id);
+      const row = await applicationRepo.findByIdForUpdate(db, userId, id);
       if (!row) throw new HttpError(404, 'Candidatura não encontrada');
       // The AI worked on a copy: what changed in the meantime is never overwritten.
       if (basedOn !== undefined && row.tailoringPlanJson !== basedOn) {

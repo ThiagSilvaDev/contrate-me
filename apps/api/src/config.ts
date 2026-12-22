@@ -25,12 +25,47 @@ export const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.
 /** Default retention window for `ai_calls` rows before startup cleanup purges them. */
 export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
 
+/** Where the web app is served, and the origin its requests come from. */
+export const DEFAULT_APP_URL = 'http://localhost:5173';
+
+/** Shortest secret that may sign session cookies. */
+const MIN_AUTH_SECRET_LENGTH = 32;
+
+export interface GoogleConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface SmtpConfig {
+  /** `smtp://` or `smtps://` URL with the credentials. */
+  url: string;
+  /** Sender address, such as `Contrate-me <login@example.com>`. */
+  from: string;
+}
+
+/** Sign-in and access settings. */
+export interface AuthConfig {
+  /** Public origin of the app, without a trailing slash. The API is reached at `<appUrl>/api`. */
+  appUrl: string;
+  /** Signs session cookies. */
+  secret: string;
+  /** The first admin; always invited. Empty when unset. */
+  adminEmail: string;
+  /** Null hides Google sign-in. */
+  google: GoogleConfig | null;
+  /** Null when email is not configured. */
+  smtp: SmtpConfig | null;
+  /** Proxy addresses or CIDR ranges allowed to report the client's IP. */
+  trustedProxies: string[];
+}
+
 export interface AppConfig {
   port: number;
   host: string;
   /** `postgres://…` connection string for the Postgres database. */
   databaseUrl: string;
   artifactsDir: string;
+  auth: AuthConfig;
   deepseekApiKey: string;
   deepseekBaseUrl: string;
   openaiApiKey: string;
@@ -47,6 +82,56 @@ export interface AppConfig {
 function envInteger(name: string): number | undefined {
   const value = Number(process.env[name]);
   return Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+const env = (name: string): string => (process.env[name] ?? '').trim();
+
+function loadAuthConfig(): AuthConfig {
+  const clientId = env('GOOGLE_CLIENT_ID');
+  const clientSecret = env('GOOGLE_CLIENT_SECRET');
+  const smtpUrl = env('SMTP_URL');
+  const from = env('EMAIL_FROM');
+  return {
+    appUrl: (env('APP_URL') || DEFAULT_APP_URL).replace(/\/+$/, ''),
+    secret: env('AUTH_SECRET'),
+    adminEmail: env('ADMIN_EMAIL').toLowerCase(),
+    google: clientId && clientSecret ? { clientId, clientSecret } : null,
+    smtp: smtpUrl && from ? { url: smtpUrl, from } : null,
+    trustedProxies: env('TRUSTED_PROXIES')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  };
+}
+
+export function isLoopbackUrl(url: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+}
+
+/**
+ * Refuses settings that would make sign-in unsafe or impossible. The server always runs
+ * it; only the entry points in `src/dev`, which are not part of the build, skip it.
+ */
+export function assertProductionConfig({ auth }: AppConfig): void {
+  const problems: string[] = [];
+  if (!URL.canParse(auth.appUrl)) {
+    problems.push('APP_URL must be the full address of the app, such as https://app.example.com.');
+  } else {
+    const { origin, protocol } = new URL(auth.appUrl);
+    if (origin !== auth.appUrl) problems.push('APP_URL must not have a path.');
+    if (protocol !== 'https:' && !isLoopbackUrl(auth.appUrl)) {
+      problems.push('APP_URL must use https.');
+    }
+  }
+  if (auth.secret.length < MIN_AUTH_SECRET_LENGTH) {
+    problems.push(
+      `AUTH_SECRET must have at least ${MIN_AUTH_SECRET_LENGTH} characters (try \`openssl rand -base64 32\`).`
+    );
+  }
+  if (!auth.smtp) problems.push('SMTP_URL and EMAIL_FROM are required to send sign-in codes.');
+  if (problems.length > 0) {
+    throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
+  }
 }
 
 export function loadConfig(): AppConfig {
@@ -66,6 +151,7 @@ export function loadConfig(): AppConfig {
     artifactsDir: path.isAbsolute(artifactsRaw)
       ? artifactsRaw
       : path.resolve(repoRoot, artifactsRaw),
+    auth: loadAuthConfig(),
     deepseekApiKey: (process.env.DEEPSEEK_API_KEY || '').trim(),
     deepseekBaseUrl: (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(
       /\/+$/,

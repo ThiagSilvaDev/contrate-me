@@ -1,4 +1,11 @@
-export type SettingsTab = 'general' | 'ai' | 'usage' | 'section-order' | 'instruction-skills';
+export type SettingsTab =
+  | 'general'
+  | 'ai'
+  | 'usage'
+  | 'section-order'
+  | 'instruction-skills'
+  | 'people'
+  | 'admin';
 
 /** Lists of applications, each reachable at its own URL under /applications. */
 export type HistoryTab = 'preparation' | 'tracking' | 'closed' | 'attention';
@@ -83,6 +90,12 @@ function parsePath(path: string): RouteMatch {
   if (clean === '/settings/instruction-skills') {
     return { name: 'settings', tab: 'instruction-skills' };
   }
+  if (clean === '/settings/people') {
+    return { name: 'settings', tab: 'people' };
+  }
+  if (clean === '/settings/admin') {
+    return { name: 'settings', tab: 'admin' };
+  }
   if (clean === '/settings') {
     return { name: 'settings', tab: 'general' };
   }
@@ -128,6 +141,11 @@ class RouterState {
     return () => {
       this.guards.delete(guard);
     };
+  }
+
+  /** Asks about unsaved changes, for leaving the app without a navigation (sign-out). */
+  async canLeave(): Promise<boolean> {
+    return !this.checkingGuard && (await this.runGuards('/'));
   }
 
   private async runGuards(toPath: string): Promise<boolean> {

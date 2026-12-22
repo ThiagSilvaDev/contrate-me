@@ -2,9 +2,8 @@
   import { onMount } from 'svelte';
   import { Save } from '@lucide/svelte';
   import {
-    AI_PROVIDERS,
     DEFAULT_MODEL_CHOICE,
-    type AiProvider,
+    PROVIDER_LABELS,
     type ModelChoice,
     type SettingsResponse
   } from '@contrate-me/shared';
@@ -13,11 +12,10 @@
   import { Label } from '$lib/components/ui/label/index.js';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
-  import { confirmDialog } from '$lib/confirm.svelte.js';
+  import { router } from '$lib/router.svelte.js';
+  import { session } from '$lib/session.svelte.js';
   import { toast } from '$lib/toast.svelte.js';
   import { registerUnsavedGuard } from '$lib/unsaved-guard.svelte.js';
-  import ApiKeyField from './general/ApiKeyField.svelte';
-  import { API_KEY_ENV } from './general/api-keys.js';
 
   const settings = $derived(appState.settings);
   const settingsChoice = (s: SettingsResponse): ModelChoice => ({
@@ -30,16 +28,15 @@
   let defaultModel = $state<ModelChoice>(
     appState.settings ? settingsChoice(appState.settings) : DEFAULT_MODEL_CHOICE
   );
-  let apiKeyInputs = $state<Record<AiProvider, string>>({ deepseek: '', openai: '' });
-  let shownKeys = $state<Record<AiProvider, boolean>>({ deepseek: false, openai: false });
   let saving = $state(false);
+
+  const missingKeys = $derived(
+    appState.missingKeys(defaultModel.model).map((provider) => PROVIDER_LABELS[provider])
+  );
 
   const hasUnsavedChanges = $derived.by(() => {
     if (!settings) return false;
-    return (
-      !sameChoice(defaultModel, settingsChoice(settings)) ||
-      AI_PROVIDERS.some((provider) => apiKeyInputs[provider].trim())
-    );
+    return !sameChoice(defaultModel, settingsChoice(settings));
   });
 
   async function load() {
@@ -56,50 +53,21 @@
     if (settings) {
       defaultModel = settingsChoice(settings);
     }
-    apiKeyInputs = { deepseek: '', openai: '' };
-    shownKeys = { deepseek: false, openai: false };
   }
 
   async function saveSettings(event?: SubmitEvent) {
     event?.preventDefault();
     if (saving || !hasUnsavedChanges) return;
     saving = true;
-    const deepseekApiKey = apiKeyInputs.deepseek.trim();
-    const openaiApiKey = apiKeyInputs.openai.trim();
     try {
       const updated = await api.updateSettings({
         defaultModel: defaultModel.model,
-        defaultReasoning: defaultModel.reasoning,
-        ...(deepseekApiKey ? { deepseekApiKey } : {}),
-        ...(openaiApiKey ? { openaiApiKey } : {})
+        defaultReasoning: defaultModel.reasoning
       });
-      apiKeyInputs = { deepseek: '', openai: '' };
-      shownKeys = { deepseek: false, openai: false };
       appState.setSettings(updated);
       toast.success('Configurações de IA salvas!');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Falha ao salvar configurações');
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function clearSavedKey(provider: AiProvider) {
-    if (saving) return;
-    const confirmed = await confirmDialog.ask({
-      title: 'Limpar chave da API',
-      message: `Tem certeza que deseja remover a chave ${API_KEY_ENV[provider]} salva localmente no banco de dados?`,
-      confirmLabel: 'Limpar chave'
-    });
-    if (!confirmed || saving) return;
-
-    saving = true;
-    try {
-      const updated = await api.updateSettings({ clearStoredApiKey: provider });
-      appState.setSettings(updated);
-      toast.success('Chave salva localmente removida.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Falha ao remover chave');
     } finally {
       saving = false;
     }
@@ -149,29 +117,23 @@
     </p>
   </div>
 
-  <!-- API keys section -->
-  <div class="space-y-5 py-5">
-    <div>
-      <h3 class="text-foreground text-sm font-medium">Chaves de API</h3>
-      <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
-        Armazenadas apenas localmente neste computador. Deixe vazio para manter a chave atual ou
-        usar o arquivo <code class="text-foreground font-mono text-xs">.env</code>.
-      </p>
-    </div>
-
-    <div class="space-y-4">
-      {#each AI_PROVIDERS as provider (provider)}
-        <ApiKeyField
-          {provider}
-          status={settings?.apiKeys[provider]}
-          bind:value={apiKeyInputs[provider]}
-          bind:shown={shownKeys[provider]}
-          disabled={saving}
-          onClear={() => clearSavedKey(provider)}
-        />
-      {/each}
-    </div>
-  </div>
+  {#if missingKeys.length > 0}
+    <p class="text-warning py-4 text-[0.8125rem]" role="status">
+      Este modelo está sem chave da API ({missingKeys.join(' e ')}).
+      {#if session.isAdmin}
+        <a
+          href="/settings/admin"
+          class="font-medium underline underline-offset-2"
+          onclick={(event) => {
+            event.preventDefault();
+            void router.navigate('/settings/admin');
+          }}>Adicionar chave</a
+        >
+      {:else}
+        Escolha outro ou fale com quem administra o app.
+      {/if}
+    </p>
+  {/if}
 
   <!-- Footer action row -->
   <div class="flex flex-wrap items-center justify-between gap-3 pt-5">

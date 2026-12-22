@@ -12,6 +12,7 @@
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import { router } from '$lib/router.svelte.js';
+  import { session } from '$lib/session.svelte.js';
   import { toast } from '$lib/toast.svelte.js';
 
   let loading = $state(true);
@@ -32,8 +33,8 @@
       done: appState.profileReadiness.isReadyForApplications
     },
     {
-      label: 'Configure a chave da API',
-      path: '/settings/ai',
+      label: session.isAdmin ? 'Configure a chave da API' : 'Escolha um modelo de IA disponível',
+      path: appState.apiKeyPath,
       done: appState.apiKeyConfigured === true
     },
     { label: 'Crie a primeira candidatura', path: '/applications/new', done: false }

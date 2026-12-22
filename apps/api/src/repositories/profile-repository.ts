@@ -11,7 +11,6 @@ import type {
   SkillCategoryInput
 } from '@contrate-me/shared';
 import type { AppDatabase } from '../db/client.js';
-import { DEFAULT_PROFILE_ID, ensureDefaultRecords } from '../db/seed.js';
 import { withTransaction } from '../db/transaction.js';
 import { safeParseStringArray } from '../lib/json.js';
 
@@ -21,10 +20,15 @@ interface BulletInput {
   sortOrder?: number;
 }
 
-/** Keeps a client-provided id (so it stays stable across edits) and defaults order to position. */
-function toBulletRows(bullets: readonly BulletInput[]) {
+/**
+ * Keeps a client-provided id, so it stays stable across edits, only when the record already
+ * has that bullet: any other id is replaced, since it could be in use by someone else.
+ * Order defaults to position.
+ */
+function toBulletRows(bullets: readonly BulletInput[], currentIds: readonly string[] = []) {
+  const reusable = new Set(currentIds);
   return bullets.map((bullet, idx) => ({
-    id: bullet.id || crypto.randomUUID(),
+    id: bullet.id && reusable.delete(bullet.id) ? bullet.id : crypto.randomUUID(),
     content: bullet.content,
     sortOrder: bullet.sortOrder ?? idx
   }));
@@ -39,49 +43,59 @@ function toProjectColumns({ bullets: _bullets, techStack, ...fields }: ProjectIn
   };
 }
 
-async function readDefaultProfileRow(db: AppDatabase) {
-  return db.profile.findUnique({ where: { id: DEFAULT_PROFILE_ID } });
+/** Records of one user's profile. Every query by id carries it, so ids of others match nothing. */
+const ownedBy = (userId: string) => ({ profile: { userId } });
+
+/** The user's profile, created blank the first time: a sample name could reach a résumé. */
+async function ensureProfile(db: AppDatabase, userId: string) {
+  const existing = await db.profile.findUnique({ where: { userId } });
+  if (existing) return existing;
+  await db.profile.createMany({
+    data: [{ id: crypto.randomUUID(), userId, fullName: '', updatedAt: new Date().toISOString() }],
+    skipDuplicates: true
+  });
+  return await db.profile.findUniqueOrThrow({ where: { userId } });
 }
 
-export async function getFullProfile(db: AppDatabase): Promise<FullProfile> {
-  // `createDatabase` creates the default profile; this only heals a database edited by hand.
-  let profileRow = await readDefaultProfileRow(db);
-  if (!profileRow) {
-    await ensureDefaultRecords(db);
-    profileRow = (await readDefaultProfileRow(db))!;
-  }
+/** The id applications and profile records of this user hang from. */
+export async function getProfileId(db: AppDatabase, userId: string): Promise<string> {
+  return (await ensureProfile(db, userId)).id;
+}
+
+export async function getFullProfile(db: AppDatabase, userId: string): Promise<FullProfile> {
+  const profileRow = await ensureProfile(db, userId);
 
   const sectionOrder = [{ sortOrder: 'asc' }, { id: 'asc' }] as const;
 
   const expRows = await db.experience.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder],
     include: { bullets: { orderBy: [...sectionOrder] } }
   });
 
   const projRows = await db.project.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder],
     include: { bullets: { orderBy: [...sectionOrder] } }
   });
 
   const eduRows = await db.education.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder]
   });
 
   const skillRows = await db.skillCategory.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder]
   });
 
   const certRows = await db.certification.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder]
   });
 
   const langRows = await db.language.findMany({
-    where: { profileId: DEFAULT_PROFILE_ID },
+    where: { profileId: profileRow.id },
     orderBy: [...sectionOrder]
   });
 
@@ -172,9 +186,13 @@ export async function getFullProfile(db: AppDatabase): Promise<FullProfile> {
   };
 }
 
-export async function updateBasicProfile(db: AppDatabase, input: ProfileInput): Promise<void> {
+export async function updateBasicProfile(
+  db: AppDatabase,
+  userId: string,
+  input: ProfileInput
+): Promise<void> {
   await db.profile.updateMany({
-    where: { id: DEFAULT_PROFILE_ID },
+    where: { id: await getProfileId(db, userId) },
     data: {
       ...input,
       updatedAt: new Date().toISOString()
@@ -182,7 +200,11 @@ export async function updateBasicProfile(db: AppDatabase, input: ProfileInput): 
   });
 }
 
-export async function createExperience(db: AppDatabase, input: ExperienceInput): Promise<string> {
+export async function createExperience(
+  db: AppDatabase,
+  userId: string,
+  input: ExperienceInput
+): Promise<string> {
   const expId = crypto.randomUUID();
   const { bullets, ...expData } = input;
   const bulletRows = toBulletRows(bullets);
@@ -191,7 +213,7 @@ export async function createExperience(db: AppDatabase, input: ExperienceInput):
     await db.experience.create({
       data: {
         id: expId,
-        profileId: DEFAULT_PROFILE_ID,
+        profileId: await getProfileId(db, userId),
         ...expData
       }
     });
@@ -208,15 +230,22 @@ export async function createExperience(db: AppDatabase, input: ExperienceInput):
 
 export async function updateExperience(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: ExperienceInput
 ): Promise<boolean> {
   const { bullets, ...expData } = input;
-  const bulletRows = toBulletRows(bullets);
 
   return withTransaction(db, async () => {
-    const existing = await db.experience.findUnique({ where: { id }, select: { id: true } });
+    const existing = await db.experience.findFirst({
+      where: { id, ...ownedBy(userId) },
+      select: { id: true, bullets: { select: { id: true } } }
+    });
     if (!existing) return false;
+    const bulletRows = toBulletRows(
+      bullets,
+      existing.bullets.map((bullet) => bullet.id)
+    );
 
     await db.experience.update({ where: { id }, data: expData });
 
@@ -232,18 +261,26 @@ export async function updateExperience(
 }
 
 /** False when no such record exists. */
-export async function deleteExperience(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.experience.deleteMany({ where: { id } });
+export async function deleteExperience(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const result = await db.experience.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
-export async function createProject(db: AppDatabase, input: ProjectInput): Promise<string> {
+export async function createProject(
+  db: AppDatabase,
+  userId: string,
+  input: ProjectInput
+): Promise<string> {
   const projId = crypto.randomUUID();
   const bulletRows = toBulletRows(input.bullets);
 
   await withTransaction(db, async () => {
     await db.project.create({
-      data: { id: projId, profileId: DEFAULT_PROFILE_ID, ...toProjectColumns(input) }
+      data: { id: projId, profileId: await getProfileId(db, userId), ...toProjectColumns(input) }
     });
 
     if (bulletRows.length > 0) {
@@ -258,14 +295,20 @@ export async function createProject(db: AppDatabase, input: ProjectInput): Promi
 
 export async function updateProject(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: ProjectInput
 ): Promise<boolean> {
-  const bulletRows = toBulletRows(input.bullets);
-
   return withTransaction(db, async () => {
-    const existing = await db.project.findUnique({ where: { id }, select: { id: true } });
+    const existing = await db.project.findFirst({
+      where: { id, ...ownedBy(userId) },
+      select: { id: true, bullets: { select: { id: true } } }
+    });
     if (!existing) return false;
+    const bulletRows = toBulletRows(
+      input.bullets,
+      existing.bullets.map((bullet) => bullet.id)
+    );
 
     await db.project.update({ where: { id }, data: toProjectColumns(input) });
 
@@ -282,17 +325,21 @@ export async function updateProject(
 }
 
 /** False when no such record exists. */
-export async function deleteProject(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.project.deleteMany({ where: { id } });
+export async function deleteProject(db: AppDatabase, userId: string, id: string): Promise<boolean> {
+  const result = await db.project.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
-export async function createEducation(db: AppDatabase, input: EducationInput): Promise<string> {
+export async function createEducation(
+  db: AppDatabase,
+  userId: string,
+  input: EducationInput
+): Promise<string> {
   const id = crypto.randomUUID();
   await db.education.create({
     data: {
       id,
-      profileId: DEFAULT_PROFILE_ID,
+      profileId: await getProfileId(db, userId),
       ...input
     }
   });
@@ -301,28 +348,37 @@ export async function createEducation(db: AppDatabase, input: EducationInput): P
 
 export async function updateEducation(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: EducationInput
 ): Promise<boolean> {
-  const result = await db.education.updateMany({ where: { id }, data: input });
+  const result = await db.education.updateMany({
+    where: { id, ...ownedBy(userId) },
+    data: input
+  });
   return result.count > 0;
 }
 
 /** False when no such record exists. */
-export async function deleteEducation(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.education.deleteMany({ where: { id } });
+export async function deleteEducation(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const result = await db.education.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
 export async function createSkillCategory(
   db: AppDatabase,
+  userId: string,
   input: SkillCategoryInput
 ): Promise<string> {
   const id = crypto.randomUUID();
   await db.skillCategory.create({
     data: {
       id,
-      profileId: DEFAULT_PROFILE_ID,
+      profileId: await getProfileId(db, userId),
       name: input.name,
       skillsJson: JSON.stringify(input.skills),
       sortOrder: input.sortOrder
@@ -333,11 +389,12 @@ export async function createSkillCategory(
 
 export async function updateSkillCategory(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: SkillCategoryInput
 ): Promise<boolean> {
   const result = await db.skillCategory.updateMany({
-    where: { id },
+    where: { id, ...ownedBy(userId) },
     data: {
       name: input.name,
       skillsJson: JSON.stringify(input.skills),
@@ -357,13 +414,15 @@ const hasContent = (rows: Array<{ content: string }>, content: string) =>
  */
 export async function appendRecordBullet(
   db: AppDatabase,
+  userId: string,
   recordId: string,
   content: string
 ): Promise<boolean> {
   return withTransaction(db, async () => {
+    const profileId = await getProfileId(db, userId);
     // The parent row is locked, so two appends at once never take the same position or both add one text.
     const lockedExperience = await db.$queryRaw<{ id: string }[]>`
-      SELECT id FROM experiences WHERE id = ${recordId} FOR UPDATE
+      SELECT id FROM experiences WHERE id = ${recordId} AND profile_id = ${profileId} FOR UPDATE
     `;
     if (lockedExperience[0]) {
       const rows = await db.experienceBullet.findMany({
@@ -383,7 +442,7 @@ export async function appendRecordBullet(
     }
 
     const lockedProject = await db.$queryRaw<{ id: string }[]>`
-      SELECT id FROM projects WHERE id = ${recordId} FOR UPDATE
+      SELECT id FROM projects WHERE id = ${recordId} AND profile_id = ${profileId} FOR UPDATE
     `;
     if (lockedProject[0]) {
       const rows = await db.projectBullet.findMany({
@@ -412,12 +471,15 @@ export async function appendRecordBullet(
  */
 export async function appendSkill(
   db: AppDatabase,
+  userId: string,
   categoryId: string,
   skill: string
 ): Promise<boolean> {
   return withTransaction(db, async () => {
+    const profileId = await getProfileId(db, userId);
     const locked = await db.$queryRaw<{ id: string; skillsJson: string }[]>`
-      SELECT id, skills_json AS "skillsJson" FROM skill_categories WHERE id = ${categoryId} FOR UPDATE
+      SELECT id, skills_json AS "skillsJson" FROM skill_categories
+      WHERE id = ${categoryId} AND profile_id = ${profileId} FOR UPDATE
     `;
     const existing = locked[0];
     if (!existing) return false;
@@ -433,18 +495,23 @@ export async function appendSkill(
 }
 
 /** False when no such record exists. */
-export async function deleteSkillCategory(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.skillCategory.deleteMany({ where: { id } });
+export async function deleteSkillCategory(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const result = await db.skillCategory.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
 export async function reorderSkillCategories(
   db: AppDatabase,
+  userId: string,
   categoryIds: string[]
 ): Promise<boolean> {
   return withTransaction(db, async () => {
     const current = await db.skillCategory.findMany({
-      where: { profileId: DEFAULT_PROFILE_ID },
+      where: ownedBy(userId),
       select: { id: true }
     });
     const currentIds = new Set(current.map(({ id }) => id));
@@ -457,7 +524,7 @@ export async function reorderSkillCategories(
     }
     for (const [sortOrder, id] of categoryIds.entries()) {
       await db.skillCategory.updateMany({
-        where: { profileId: DEFAULT_PROFILE_ID, id },
+        where: { id, ...ownedBy(userId) },
         data: { sortOrder }
       });
     }
@@ -467,13 +534,14 @@ export async function reorderSkillCategories(
 
 export async function createCertification(
   db: AppDatabase,
+  userId: string,
   input: CertificationInput
 ): Promise<string> {
   const id = crypto.randomUUID();
   await db.certification.create({
     data: {
       id,
-      profileId: DEFAULT_PROFILE_ID,
+      profileId: await getProfileId(db, userId),
       ...input
     }
   });
@@ -482,25 +550,37 @@ export async function createCertification(
 
 export async function updateCertification(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: CertificationInput
 ): Promise<boolean> {
-  const result = await db.certification.updateMany({ where: { id }, data: input });
+  const result = await db.certification.updateMany({
+    where: { id, ...ownedBy(userId) },
+    data: input
+  });
   return result.count > 0;
 }
 
 /** False when no such record exists. */
-export async function deleteCertification(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.certification.deleteMany({ where: { id } });
+export async function deleteCertification(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const result = await db.certification.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
-export async function createLanguage(db: AppDatabase, input: LanguageInput): Promise<string> {
+export async function createLanguage(
+  db: AppDatabase,
+  userId: string,
+  input: LanguageInput
+): Promise<string> {
   const id = crypto.randomUUID();
   await db.language.create({
     data: {
       id,
-      profileId: DEFAULT_PROFILE_ID,
+      profileId: await getProfileId(db, userId),
       ...input
     }
   });
@@ -509,16 +589,24 @@ export async function createLanguage(db: AppDatabase, input: LanguageInput): Pro
 
 export async function updateLanguage(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: LanguageInput
 ): Promise<boolean> {
-  const result = await db.language.updateMany({ where: { id }, data: input });
+  const result = await db.language.updateMany({
+    where: { id, ...ownedBy(userId) },
+    data: input
+  });
   return result.count > 0;
 }
 
 /** False when no such record exists. */
-export async function deleteLanguage(db: AppDatabase, id: string): Promise<boolean> {
-  const result = await db.language.deleteMany({ where: { id } });
+export async function deleteLanguage(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const result = await db.language.deleteMany({ where: { id, ...ownedBy(userId) } });
   return result.count > 0;
 }
 
@@ -527,11 +615,11 @@ export async function deleteLanguage(db: AppDatabase, id: string): Promise<boole
  * removes every list section of the Master Profile, keeping its basics. Bullets go
  * with their experience or project through the foreign key cascade.
  */
-export async function clearProfileSections(db: AppDatabase): Promise<void> {
-  await db.experience.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
-  await db.project.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
-  await db.education.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
-  await db.skillCategory.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
-  await db.certification.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
-  await db.language.deleteMany({ where: { profileId: DEFAULT_PROFILE_ID } });
+export async function clearProfileSections(db: AppDatabase, userId: string): Promise<void> {
+  await db.experience.deleteMany({ where: ownedBy(userId) });
+  await db.project.deleteMany({ where: ownedBy(userId) });
+  await db.education.deleteMany({ where: ownedBy(userId) });
+  await db.skillCategory.deleteMany({ where: ownedBy(userId) });
+  await db.certification.deleteMany({ where: ownedBy(userId) });
+  await db.language.deleteMany({ where: ownedBy(userId) });
 }

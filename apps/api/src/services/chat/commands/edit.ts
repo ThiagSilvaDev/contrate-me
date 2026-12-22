@@ -1,7 +1,6 @@
 import { CHAT_HISTORY_WINDOW, type ChatCard } from '@contrate-me/shared';
 import { HttpError } from '../../../lib/http-error.js';
 import * as chatRepo from '../../../repositories/chat-repository.js';
-import { getFullProfile } from '../../../repositories/profile-repository.js';
 import type { ChatEditResult, ChatTurnContext } from '../../ai/index.js';
 import {
   requireJobAnalysis,
@@ -27,11 +26,11 @@ export async function turnContext(
   turn: ChatTurn,
   { text, references, userMessageId }: TurnMessage
 ): Promise<ChatTurnContext> {
-  const { db } = turn.deps;
+  const { db, userId } = turn.deps;
   const row = await turn.row();
   const messages = await chatRepo.listMessages(db, turn.applicationId);
   return {
-    profile: await getFullProfile(db),
+    profile: await turn.store.profile(),
     jobAnalysis: requireJobAnalysis(row),
     fit: rowFit(row),
     plan: rowPlan(row),
@@ -39,7 +38,7 @@ export async function turnContext(
     conversation: conversationHistory(messages, CHAT_HISTORY_WINDOW, userMessageId),
     references,
     message: text,
-    size: await sizeTarget(db, row),
+    size: await sizeTarget(db, userId, row),
     instructionSkills: rowInstructionSkills(row)
   };
 }

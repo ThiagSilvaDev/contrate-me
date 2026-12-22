@@ -1,7 +1,6 @@
 import type { EvidenceQuestion } from '@contrate-me/shared';
 import * as applicationRepo from '../../../repositories/application-repository.js';
 import * as chatRepo from '../../../repositories/chat-repository.js';
-import { getFullProfile } from '../../../repositories/profile-repository.js';
 import { basePlan } from '../../ai/index.js';
 import { requireJobAnalysis, rowFit } from '../../application-service.js';
 import { fitCard, hasCard, questionsCard } from '../cards.js';
@@ -81,14 +80,14 @@ export async function continuePipeline(turn: ChatTurn): Promise<void> {
 
 /** Writes the first draft and checkpoints it. */
 export async function draft(turn: ChatTurn): Promise<void> {
-  const { applications, db } = turn.deps;
+  const { applications } = turn.deps;
   const id = turn.applicationId;
   turn.status('drafting', STATUS.drafting);
   const basedOn = (await turn.row()).tailoringPlanJson;
   const proposal = await applications.draftProposal(id, turn.model);
   turn.check();
   const { plan } = proposal;
-  const changes = await turn.store.planChanges(id, basePlan(await getFullProfile(db)), plan);
+  const changes = await turn.store.planChanges(id, basePlan(await turn.store.profile()), plan);
   await turn.store.storePlan(
     turn,
     plan,

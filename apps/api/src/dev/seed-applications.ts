@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
 import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@contrate-me/shared';
 import type { AppDatabase, DatabaseHandle } from '../db/client.js';
+import type { ApiClient } from './sign-in.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -180,7 +180,7 @@ function jobText({ title, company, location, about, requirements }: Sample): str
  * has its conversation, versions and files; only the dates are moved into the past.
  */
 export async function seedApplications(
-  app: FastifyInstance,
+  app: ApiClient,
   { db }: DatabaseHandle,
   log: (line: string) => void = () => {}
 ): Promise<void> {

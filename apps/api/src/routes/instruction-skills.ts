@@ -1,11 +1,13 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import {
   ImportInstructionSkillInputSchema,
   UpdateInstructionSkillInputSchema
 } from '@contrate-me/shared';
 import { HttpError } from '../lib/http-error.js';
+import type { ForUser } from '../services/for-user.js';
 import type { InstructionSkillService } from '../services/instruction-skill-service.js';
+import { userOf } from './access-guard.js';
 
 /**
  * Like `parseBodyOrThrow`, but surfaces the schema's own pt-BR message (size, empty content,
@@ -26,10 +28,12 @@ function parseInstructionSkillBody<S extends z.ZodTypeAny>(
 
 export function registerInstructionSkillRoutes(
   app: FastifyInstance,
-  service: InstructionSkillService
+  skillsOf: ForUser<InstructionSkillService>
 ): void {
-  app.get('/api/instruction-skills', async () => {
-    return service.list();
+  const service = (request: FastifyRequest) => skillsOf(userOf(request).id);
+
+  app.get('/api/instruction-skills', async (request) => {
+    return service(request).list();
   });
 
   app.post('/api/instruction-skills', async (request, reply) => {
@@ -38,7 +42,7 @@ export function registerInstructionSkillRoutes(
       request.body,
       'Envie um arquivo .md ou cole o conteúdo da skill.'
     );
-    return reply.code(201).send(await service.import(input));
+    return reply.code(201).send(await service(request).import(input));
   });
 
   app.patch<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
@@ -47,11 +51,11 @@ export function registerInstructionSkillRoutes(
       request.body,
       'Dados da skill inválidos.'
     );
-    return service.update(request.params.id, input);
+    return service(request).update(request.params.id, input);
   });
 
   app.delete<{ Params: { id: string } }>('/api/instruction-skills/:id', async (request) => {
-    await service.remove(request.params.id);
+    await service(request).remove(request.params.id);
     return { ok: true };
   });
 }

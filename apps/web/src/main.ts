@@ -1,8 +1,8 @@
 import { mount } from 'svelte';
 import '@fontsource-variable/inter';
 import './app.css';
-import App from './App.svelte';
+import Root from './Root.svelte';
 
-mount(App, {
+mount(Root, {
   target: document.getElementById('app')!
 });

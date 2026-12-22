@@ -1,7 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { ensureDefaultRecords } from './seed.js';
+import { assertMigrated } from './migrations.js';
 import { scopeToTransactions } from './transaction.js';
 
 export type AppDatabase = PrismaClient;
@@ -30,7 +30,7 @@ async function closeOnFailure(step: Promise<unknown>, close: () => Promise<void>
   }
 }
 
-/** Connects to Postgres and makes sure the default profile exists. */
+/** Connects to Postgres; refuses a database with pending migrations instead of changing it. */
 export async function createDatabase(url: string): Promise<DatabaseHandle> {
   const pool = new pg.Pool({ connectionString: url });
   // An idle client that loses its connection must not crash the process.
@@ -49,7 +49,7 @@ export async function createDatabase(url: string): Promise<DatabaseHandle> {
   await closeOnFailure(
     (async () => {
       await prisma.$connect();
-      await ensureDefaultRecords(db);
+      await assertMigrated(pool);
     })(),
     close
   );

@@ -7,12 +7,13 @@ import {
   summaryForApplication,
   type NewAiCallRow
 } from '../../repositories/ai-usage-repository.js';
-import { UsageService } from '../../services/usage-service.js';
+import { purgeUsageOlderThanMonths } from '../../services/usage-service.js';
 import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 
 function callRow(overrides: Partial<NewAiCallRow> = {}): NewAiCallRow {
   return {
     id: crypto.randomUUID(),
+    userId: 'user-marina',
     createdAt: '2026-12-10T10:00:00.000Z',
     applicationId: 'app-1',
     chatMessageId: null,
@@ -117,7 +118,7 @@ describe('ai-usage-repository queries', () => {
   it('groups seeded rows by model, step, application (including unassigned), and day', async () => {
     await seed();
 
-    const byModel = await summarizeUsage(dbHandle.db, { groupBy: 'model' });
+    const byModel = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'model' });
     expect(byModel.totals).toEqual({
       calls: 4,
       failedCalls: 1,
@@ -135,21 +136,21 @@ describe('ai-usage-repository queries', () => {
       ['deepseek-flash', 3, 1000]
     ]);
 
-    const byStep = await summarizeUsage(dbHandle.db, { groupBy: 'step' });
+    const byStep = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'step' });
     expect(byStep.rows.map((r) => [r.key, r.calls, r.failedCalls])).toEqual([
       ['assessFit', 1, 0],
       ['analyzeJob', 2, 0],
       ['chatEdit', 1, 1]
     ]);
 
-    const byApp = await summarizeUsage(dbHandle.db, { groupBy: 'application' });
+    const byApp = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'application' });
     expect(byApp.rows.map((r) => [r.key, r.calls, r.abortedCalls])).toEqual([
       ['app-1', 2, 0],
       ['app-2', 1, 0],
       ['unassigned', 1, 1]
     ]);
 
-    const byDay = await summarizeUsage(dbHandle.db, { groupBy: 'day' });
+    const byDay = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'day' });
     expect(byDay.rows.map((r) => [r.key, r.calls, r.estCostMicros])).toEqual([
       ['2026-12-05', 2, 11100],
       ['2026-12-06', 2, 0]
@@ -159,7 +160,7 @@ describe('ai-usage-repository queries', () => {
   it('filters by date range and returns zero totals for an empty range', async () => {
     await seed();
 
-    const singleDay = await summarizeUsage(dbHandle.db, {
+    const singleDay = await summarizeUsage(dbHandle.db, dbHandle.userId, {
       from: '2026-12-05',
       to: '2026-12-05',
       groupBy: 'model'
@@ -167,7 +168,7 @@ describe('ai-usage-repository queries', () => {
     expect(singleDay.totals.calls).toBe(2);
     expect(singleDay.totals.estCostMicros).toBe(11100);
 
-    const empty = await summarizeUsage(dbHandle.db, {
+    const empty = await summarizeUsage(dbHandle.db, dbHandle.userId, {
       from: '2026-11-01',
       to: '2026-11-30',
       groupBy: 'model'
@@ -190,14 +191,14 @@ describe('ai-usage-repository queries', () => {
   it('summarizes usage for a single application', async () => {
     await seed();
 
-    const app1 = await summaryForApplication(dbHandle.db, 'app-1');
+    const app1 = await summaryForApplication(dbHandle.db, dbHandle.userId, 'app-1');
     expect(app1.applicationId).toBe('app-1');
     expect(app1.totals.calls).toBe(2);
     expect(app1.totals.estCostMicros).toBe(11100);
     expect(app1.totals.estCostUsd).toBe(0.0111);
     expect(app1.rows).toHaveLength(2);
 
-    const missing = await summaryForApplication(dbHandle.db, 'app-none');
+    const missing = await summaryForApplication(dbHandle.db, dbHandle.userId, 'app-none');
     expect(missing.totals.calls).toBe(0);
     expect(missing.rows).toEqual([]);
   });
@@ -240,7 +241,7 @@ describe('ai-usage-repository queries', () => {
       })
     );
 
-    const byStep = await summarizeUsage(dbHandle.db, { groupBy: 'step' });
+    const byStep = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'step' });
     expect(byStep.quality).toEqual([
       {
         step: 'chatEdit',
@@ -273,15 +274,20 @@ describe('ai-usage-repository queries', () => {
       callRow({ id: 'keep-2', createdAt: '2026-12-19T10:00:00.000Z' })
     );
 
-    const service = new UsageService(dbHandle.db);
-    const purged = await service.purgeOlderThanMonths(12, new Date('2026-12-19T12:00:00.000Z'));
+    const purged = await purgeUsageOlderThanMonths(
+      dbHandle.db,
+      12,
+      new Date('2026-12-19T12:00:00.000Z')
+    );
     expect(purged).toBe(2);
 
-    const remaining = await summarizeUsage(dbHandle.db, { groupBy: 'model' });
+    const remaining = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'model' });
     expect(remaining.totals.calls).toBe(2);
 
     // Direct repository helper removes everything strictly before cutoffIso.
     expect(await deleteAiCallsOlderThan(dbHandle.db, '2026-01-01T00:00:00.000Z')).toBe(1);
-    expect((await summarizeUsage(dbHandle.db, { groupBy: 'model' })).totals.calls).toBe(1);
+    expect(
+      (await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'model' })).totals.calls
+    ).toBe(1);
   });
 });

@@ -1,7 +1,10 @@
 import { buildApp } from './app.js';
+import { assertProductionConfig, loadConfig } from './config.js';
 
 async function main(): Promise<void> {
-  const { app, config } = await buildApp({ logger: true });
+  const config = loadConfig();
+  assertProductionConfig(config);
+  const { app } = await buildApp({ config, logger: true });
 
   const shutdown = async () => {
     await app.close();

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   AddEvidenceAnswerInputSchema,
   ApplicationTrackingInputSchema,
@@ -6,14 +6,21 @@ import {
 } from '@contrate-me/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ApplicationService } from '../services/application-service.js';
+import type { ForUser } from '../services/for-user.js';
+import { userOf } from './access-guard.js';
 
-export function registerApplicationRoutes(app: FastifyInstance, service: ApplicationService): void {
-  app.get('/api/applications', async () => {
-    return service.list();
+export function registerApplicationRoutes(
+  app: FastifyInstance,
+  applicationsOf: ForUser<ApplicationService>
+): void {
+  const service = (request: FastifyRequest) => applicationsOf(userOf(request).id);
+
+  app.get('/api/applications', async (request) => {
+    return service(request).list();
   });
 
-  app.get('/api/applications/analytics', async () => {
-    return service.analytics();
+  app.get('/api/applications/analytics', async (request) => {
+    return service(request).analytics();
   });
 
   app.patch<{ Params: { id: string } }>('/api/applications/:id/tracking', async (request) => {
@@ -22,15 +29,15 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
       request.body,
       'Situação inválida'
     );
-    return service.updateTracking(request.params.id, status);
+    return service(request).updateTracking(request.params.id, status);
   });
 
   app.get<{ Params: { id: string } }>('/api/applications/:id', async (request) => {
-    return service.getById(request.params.id);
+    return service(request).getById(request.params.id);
   });
 
   app.delete<{ Params: { id: string } }>('/api/applications/:id', async (request) => {
-    await service.deleteById(request.params.id);
+    await service(request).deleteById(request.params.id);
     return { ok: true };
   });
 
@@ -42,7 +49,7 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
       );
       return instructionSkillLimit?.message ?? 'Dados inválidos';
     });
-    const created = await service.createAndAnalyze(input);
+    const created = await service(request).createAndAnalyze(input);
     return reply.code(201).send(created);
   });
 
@@ -55,14 +62,18 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
         request.body,
         'Texto inválido para o perfil'
       );
-      return service.addEvidenceAnswer(request.params.id, request.params.questionId, input);
+      return service(request).addEvidenceAnswer(
+        request.params.id,
+        request.params.questionId,
+        input
+      );
     }
   );
 
   app.get<{ Params: { id: string } }>(
     '/api/applications/:id/download/docx',
     async (request, reply) => {
-      const { fileName, buffer } = await service.getDocxDownload(request.params.id);
+      const { fileName, buffer } = await service(request).getDocxDownload(request.params.id);
       return reply
         .header(
           'Content-Type',
@@ -77,7 +88,7 @@ export function registerApplicationRoutes(app: FastifyInstance, service: Applica
   app.get<{ Params: { id: string }; Querystring: { inline?: string } }>(
     '/api/applications/:id/download/pdf',
     async (request, reply) => {
-      const { fileName, buffer } = await service.getPdfDownload(request.params.id);
+      const { fileName, buffer } = await service(request).getPdfDownload(request.params.id);
       const disposition = request.query.inline === '1' ? 'inline' : 'attachment';
 
       return reply

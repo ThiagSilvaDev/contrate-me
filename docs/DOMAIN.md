@@ -10,7 +10,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 
 | Term                           | Meaning                                                                                                                                                                                                                       |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). There is exactly one.                                                    |
+| **Master Profile**             | The single, structured source of truth about the candidate (identity, summary, experiences, projects, education, skills, certifications, languages). Each user has exactly one.                                               |
 | **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                                              |
 | **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                                                          |
 | **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                                             |
@@ -32,7 +32,11 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Artifact**                   | The generated PDF stored on disk at `data/artifacts/<application-id>.pdf`.                                                                                                                                                    |
 | **Instruction Skill**          | A writing preference imported from a `SKILL.md` file ("Skills de IA" in the UI). It shapes tone, emphasis and format only; unrelated to résumé skills or Skill Categories.                                                    |
 | **AI Call**                    | Metadata recorded for one provider HTTP request (step, model, attempt, transport attempt, outcome, token counts, retry/rejection reasons, estimated cost in micro-dollars). Never stores prompt, résumé, job, or answer text. |
-| **Monthly AI Budget**          | Optional user-configured monthly spend cap in USD (`monthlyBudgetUsd`), evaluated against estimated spend in the current UTC calendar month. Warns at 80% and blocks new calls at 100%.                                       |
+| **Monthly AI Budget**          | Optional monthly spend cap in USD for the whole app (`monthlyBudgetUsd`), set by an admin and evaluated against estimated spend in the current UTC calendar month. Warns at 80% and blocks new calls at 100%.                 |
+| **User Limit**                 | Monthly AI spend cap in USD of one user: the default (`defaultUserLimitUsd`), an amount of their own, or none. Behaves like the Monthly AI Budget.                                                                            |
+| **User**                       | Someone who signed in at least once. Owns one Master Profile and everything made from it.                                                                                                                                     |
+| **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`.                                                                                           |
+| **Admin / Member**             | The two roles. An admin also manages invites, limits, provider keys and the app budget.                                                                                                                                       |
 
 ---
 
@@ -120,7 +124,7 @@ Rules:
 - Dates are free-form short strings (≤ 40 chars) formatted by `formatPeriod(start, end, { isCurrent })`; `isCurrent` overrides `endDate`.
 - Ordering inside a collection is controlled by `sortOrder`.
 - Skill categories without skills are dropped from AI input and from rendered output.
-- Currently there is **one** profile (`DEFAULT_PROFILE_ID`) and **one** default template (`DEFAULT_TEMPLATE_ID`), created by `ensureDefaultRecords`; per-user profiles and tenancy are part of the planned transition to SaaS.
+- Each user has one profile, created empty the first time it is needed. It never holds sample text, and documents cannot be generated until it has a name.
 
 ### 2.2 Application (aggregate root of the tailoring workflow)
 
@@ -329,10 +333,11 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.7 Settings
 
+- Two levels: **preferences** belong to each user (`defaultModel`, `defaultReasoning`, `defaultSectionOrder`, `targetPages`; an unset one follows the app default) and **app settings** belong to the admins (provider keys, `monthlyBudgetUsd`, `defaultUserLimitUsd`).
 - `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
-- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. `apiKeys` reports each source as `database | env | none` and a masked value; the key itself is never returned.
+- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. Admins see each source as `database | env | none` and a masked value; other users see only whether a key is set. The key itself is never returned.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
-- `monthlyBudgetUsd` is an optional positive USD cap up to `10 000` (or `null` for no limit), persisted in `app_settings` (`monthly_budget_usd`). Updating it immediately clears the in-memory budget cache.
+- `monthlyBudgetUsd` (the whole app) and `defaultUserLimitUsd` (each user without a limit of their own) are positive USD caps up to `10 000`, or `null` for no limit. Changing one clears the in-memory spend cache at once.
 
 ### 4.8 Instruction skills
 
@@ -347,7 +352,18 @@ The materialized content includes edits made for this application. A successful 
 - **No content stored**: `ai_calls` records only operational metadata, token counts, retry/rejection diagnostics, and estimated cost. Prompt, résumé, job, and answer text are never written to usage records.
 - **Non-blocking recording**: usage persistence is fire-and-forget; an insert error is logged as a warning and never fails or delays an AI step. In-flight writes are flushed during graceful shutdown.
 - **Retry accounting**: each HTTP attempt to a provider is recorded separately (`attempt` for corrective/improvement retries; `transportAttempt` for app-level transport retries of `rate_limit`, `server`, `network`, or `timeout` errors).
-- **Soft monthly budget cap**: checked before each provider attempt against the current UTC calendar month's summed `estCostMicros` (cached for 30 seconds; when no budget is configured, `ai_calls` is not queried). At ≥ 80% of the cap, a warning is emitted at most once per chat turn (`budget_warning`). At ≥ 100%, new provider calls are rejected with HTTP 402 `BUDGET_EXCEEDED` (`retryable: false`) until the user raises or removes the limit in Settings. Because recording is asynchronous and spend totals are cached for up to 30 seconds, the cap is soft and concurrent or closely spaced calls may slightly exceed it.
+- **Two caps**: the user's own monthly limit and the app-wide budget. Both work the same way, and the first one reached blocks. A user's limit is the default, an amount of their own, or none. Spend counts toward the user even after the application is deleted.
+- **Soft monthly caps**: checked before each provider attempt against the current UTC calendar month's summed `estCostMicros` (of that user, or of everyone; cached for 30 seconds; without a cap, `ai_calls` is not queried). At ≥ 80% of the cap, a warning is emitted at most once per chat turn (`budget_warning`). At ≥ 100%, new provider calls are rejected with HTTP 402 `BUDGET_EXCEEDED` (`retryable: false`) until an admin raises or removes the cap, or the next UTC month starts. Because recording is asynchronous and spend totals are cached for up to 30 seconds, the cap is soft and concurrent or closely spaced calls may slightly exceed it.
+
+### 4.10 Access and ownership
+
+- **Invite-only**: an email can sign in, by Google or by code, only while it has an invite that was not removed. Neither method can create an account otherwise. Someone uninvited who asks for a code gets the same answer as anyone, but no email.
+- **Codes**: 6 digits, valid for 5 minutes, 3 attempts each. An address receives at most 5 every 15 minutes, and sign-in requests are also limited by IP.
+- **Sessions** last 7 days and are renewed while in use. The invite is checked again on every request.
+- **Removing someone** ends their sessions and running chat turns at once and keeps their data. Inviting the same email again gives back the data and the limit they had.
+- **Admins** manage invites, roles, limits, provider keys and the app budget. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
+- **Ownership**: profile, applications (with their chat, versions and files), instruction skills, preferences and AI usage belong to one user. For anyone else they do not exist: reads and changes answer 404.
+- **Data from before login** belongs to the `ADMIN_EMAIL` account, which starts without a personal limit.
 
 ---
 
@@ -375,19 +391,22 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 
 ## 7. Glossary of Invariant Owners
 
-| Invariant                         | Enforced in                                                                            |
-| --------------------------------- | -------------------------------------------------------------------------------------- |
-| Schema/contract validity          | `packages/shared/src/schemas/*`, `parseModelJson` and `JsonCompletion` (Zod + 1 retry) |
-| Evidence, number & term grounding | `apps/api/src/services/ai/evidence-guard.ts`                                           |
-| Skill subset, id validity         | `apps/api/src/services/ai/plan-patcher.ts`                                             |
-| Evidence question id validity     | `apps/api/src/services/ai/evidence-questions.ts`                                       |
-| Score & gap derivation            | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
-| Text resolution                   | `packages/shared/src/domain/proposal.ts`                                               |
-| Plan → resume materialization     | `packages/shared/src/domain/resume-builder.ts`                                         |
-| Pasted-text-only policy           | `assertJobText` in `apps/api/src/services/application-service.ts`                      |
-| SKILL.md parsing & limits         | `packages/shared/src/domain/skill-markdown.ts`                                         |
-| Skill selection & snapshot        | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |
-| AI cost estimation & pricing      | `packages/shared/src/domain/ai-pricing.ts` (`MODEL_PRICING`, `estimateCostMicros`)     |
-| AI usage contracts & queries      | `packages/shared/src/schemas/ai-usage.ts`                                              |
-| Non-blocking AI call persistence  | `apps/api/src/services/ai-usage-recorder.ts`                                           |
-| Monthly AI budget enforcement     | `apps/api/src/services/ai/budget-guard.ts`                                             |
+| Invariant                             | Enforced in                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| Schema/contract validity              | `packages/shared/src/schemas/*`, `parseModelJson` and `JsonCompletion` (Zod + 1 retry) |
+| Evidence, number & term grounding     | `apps/api/src/services/ai/evidence-guard.ts`                                           |
+| Skill subset, id validity             | `apps/api/src/services/ai/plan-patcher.ts`                                             |
+| Evidence question id validity         | `apps/api/src/services/ai/evidence-questions.ts`                                       |
+| Score & gap derivation                | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
+| Text resolution                       | `packages/shared/src/domain/proposal.ts`                                               |
+| Plan → resume materialization         | `packages/shared/src/domain/resume-builder.ts`                                         |
+| Pasted-text-only policy               | `assertJobText` in `apps/api/src/services/application-service.ts`                      |
+| SKILL.md parsing & limits             | `packages/shared/src/domain/skill-markdown.ts`                                         |
+| Skill selection & snapshot            | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |
+| AI cost estimation & pricing          | `packages/shared/src/domain/ai-pricing.ts` (`MODEL_PRICING`, `estimateCostMicros`)     |
+| AI usage contracts & queries          | `packages/shared/src/schemas/ai-usage.ts`                                              |
+| Non-blocking AI call persistence      | `apps/api/src/services/ai-usage-recorder.ts`                                           |
+| Monthly AI caps (user and app)        | `apps/api/src/services/ai/budget-guard.ts`                                             |
+| Session, admin and same-origin checks | `apps/api/src/routes/access-guard.ts`                                                  |
+| Invite required to sign in            | `databaseHooks` in `apps/api/src/services/auth-service.ts`                             |
+| Ownership of every record             | `userId` filters in `apps/api/src/repositories/*`; `isolation.routes.test.ts`          |

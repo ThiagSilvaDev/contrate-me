@@ -30,6 +30,7 @@ export * from './schemas/evidence.js';
 export * from './schemas/tracking.js';
 export * from './schemas/application.js';
 export * from './schemas/settings.js';
+export * from './schemas/access.js';
 export * from './schemas/instruction-skills.js';
 export * from './schemas/chat.js';
 export * from './schemas/responses.js';

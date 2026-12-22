@@ -12,7 +12,7 @@ Run from the repository root:
 npm run dev:web     # build shared contracts, then start Vite
 ```
 
-The dev server is at [http://localhost:5173](http://localhost:5173) and proxies `/api` to `http://127.0.0.1:3001`, so start the API too (or use `npm run dev` for both).
+The dev server is at [http://localhost:5173](http://localhost:5173) and proxies `/api` to `http://127.0.0.1:3001`, so start the API too (or use `npm run dev` for both). Open it at `localhost`: the API refuses requests from other addresses, `127.0.0.1` included.
 
 Workspace scripts (use `-w @contrate-me/web` from the root):
 
@@ -30,21 +30,23 @@ Run `npm run build:shared` first if `packages/shared` has not been built or has 
 
 Routing uses the History API (`src/lib/router.svelte.ts`).
 
-| Route                | Page                       | Purpose                                              |
-| :------------------- | :------------------------- | :--------------------------------------------------- |
-| `/`, `/applications` | `HomePage`                 | Application history and setup checklist              |
-| `/applications/new`  | `ApplicationWorkspacePage` | Job input → interactive review → Word and PDF output |
-| `/applications/:id`  | `ApplicationWorkspacePage` | Resume an existing application                       |
-| `/analytics`         | `AnalyticsPage`            | Application metrics                                  |
-| `/profile`           | `ProfilePage`              | Edit the Master Profile                              |
-| `/template`          | `TemplatePage`             | Set the default résumé section order                 |
-| `/settings`          | `SettingsPage`             | Provider API keys, default model, and service health |
+| Route                | Page                       | Purpose                                                            |
+| :------------------- | :------------------------- | :----------------------------------------------------------------- |
+| `/login`             | `LoginPage`                | Sign in with Google or an email code                               |
+| `/`, `/applications` | `HomePage`                 | Application history and setup checklist                            |
+| `/applications/new`  | `ApplicationWorkspacePage` | Job input → interactive review → Word and PDF output               |
+| `/applications/:id`  | `ApplicationWorkspacePage` | Resume an existing application                                     |
+| `/analytics`         | `AnalyticsPage`            | Application metrics                                                |
+| `/profile`           | `ProfilePage`              | Edit the Master Profile                                            |
+| `/template`          | `TemplatePage`             | Set the default résumé section order                               |
+| `/settings/*`        | `SettingsPage`             | Preferences, usage and limit; for admins, people and provider keys |
 
 ## Source layout
 
 ```text
 src/
-├── main.ts, App.svelte   # Bootstrap and shell; pages are lazy-loaded, one chunk each
+├── main.ts, Root.svelte  # Bootstrap: the sign-in page, or the app for someone signed in
+├── App.svelte            # Shell; pages are lazy-loaded, one chunk each
 ├── pages/                # Route-level screens: layout and wiring
 ├── layout/               # App shell: sidebar, mobile header, page header, page loading state
 ├── features/             # Feature-specific components and logic
@@ -56,13 +58,16 @@ src/
 │   │   ├── panel/        # Side panel: preview, job analysis, fit summary
 │   │   └── dialogs/      # Export check, version compare, job edit and other dialogs
 │   ├── profile/          # Section editors, modals, preview, dirty-state tracking
-│   ├── settings/         # General settings, section order, instruction skills
+│   ├── admin/            # People, limits, provider keys and app budget (admins only)
+│   ├── settings/         # Personal settings: general, model, usage, section order, instruction skills
 │   └── analytics/
 ├── lib/
 │   ├── api/              # Typed API client (schema-validated in dev/tests) and SSE helper
 │   ├── components/ui/    # Generated shadcn-svelte primitives
 │   ├── components/composed/  # App-specific shared components (dialogs, alerts, model selector)
 │   ├── format.ts         # Cached pt-BR number/date formatters
+│   ├── session.svelte.ts # Signed-in person, sign-out and expired sessions
+│   ├── private-data.ts   # What the browser keeps of a person, cleared at sign-out
 │   ├── router.svelte.ts  # History API router
 │   ├── unsaved-guard.svelte.ts  # Navigation protection for editable screens
 │   └── *.svelte.ts       # Shared reactive state (app state, theme, toasts, confirm, lazy components)

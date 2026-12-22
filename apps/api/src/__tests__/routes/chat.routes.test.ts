@@ -736,10 +736,11 @@ describe('Chat service', () => {
       };
       const applications = new ApplicationService({
         db: ctx.db,
+        userId: ctx.userId,
         config: ctx.config,
         ai
       });
-      const chat = new ChatService({ db: ctx.db, ai, applications });
+      const chat = new ChatService({ db: ctx.db, userId: ctx.userId, ai, applications });
       const [initial] = (await chat.getThread(id)).checkpoints;
       const running = chat.runTurn(
         id,
@@ -795,9 +796,11 @@ describe('Chat service', () => {
       });
       const chat = new ChatService({
         db: ctx.db,
+        userId: ctx.userId,
         ai: provider,
         applications: new ApplicationService({
           db: ctx.db,
+          userId: ctx.userId,
           config: ctx.config,
           ai: provider
         })
@@ -847,10 +850,11 @@ describe('Chat service', () => {
       };
       const applications = new ApplicationService({
         db: ctx.db,
+        userId: ctx.userId,
         config: ctx.config,
         ai
       });
-      const chat = new ChatService({ db: ctx.db, ai, applications });
+      const chat = new ChatService({ db: ctx.db, userId: ctx.userId, ai, applications });
       await chat.runTurn(
         id,
         {
@@ -876,10 +880,14 @@ describe('Chat service', () => {
     const ai = { ...ctx.ai, ...steps };
     const applications = new ApplicationService({
       db: ctx.db,
+      userId: ctx.userId,
       config: ctx.config,
       ai
     });
-    return { applications, chat: new ChatService({ db: ctx.db, ai, applications }) };
+    return {
+      applications,
+      chat: new ChatService({ db: ctx.db, userId: ctx.userId, ai, applications })
+    };
   }
 
   async function drafted(ctx: TestAppContext): Promise<string> {
@@ -1013,7 +1021,7 @@ describe('Chat service', () => {
         'Mudou no meio.'
       );
 
-      await updateById(ctx.db, id, { tailoringPlanJson: null });
+      await updateById(ctx.db, ctx.userId, id, { tailoringPlanJson: null });
       expect(await run({ text: '', command: 'proceed', references: [] })).toEqual(refused);
       expect((await applications.getById(id)).tailoringPlan?.summary.finalText).toBe(
         'Mudou no rascunho.'

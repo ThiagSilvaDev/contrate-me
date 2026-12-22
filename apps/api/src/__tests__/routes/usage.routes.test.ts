@@ -2,8 +2,14 @@ import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApplicationUsageSummarySchema, UsageSummarySchema } from '@contrate-me/shared';
 import { buildApp } from '../../app.js';
+import { CodeInbox, signIn } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
-import { createTestApp, createTestDatabase, type TestAppContext } from '../test-helpers.js';
+import {
+  createTestApp,
+  createTestDatabase,
+  TEST_ADMIN_EMAIL,
+  type TestAppContext
+} from '../test-helpers.js';
 
 describe('usage routes', () => {
   let ctx: TestAppContext;
@@ -19,6 +25,7 @@ describe('usage routes', () => {
   it('returns grouped usage summary and validates query parameters', async () => {
     await insertAiCall(ctx.db, {
       id: crypto.randomUUID(),
+      userId: ctx.userId,
       createdAt: '2026-12-10T10:00:00.000Z',
       applicationId: 'app-1',
       chatMessageId: 'msg-1',
@@ -37,6 +44,7 @@ describe('usage routes', () => {
     });
     await insertAiCall(ctx.db, {
       id: crypto.randomUUID(),
+      userId: ctx.userId,
       createdAt: '2026-12-12T10:00:00.000Z',
       applicationId: 'app-2',
       chatMessageId: null,
@@ -87,6 +95,7 @@ describe('usage routes', () => {
   it('returns per-application usage summary on GET /api/applications/:id/usage', async () => {
     await insertAiCall(ctx.db, {
       id: crypto.randomUUID(),
+      userId: ctx.userId,
       createdAt: '2026-12-10T10:00:00.000Z',
       applicationId: 'app-42',
       step: 'proposeTailoring',
@@ -120,6 +129,7 @@ describe('usage routes', () => {
     try {
       await insertAiCall(dbHandle.db, {
         id: crypto.randomUUID(),
+        userId: dbHandle.userId,
         createdAt: '2020-01-01T00:00:00.000Z',
         step: 'analyzeJob',
         provider: 'deepseek',
@@ -133,6 +143,7 @@ describe('usage routes', () => {
       });
       await insertAiCall(dbHandle.db, {
         id: crypto.randomUUID(),
+        userId: dbHandle.userId,
         createdAt: new Date().toISOString(),
         step: 'analyzeJob',
         provider: 'deepseek',
@@ -145,12 +156,18 @@ describe('usage routes', () => {
         estCostMicros: 150
       });
 
+      const inbox = new CodeInbox();
       built = await buildApp({
         dbHandle,
+        email: inbox,
         config: { ...ctx.config, databaseUrl: dbHandle.url, aiUsageRetentionMonths: 6 }
       });
       await built.app.ready();
-      const res = await built.app.inject({ method: 'GET', url: '/api/usage' });
+      const client = await signIn(built.app, inbox, {
+        email: TEST_ADMIN_EMAIL,
+        appUrl: ctx.config.auth.appUrl
+      });
+      const res = await client.inject({ method: 'GET', url: '/api/usage' });
       expect(res.statusCode).toBe(200);
       expect(res.json().totals.calls).toBe(1);
       expect(res.json().totals.estCostMicros).toBe(150);

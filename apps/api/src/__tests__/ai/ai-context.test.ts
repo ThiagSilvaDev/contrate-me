@@ -76,26 +76,32 @@ describe('AI context propagation in ApplicationService and ChatService', () => {
   it('sets applicationId for every ApplicationService AI workflow, including createAndAnalyze', async () => {
     const seen = captureContexts();
     const created = await ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT });
-    expect(seen.analyzeJob).toEqual([{ applicationId: created.id }]);
+    expect(seen.analyzeJob).toEqual([{ userId: ctx.userId, applicationId: created.id }]);
 
     await ctx.applications.assessFit(created.id, {});
-    expect(seen.assessFit).toEqual([{ applicationId: created.id }]);
+    expect(seen.assessFit).toEqual([{ userId: ctx.userId, applicationId: created.id }]);
 
     const withQuestions = await ctx.applications.generateEvidenceQuestions(created.id, {});
-    expect(seen.askEvidenceQuestions).toEqual([{ applicationId: created.id }]);
+    expect(seen.askEvidenceQuestions).toEqual([{ userId: ctx.userId, applicationId: created.id }]);
 
     const questionId = withQuestions.evidenceQuestions!.questions[0]!.id;
     await ctx.applications.polishEvidenceAnswer(created.id, questionId, {
       answer: 'Usei Docker em produção.'
     });
-    expect(seen.polishEvidenceAnswer).toEqual([{ applicationId: created.id }]);
+    expect(seen.polishEvidenceAnswer).toEqual([{ userId: ctx.userId, applicationId: created.id }]);
 
     await ctx.applications.draftProposal(created.id, {});
-    expect(seen.proposeTailoring).toEqual([{ applicationId: created.id }]);
+    expect(seen.proposeTailoring).toEqual([{ userId: ctx.userId, applicationId: created.id }]);
 
     await ctx.applications.reanalyzeJob(created.id, `${JOB_TEXT} Requisitos atualizados.`, {});
-    expect(seen.analyzeJob).toEqual([{ applicationId: created.id }, { applicationId: created.id }]);
-    expect(seen.assessFit).toEqual([{ applicationId: created.id }, { applicationId: created.id }]);
+    expect(seen.analyzeJob).toEqual([
+      { userId: ctx.userId, applicationId: created.id },
+      { userId: ctx.userId, applicationId: created.id }
+    ]);
+    expect(seen.assessFit).toEqual([
+      { userId: ctx.userId, applicationId: created.id },
+      { userId: ctx.userId, applicationId: created.id }
+    ]);
   });
 
   it('sets both applicationId and chatMessageId during startApplication and chat turns', async () => {

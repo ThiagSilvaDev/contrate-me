@@ -64,30 +64,6 @@ describe('Health and settings routes', () => {
     expect(proRes.json()).toMatchObject({ defaultModel: 'deepseek-flash' });
   });
 
-  it('stores one key per provider and never returns them', async () => {
-    const put = (payload: object) =>
-      ctx.app.inject({ method: 'PUT', url: '/api/settings', payload });
-    const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
-    expect(initial.json().apiKeys).toMatchObject({
-      deepseek: { source: 'env' },
-      openai: { source: 'none', masked: null }
-    });
-
-    const saved = await put({ openaiApiKey: 'sk-proj-secret-1234' });
-    expect(saved.json().apiKeys).toMatchObject({
-      deepseek: { source: 'env' },
-      openai: { source: 'database', masked: 'sk-pr••••••1234' }
-    });
-    expect(saved.body).not.toContain('sk-proj-secret-1234');
-
-    await put({ deepseekApiKey: 'sk-deepseek-5678' });
-    const cleared = await put({ clearStoredApiKey: 'openai' });
-    expect(cleared.json().apiKeys).toMatchObject({
-      deepseek: { source: 'database' },
-      openai: { source: 'none' }
-    });
-  });
-
   it('keeps the default thinking level within what the model offers', async () => {
     const put = async (payload: object) =>
       (await ctx.app.inject({ method: 'PUT', url: '/api/settings', payload })).json();
@@ -157,34 +133,17 @@ describe('Health and settings routes', () => {
     expect(invalid.statusCode).toBe(400);
   });
 
-  it('stores, updates, and clears monthlyBudgetUsd via PUT and GET /api/settings', async () => {
-    const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
-    expect(initial.json().monthlyBudgetUsd).toBeNull();
-
-    const saved = await ctx.app.inject({
+  it('tells which providers work without showing their keys, and ignores admin fields', async () => {
+    const res = await ctx.app.inject({
       method: 'PUT',
       url: '/api/settings',
-      payload: { monthlyBudgetUsd: 12.5 }
+      payload: { targetPages: 1, openaiApiKey: 'sk-proj-secret-1234', monthlyBudgetUsd: 1 }
     });
-    expect(saved.statusCode).toBe(200);
-    expect(saved.json().monthlyBudgetUsd).toBe(12.5);
-
-    const fetched = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
-    expect(fetched.json().monthlyBudgetUsd).toBe(12.5);
-
-    const cleared = await ctx.app.inject({
-      method: 'PUT',
-      url: '/api/settings',
-      payload: { monthlyBudgetUsd: null }
+    expect(res.json()).toMatchObject({
+      targetPages: 1,
+      monthlyLimitUsd: null,
+      providers: { deepseek: true, openai: false }
     });
-    expect(cleared.statusCode).toBe(200);
-    expect(cleared.json().monthlyBudgetUsd).toBeNull();
-
-    const invalid = await ctx.app.inject({
-      method: 'PUT',
-      url: '/api/settings',
-      payload: { monthlyBudgetUsd: 0 }
-    });
-    expect(invalid.statusCode).toBe(400);
+    expect(res.body).not.toMatch(/sk-|apiKeys|monthlyBudgetUsd/);
   });
 });

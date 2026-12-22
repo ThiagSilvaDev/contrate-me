@@ -1,14 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
 import type { TestProject } from 'vitest/node';
+import { migrateDatabase } from '../db/migrations.js';
 
 const TEMPLATE_DB = 'contrate_me_template';
-const apiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const require = createRequire(import.meta.url);
 
 export interface TestDbConfig {
   adminUrl: string;
@@ -54,25 +49,9 @@ export async function setup(project: TestProject): Promise<() => Promise<void>> 
       await admin.end();
     }
 
-    const prismaCli = require.resolve('prisma/build/index.js');
-    try {
-      execFileSync(process.execPath, [prismaCli, 'db', 'push'], {
-        cwd: apiDir,
-        env: { ...process.env, DATABASE_URL: templateUrl },
-        stdio: 'pipe'
-      });
-    } catch (err) {
-      const execErr = err as { stdout?: Buffer | string; stderr?: Buffer | string };
-      const details = [execErr.stdout, execErr.stderr]
-        .filter(Boolean)
-        .map((chunk) => String(chunk).trim())
-        .join('\n');
-      throw new Error(`prisma db push failed for ${TEMPLATE_DB}:\n${details || String(err)}`, {
-        cause: err
-      });
-    }
+    await migrateDatabase(templateUrl);
 
-    // Ensure no lingering session from `prisma db push` blocks the first `CREATE DATABASE ... TEMPLATE`.
+    // Ensure no lingering session from the migrations blocks the first `CREATE DATABASE ... TEMPLATE`.
     const cleanupAdmin = new pg.Client({ connectionString: adminUrl });
     await cleanupAdmin.connect();
     try {

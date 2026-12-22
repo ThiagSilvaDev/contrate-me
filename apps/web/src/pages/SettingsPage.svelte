@@ -1,10 +1,22 @@
 <script lang="ts">
-  import { Activity, Cpu, ListOrdered, SlidersHorizontal, Sparkles, X } from '@lucide/svelte';
+  import {
+    Activity,
+    Cpu,
+    KeyRound,
+    ListOrdered,
+    SlidersHorizontal,
+    Sparkles,
+    UsersRound,
+    X
+  } from '@lucide/svelte';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { confirmDialog } from '$lib/confirm.svelte.js';
+  import { session } from '$lib/session.svelte.js';
   import { router, type SettingsTab } from '$lib/router.svelte.js';
+  import AdminSettings from '../features/admin/AdminSettings.svelte';
+  import PeopleSettings from '../features/admin/PeopleSettings.svelte';
   import AiSettings from '../features/settings/AiSettings.svelte';
   import GeneralSettings from '../features/settings/GeneralSettings.svelte';
   import InstructionSkillsSettings from '../features/settings/InstructionSkillsSettings.svelte';
@@ -22,12 +34,15 @@
 
   const ready = $derived(appState.health?.ok && appState.apiKeyConfigured === true);
   const missingApiKey = $derived(appState.apiKeyConfigured === false);
+  /** The tab where a missing key can be solved. */
+  const keyTab = $derived(session.isAdmin ? 'admin' : 'ai');
   const confirmOpen = $derived(Boolean(confirmDialog.current));
 
-  const tabs = [
+  /** Shown to everyone; `adminTabs` only to admins, whom alone the API answers there. */
+  const personalTabs = [
     { id: 'general', label: 'Geral', path: '/settings', icon: SlidersHorizontal },
-    { id: 'ai', label: 'IA e chaves', path: '/settings/ai', icon: Cpu },
-    { id: 'usage', label: 'Uso e orçamento', path: '/settings/usage', icon: Activity },
+    { id: 'ai', label: 'Modelo de IA', path: '/settings/ai', icon: Cpu },
+    { id: 'usage', label: 'Uso de IA', path: '/settings/usage', icon: Activity },
     {
       id: 'section-order',
       label: 'Ordem das seções',
@@ -41,8 +56,13 @@
       icon: Sparkles
     }
   ] as const;
+  const adminTabs = [
+    { id: 'people', label: 'Pessoas e limites', path: '/settings/people', icon: UsersRound },
+    { id: 'admin', label: 'Chaves e orçamento', path: '/settings/admin', icon: KeyRound }
+  ] as const;
+  const tabs = $derived(session.isAdmin ? [...personalTabs, ...adminTabs] : personalTabs);
 
-  const activeTab = $derived(tabs.find((item) => item.id === tab) ?? tabs[0]);
+  const activeTab = $derived(tabs.find((item) => item.id === tab) ?? personalTabs[0]);
 
   $effect.pre(() => {
     void tab;
@@ -71,7 +91,7 @@
   >
     <Dialog.Title class="sr-only">Configurações: {activeTab.label}</Dialog.Title>
     <Dialog.Description class="sr-only">
-      Gerencie aparência, modelos de IA, chaves de API, uso, ordem das seções e skills de IA.
+      Gerencie aparência, modelo de IA, uso, ordem das seções e skills de IA.
     </Dialog.Description>
 
     <!-- Mobile header + horizontal category strip -->
@@ -98,7 +118,7 @@
     >
       {#each tabs as item (item.id)}
         {@const Icon = item.icon}
-        {@const isActive = tab === item.id}
+        {@const isActive = activeTab.id === item.id}
         <a
           href={item.path}
           aria-current={isActive ? 'page' : undefined}
@@ -112,7 +132,7 @@
         >
           <Icon class={['size-3.5 shrink-0', isActive && 'text-primary']} aria-hidden="true" />
           <span>{item.label}</span>
-          {#if item.id === 'ai' && missingApiKey}
+          {#if item.id === keyTab && missingApiKey}
             <span class="bg-warning size-1.5 rounded-full" aria-hidden="true"></span>
           {/if}
         </a>
@@ -135,7 +155,7 @@
         <ul class="space-y-0.5">
           {#each tabs as item (item.id)}
             {@const Icon = item.icon}
-            {@const isActive = tab === item.id}
+            {@const isActive = activeTab.id === item.id}
             <li>
               <a
                 href={item.path}
@@ -156,7 +176,7 @@
                   aria-hidden="true"
                 />
                 <span class="min-w-0 flex-1 truncate">{item.label}</span>
-                {#if item.id === 'ai' && missingApiKey}
+                {#if item.id === keyTab && missingApiKey}
                   <span
                     class="bg-warning size-1.5 shrink-0 rounded-full"
                     title="Chave de API pendente"
@@ -209,14 +229,18 @@
         bind:this={contentPane}
         class="min-h-0 flex-1 [scrollbar-width:thin] overflow-y-auto px-5 py-5 sm:px-7 sm:py-6"
       >
-        {#if tab === 'ai'}
+        {#if activeTab.id === 'ai'}
           <AiSettings />
-        {:else if tab === 'usage'}
+        {:else if activeTab.id === 'usage'}
           <UsageSettings />
-        {:else if tab === 'section-order'}
+        {:else if activeTab.id === 'section-order'}
           <SectionOrderSettings />
-        {:else if tab === 'instruction-skills'}
+        {:else if activeTab.id === 'instruction-skills'}
           <InstructionSkillsSettings />
+        {:else if activeTab.id === 'people'}
+          <PeopleSettings />
+        {:else if activeTab.id === 'admin'}
+          <AdminSettings />
         {:else}
           <GeneralSettings />
         {/if}

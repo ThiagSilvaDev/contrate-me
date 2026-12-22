@@ -2,10 +2,12 @@
 
 A workbench for tailoring résumés with AI. Give it a job posting (pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
 
-> **Transition to SaaS:** Contrate-me currently runs as a single-user deployment (backed by Postgres — started with Docker Compose via `mise run dev` — with outbound traffic limited to the configured DeepSeek or OpenAI API) and is being re-architected toward a hosted Software as a Service (SaaS) model.
+> **Invite-only:** several people can use one installation. An admin invites them by email, and each person sees only their own data. The app runs on Postgres and is being prepared for hosting as a service.
 
 ## Features
 
+- **Sign-in without passwords**: Google, or a 6-digit code sent by email, for invited people only.
+- **People and limits**: an admin invites and removes people, holds the provider keys, and sets a monthly AI limit in USD for each person and for the whole app.
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Paste-only job input**: you paste the text of the posting. The app never opens job links or collects content from job sites.
 - **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
@@ -17,6 +19,7 @@ A workbench for tailoring résumés with AI. Give it a job posting (pasted text)
 ```text
 Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, Postgres)
                                                  ├──▶ DeepSeek / OpenAI API
+                                                 ├──▶ SMTP server and Google (sign-in)
                                                  └──▶ LibreOffice Writer (optional PDF export)
                      packages/shared: Zod schemas and domain helpers used by both apps
 ```
@@ -48,21 +51,36 @@ Each app has its own README with details: [API](./apps/api/README.md), [Web](./a
 
 ```bash
 npm install
-cp .env.example .env     # then set DEEPSEEK_API_KEY or OPENAI_API_KEY (or set it later in Configurações)
-mise run db:push         # start local Postgres (compose.yaml) and push the Prisma schema
+cp .env.example .env     # then set ADMIN_EMAIL to your email, and DEEPSEEK_API_KEY or OPENAI_API_KEY
+mise run db:migrate      # start local Postgres (compose.yaml) and create or update the tables
 mise run dev             # shared build + shared watch + API + web
 ```
 
-Without `mise`, start Postgres with `docker compose up -d --wait postgres`, push the schema with `npm run db:push -w @contrate-me/api`, and run `npm run dev`.
+Without `mise`, start Postgres with `docker compose up -d --wait postgres`, create the tables with `npm run db:migrate -w @contrate-me/api`, and run `npm run dev`.
+
+Open the web app, enter the `ADMIN_EMAIL` address and type the 6-digit code that appears in the terminal. Invite other people in **Configurações > Pessoas e limites**; the provider keys can also be set there, in **Chaves e orçamento**.
 
 | Service | URL                                            |
 | :------ | :--------------------------------------------- |
 | Web app | [http://localhost:5173](http://localhost:5173) |
 | API     | http://127.0.0.1:3001                          |
 
+Open the app at `localhost`, not `127.0.0.1`: requests from any address other than `APP_URL` are refused.
+
+### Updating a database from before login
+
+The API refuses to start on a database that is missing migrations, and never changes one by itself. A database created with `prisma db push`, before migrations existed, needs one extra step:
+
+1. Back it up: `docker compose exec -T postgres pg_dump -U contrate_me -Fc contrate_me > backup.dump`. Keep the file out of the repository.
+2. Set `ADMIN_EMAIL` in `.env`, and check the spelling: the first start gives all the existing data to that address.
+3. Run `mise run db:migrate -- --adopt`. It first compares the database with the baseline migration and stops, changing nothing, if they differ.
+4. Start the app and sign in with `ADMIN_EMAIL`. Everything that was in the database belongs to that account.
+
+Step 3 can be tried first on a restored copy, by setting `DATABASE_URL` to it. If a migration fails, it leaves the data as it was; [the API README](./apps/api/README.md#migrations) says how to run it again.
+
 ### Testing the chat without spending tokens
 
-`mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `contrate_me_fake` database on the local Postgres container (auto-created, schema pushed with `prisma db push`, and seeded idempotently), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. The terminal shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `contrate_me_fake` database (`docker compose exec postgres dropdb -U contrate_me --if-exists contrate_me_fake`), and delete `data/fake/artifacts/`.
+`mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `contrate_me_fake` database on the local Postgres container (created, migrated and filled with samples automatically), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. Sign in as `admin@example.com` (admin, with the samples) or `ana@example.com` (member, empty); the code appears in the terminal, and neither Google nor an email server is needed. The terminal also shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `contrate_me_fake` database (`docker compose exec postgres dropdb -U contrate_me --if-exists contrate_me_fake`), and delete `data/fake/artifacts/`.
 
 In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais impressionante" change the résumé. In **Fazer uma pergunta**, the same texts show the button that applies them, and "futebol" shows a declined topic. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button).
 
@@ -70,9 +88,17 @@ In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais imp
 
 All settings come from `.env` (see [`.env.example`](./.env.example)); the API README documents each variable. The UI is in Brazilian Portuguese (pt-BR).
 
+### Running in production
+
+`npm run build`, `npm run db:migrate -w @contrate-me/api`, then `npm start -w @contrate-me/api`. Serve `apps/web/dist` and forward `/api` to the API from the same HTTPS address, with a reverse proxy that answers `index.html` for unknown paths.
+
+The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM` and an HTTPS `APP_URL`. Set `TRUSTED_PROXIES` to the proxy's address, or every client will share the proxy's sign-in rate limit. Run one API process: chat turns and locks live in its memory.
+
+To offer Google sign-in, create an OAuth client of type **Web application** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) with `<APP_URL>/api/auth/callback/google` as an authorized redirect URI, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
 ## Typical workflow
 
-1. **Meu Perfil**: fill in your Master Profile, or load the sample data to try things out.
+1. **Meu Perfil**: fill in your Master Profile. A new account starts empty.
 2. **Modelo do currículo** (optional) sets the default section order.
 3. **Nova candidatura**: paste the job description in the chat. The AI extracts the requirements, compares them with your profile (shown in the **Vaga** tab) and asks a few questions that could prove more. Answer the ones you want in the card, or go on without answering; each answer can also become a bullet or skill for your Master Profile, but only when you click to add it.
 4. The AI writes the first draft, shown live in the **Currículo** tab. Use **Deixar em 1 página** or **Pedir um ajuste** ("destaque Docker"), or click a passage in the preview to change it, ask about it or fix its text. **Fazer uma pergunta** never changes the résumé. Every change lists what changed, can be undone, and is kept in **Histórico**.
@@ -93,14 +119,16 @@ Run from the repository root (every script also exists as a `mise run` task).
 | `npm run test`                        | Shared, API (requires Docker), and web tests      |
 | `npm run check`                       | Full gate: lint, format check, typecheck, test    |
 
-Database tasks (via `mise run`): `db:up` / `db:down` (start/stop local Postgres from `compose.yaml`), `db:push` (sync `apps/api/prisma/schema.prisma` with `prisma db push`), `db:generate` (regenerate the Prisma client), `db:studio` (Prisma Studio), and `db:psql` (`psql` shell).
+Database tasks (via `mise run`): `db:up` / `db:down` (start/stop local Postgres from `compose.yaml`), `db:migrate` (apply pending migrations), `db:migration -- --name <change>` (write a new migration from the changes in `apps/api/prisma/schema.prisma`), `db:generate` (regenerate the Prisma client), `db:studio` (Prisma Studio), and `db:psql` (`psql` shell).
 
 Run `npm run check` before sending changes.
 
 ## Security notes
 
 - The API never fetches third-party pages; a bare link sent as a job is rejected with a request to paste the text.
-- The provider keys are never returned by the API; the settings endpoint exposes only their source and a masked value.
+- Every API route requires a session, except health and sign-in. Another person's record answers 404, as if it did not exist.
+- Only invited emails can sign in, with either method. Removing someone ends their sessions at once and keeps their data.
+- The provider keys are never returned by the API; admins see only their source and a masked value, and other people only whether each one is set.
 - `.env` and `data/` stay out of version control.
 
 ## Contributing

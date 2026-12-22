@@ -1,37 +1,41 @@
 import path from 'node:path';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
-import cors from '@fastify/cors';
 import type { ApiErrorBody } from '@contrate-me/shared';
 import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
+import { KeyedMutex } from './lib/keyed-mutex.js';
 import { toUserError } from './lib/user-error.js';
+import { ensureAdmin, hasActiveAdmin } from './repositories/access-repository.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
 import { getAiContext } from './services/ai/ai-context.js';
 import { AiBudgetGuard } from './services/ai/budget-guard.js';
 import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
+import { AdminService } from './services/admin-service.js';
 import { ApplicationService } from './services/application-service.js';
+import { sweepArtifacts } from './services/artifact-sweep.js';
+import { AuthService } from './services/auth-service.js';
+import type { EmailSender } from './services/email/email-sender.js';
+import { createSmtpEmailSender } from './services/email/smtp-email-sender.js';
+import type { ForUser } from './services/for-user.js';
+import { HealthService } from './services/health-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
 import { ProfileService } from './services/profile-service.js';
 import { SettingsService } from './services/settings-service.js';
-import { UsageService } from './services/usage-service.js';
+import { purgeUsageOlderThanMonths, UsageService } from './services/usage-service.js';
 import { ChatService } from './services/chat/chat-service.js';
 import { ChatTurns } from './services/chat/chat-turns.js';
+import { registerAccessGuard } from './routes/access-guard.js';
+import { registerAdminRoutes } from './routes/admin.js';
+import { registerAuthRoutes } from './routes/auth.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
 import { registerUsageRoutes } from './routes/usage.js';
-
-const ALLOWED_ORIGIN_PATTERN = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
-
-function isAllowedCorsOrigin(origin: string | undefined): boolean {
-  if (!origin) return true;
-  return ALLOWED_ORIGIN_PATTERN.test(origin);
-}
 
 /** Messages for the client errors Fastify raises itself, such as an unreadable JSON body. */
 const CLIENT_ERROR_MESSAGES: Record<number, string> = {
@@ -65,6 +69,8 @@ function toErrorBody(err: unknown, statusCode: number): ApiErrorBody {
 export interface BuildAppOptions {
   config?: AppConfig;
   dbHandle?: DatabaseHandle;
+  /** Defaults to SMTP; required when the configuration has no SMTP server. */
+  email?: EmailSender;
   /** Defaults to the real providers (`AiService`). */
   ai?: AiClient;
   /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
@@ -80,7 +86,20 @@ export interface BuiltApp {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const config = options.config ?? loadConfig();
+  const emailSender =
+    options.email ?? (config.auth.smtp ? createSmtpEmailSender(config.auth.smtp) : null);
+  if (!emailSender) throw new Error('Email is not configured: set SMTP_URL and EMAIL_FROM.');
   const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
+  try {
+    if (config.auth.adminEmail) await ensureAdmin(dbHandle.db, config.auth.adminEmail);
+    if (!(await hasActiveAdmin(dbHandle.db))) {
+      throw new Error('No admin yet: set ADMIN_EMAIL to the email of the first one.');
+    }
+  } catch (err) {
+    // A handle that came from outside is closed by whoever opened it.
+    if (!options.dbHandle) await dbHandle.close();
+    throw err;
+  }
   const usageRecorder = new AiUsageRecorder({
     db: dbHandle.db,
     logWarn: (err, msg) => app.log.warn({ err }, msg)
@@ -99,7 +118,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
         usageRecorder.record(usage);
       },
       requestPolicy: config.aiRequestPolicy,
-      checkBudget: () => budgetGuard.check()
+      checkBudget: () => budgetGuard.check(getAiContext().userId)
     });
 
   const pdfExporter =
@@ -108,40 +127,41 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       profileDir: path.join(path.dirname(config.artifactsDir), '.soffice-profile')
     });
 
-  const applicationService = new ApplicationService({
-    db: dbHandle.db,
-    config,
-    ai,
-    pdfExporter
+  // Shared by the per-user services below, which live only as long as a request.
+  const artifactLocks = new KeyedMutex<string>();
+  const activeChats = new Set<string>();
+  const chatTurns = new ChatTurns();
+  const { db } = dbHandle;
+
+  const applicationsOf: ForUser<ApplicationService> = (userId) =>
+    new ApplicationService({ db, userId, config, ai, pdfExporter, artifactLocks });
+  const chatOf: ForUser<ChatService> = (userId) =>
+    new ChatService({
+      db,
+      userId,
+      ai,
+      applications: applicationsOf(userId),
+      active: activeChats,
+      logError: (err) => app.log.error({ err }, 'Chat step failed')
+    });
+  const authService = new AuthService({
+    db,
+    config: config.auth,
+    email: emailSender,
+    logError: (err, message) => app.log.error({ err }, message)
   });
-  const profileService = new ProfileService(dbHandle.db);
-  const settingsService = new SettingsService({
-    db: dbHandle.db,
+  const adminService = new AdminService({
+    db,
     config,
-    onBudgetChanged: () => budgetGuard.invalidate()
+    onLimitsChanged: () => budgetGuard.invalidate(),
+    onAccessRemoved: (userId) => chatTurns.stopAllOf(userId)
   });
-  const usageService = new UsageService(dbHandle.db);
-  const instructionSkillService = new InstructionSkillService(dbHandle.db);
 
   const app = Fastify({
     logger: options.logger ?? false,
-    bodyLimit: 4 * 1024 * 1024
-  });
-
-  const chatService = new ChatService({
-    db: dbHandle.db,
-    ai,
-    applications: applicationService,
-    logError: (err) => app.log.error({ err }, 'Chat step failed')
-  });
-
-  const chatTurns = new ChatTurns();
-
-  app.register(cors, {
-    origin: (origin, cb) => {
-      cb(null, isAllowedCorsOrigin(origin));
-    },
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+    bodyLimit: 4 * 1024 * 1024,
+    // Only these may say which client a request came from (`X-Forwarded-For`).
+    trustProxy: config.auth.trustedProxies.length > 0 ? config.auth.trustedProxies : false
   });
 
   app.setErrorHandler((err, request, reply) => {
@@ -163,7 +183,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Files a crash left without an application; nothing generates while the app starts.
   app.addHook('onReady', async () => {
     try {
-      const { trashed, purged, skipped } = await applicationService.sweepOrphanArtifacts();
+      const { trashed, purged, skipped } = await sweepArtifacts(db, config.artifactsDir);
       if (skipped === 'no-applications') {
         app.log.warn(
           { artifactsDir: config.artifactsDir },
@@ -181,7 +201,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     }
     try {
       const retentionMonths = config.aiUsageRetentionMonths ?? DEFAULT_AI_USAGE_RETENTION_MONTHS;
-      const purgedCalls = await usageService.purgeOlderThanMonths(retentionMonths);
+      const purgedCalls = await purgeUsageOlderThanMonths(db, retentionMonths);
       if (purgedCalls > 0) {
         app.log.info(
           { purgedCalls, retentionMonths },
@@ -191,14 +211,26 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     } catch (err) {
       app.log.warn({ err }, 'Could not purge expired AI usage records');
     }
+    try {
+      await authService.purgeExpired();
+    } catch (err) {
+      app.log.warn({ err }, 'Could not delete expired sign-in records');
+    }
   });
 
-  registerProfileRoutes(app, profileService);
-  registerSettingsRoutes(app, settingsService);
-  registerUsageRoutes(app, usageService);
-  registerInstructionSkillRoutes(app, instructionSkillService);
-  registerApplicationRoutes(app, applicationService);
-  registerChatRoutes(app, chatService, chatTurns);
+  registerAccessGuard(app, authService, new URL(config.auth.appUrl).origin);
+  registerAuthRoutes(app, authService);
+  registerAdminRoutes(app, adminService);
+  registerProfileRoutes(app, (userId) => new ProfileService(db, userId));
+  registerSettingsRoutes(
+    app,
+    new HealthService({ db }),
+    (userId) => new SettingsService({ db, config, userId })
+  );
+  registerUsageRoutes(app, (userId) => new UsageService(db, userId));
+  registerInstructionSkillRoutes(app, (userId) => new InstructionSkillService(db, userId));
+  registerApplicationRoutes(app, applicationsOf);
+  registerChatRoutes(app, chatOf, chatTurns);
 
   // Before waiting for open connections, which a running turn would hold.
   app.addHook('preClose', () => chatTurns.shutdown());

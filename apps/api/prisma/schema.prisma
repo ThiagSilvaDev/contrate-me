@@ -8,8 +8,122 @@ datasource db {
   provider = "postgresql"
 }
 
+/// Someone who signed in at least once. Rows are never deleted: removing a person only
+/// removes their invite and sessions, so their data is there if they are invited again.
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  sessions          Session[]
+  accounts          Account[]
+  profile           Profile?
+  settings          UserSettings?
+  instructionSkills InstructionSkill[]
+  aiCalls           AiCall[]
+
+  @@map("users")
+}
+
+/// Managed by Better Auth, like `Account`, `Verification` and `RateLimit`.
+model Session {
+  id        String   @id
+  expiresAt DateTime @map("expires_at")
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "sessions_user_id")
+  @@map("sessions")
+}
+
+/// A sign-in method of a user. Only Google creates rows; email codes need none.
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "accounts_user_id")
+  @@map("accounts")
+}
+
+/// Pending email codes (hashed) and Google sign-in state.
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([identifier], map: "verifications_identifier")
+  @@map("verifications")
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}
+
+/// Who may sign in, by lowercase email. Exists before the person has a `User` row.
+model Invite {
+  id        String  @id
+  email     String  @unique
+  /// `member` or `admin`.
+  role      String  @default("member")
+  /// `default` follows the app's default limit, `custom` uses `limitUsd`, `none` has no limit.
+  limitKind String  @default("default") @map("limit_kind")
+  limitUsd  Float?  @map("limit_usd")
+  createdAt String  @map("created_at")
+  /// Set when an admin removes the person; inviting them again clears it.
+  removedAt String? @map("removed_at")
+
+  @@map("invites")
+}
+
+/// A user's own preferences; an empty column means the app default.
+model UserSettings {
+  userId           String  @id @map("user_id")
+  defaultModel     String? @map("default_model")
+  defaultReasoning String? @map("default_reasoning")
+  sectionOrderJson String? @map("section_order_json")
+  /// `1`, `2` or `none`.
+  targetPages      String? @map("target_pages")
+  updatedAt        String  @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
 model Profile {
   id           String @id
+  userId       String @unique @map("user_id")
   fullName     String @map("full_name")
   headline     String @default("")
   email        String @default("")
@@ -21,6 +135,7 @@ model Profile {
   summary      String @default("")
   updatedAt    String @map("updated_at")
 
+  user            User            @relation(fields: [userId], references: [id])
   experiences     Experience[]
   educations      Education[]
   projects        Project[]
@@ -153,6 +268,7 @@ model Language {
   @@map("languages")
 }
 
+/// App-wide settings only an admin changes: provider keys, budget and default limit.
 model AppSetting {
   key       String @id
   value     String
@@ -246,6 +362,7 @@ model ApplicationCheckpoint {
 /// Imported SKILL.md files ("Skills de IA"), unrelated to the profile's skill categories.
 model InstructionSkill {
   id           String  @id
+  userId       String  @map("user_id")
   name         String
   description  String  @default("")
   body         String
@@ -256,15 +373,20 @@ model InstructionSkill {
   createdAt    String  @map("created_at")
   updatedAt    String  @map("updated_at")
 
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt], map: "instruction_skills_user_created_at")
   @@map("instruction_skills")
 }
 
 /// Recorded metadata for every AI model call (including retries, failures, and aborts).
 /// Never stores prompt, résumé, job, or answer text. Intentionally has no foreign key to
 /// `applications` so spend history survives deleting an application and initial `analyzeJob`
-/// calls can be logged before the application row exists.
+/// calls can be logged before the application row exists. The user is stored directly for
+/// the same reason.
 model AiCall {
   id               String  @id
+  userId           String  @map("user_id")
   createdAt        String  @map("created_at")
   applicationId    String? @map("application_id")
   chatMessageId    String? @map("chat_message_id")
@@ -288,7 +410,10 @@ model AiCall {
   rejectionsJson   String? @map("rejections_json")
   estCostMicros    Int?    @map("est_cost_micros")
 
+  user User @relation(fields: [userId], references: [id])
+
   @@index([createdAt], map: "ai_calls_created_at")
+  @@index([userId, createdAt], map: "ai_calls_user_created_at")
   @@index([applicationId, createdAt], map: "ai_calls_application_created_at")
   @@map("ai_calls")
 }

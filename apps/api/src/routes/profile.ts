@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import {
   CertificationInputSchema,
@@ -12,11 +12,13 @@ import {
   SkillCategoryReorderInputSchema
 } from '@contrate-me/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
+import type { ForUser } from '../services/for-user.js';
 import type {
   ProfileCollectionInput,
   ProfileCollectionKey,
   ProfileService
 } from '../services/profile-service.js';
+import { userOf } from './access-guard.js';
 
 interface ProfileCollectionRoute<K extends ProfileCollectionKey> {
   key: K;
@@ -26,40 +28,45 @@ interface ProfileCollectionRoute<K extends ProfileCollectionKey> {
 
 function registerProfileCollectionCrud<K extends ProfileCollectionKey>(
   app: FastifyInstance,
-  service: ProfileService,
+  service: (request: FastifyRequest) => ProfileService,
   { key, schema, invalidMessage }: ProfileCollectionRoute<K>
 ): void {
   const path = `/api/profile/${key}`;
 
   app.post(path, async (request, reply) => {
     const input = parseBodyOrThrow(schema, request.body, invalidMessage);
-    return reply.code(201).send(await service.create(key, input));
+    return reply.code(201).send(await service(request).create(key, input));
   });
 
   app.put<{ Params: { id: string } }>(`${path}/:id`, async (request) => {
     const input = parseBodyOrThrow(schema, request.body, invalidMessage);
-    return service.update(key, request.params.id, input);
+    return service(request).update(key, request.params.id, input);
   });
 
   app.delete<{ Params: { id: string } }>(`${path}/:id`, async (request) => {
-    return service.remove(key, request.params.id);
+    return service(request).remove(key, request.params.id);
   });
 }
 
-export function registerProfileRoutes(app: FastifyInstance, service: ProfileService): void {
-  app.get('/api/profile', async () => {
-    return service.get();
+export function registerProfileRoutes(
+  app: FastifyInstance,
+  profileOf: ForUser<ProfileService>
+): void {
+  const service = (request: FastifyRequest) => profileOf(userOf(request).id);
+
+  app.get('/api/profile', async (request) => {
+    return service(request).get();
   });
 
   app.put('/api/profile', async (request) => {
     const input = parseBodyOrThrow(ProfileInputSchema, request.body, 'Dados inválidos');
-    return service.updateBasics(input);
+    return service(request).updateBasics(input);
   });
 
   // TEMPORARY scaffolding for the SQLite -> Postgres migration: download and restore a
   // database-agnostic backup of the Master Profile. Remove once the migration is done.
-  app.get('/api/profile/backup', async (_request, reply) => {
-    const backup = await service.exportBackup();
+  app.get('/api/profile/backup', async (request, reply) => {
+    const backup = await service(request).exportBackup();
     const fileName = `perfil-mestre-${backup.exportedAt.slice(0, 10)}.json`;
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')
@@ -73,7 +80,7 @@ export function registerProfileRoutes(app: FastifyInstance, service: ProfileServ
       request.body,
       'Arquivo de backup do perfil inválido'
     );
-    return service.restoreBackup(backup);
+    return service(request).restoreBackup(backup);
   });
 
   app.put('/api/profile/skills/reorder', async (request) => {
@@ -82,7 +89,7 @@ export function registerProfileRoutes(app: FastifyInstance, service: ProfileServ
       request.body,
       'Ordem de categorias inválida'
     );
-    return service.reorderSkillCategories(input.categoryIds);
+    return service(request).reorderSkillCategories(input.categoryIds);
   });
 
   registerProfileCollectionCrud(app, service, {

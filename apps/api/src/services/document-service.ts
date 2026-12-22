@@ -23,9 +23,7 @@ import {
   deleteArtifact,
   persistResumeArtifact,
   readArtifact,
-  sanitizeFilename,
-  sweepOrphanArtifacts,
-  type SweepResult
+  sanitizeFilename
 } from './artifact-storage.js';
 import { renderResumeDocx } from './documents/docx.js';
 import type { PdfExporter } from './documents/pdf-export.js';
@@ -47,6 +45,8 @@ export interface ResumeDownload {
 
 export interface DocumentServiceDeps {
   db: AppDatabase;
+  /** Whose applications this service reaches. */
+  userId: string;
   config: AppConfig;
   /** Without one, documents are Word only and the page count is estimated. */
   pdfExporter?: PdfExporter;
@@ -81,8 +81,8 @@ export class DocumentService {
     input: GenerateApplicationInput,
     onProgress?: (event: GenerateProgressEvent) => void
   ): Promise<GenerateApplicationResult> {
-    const { db, config } = this.deps;
-    const row = await requireApplicationRow(db, id);
+    const { db, config, userId } = this.deps;
+    const row = await requireApplicationRow(db, userId, id);
     const plan = parseJsonOrNull<TailoringPlan>(row.tailoringPlanJson);
     if (!plan) {
       throw new HttpError(400, 'Aprove um plano de revisão antes de gerar o currículo.');
@@ -90,8 +90,12 @@ export class DocumentService {
 
     const sectionOrder = plan.sectionOrder?.length
       ? plan.sectionOrder
-      : await getDefaultSectionOrder(db);
-    const tailoredData = buildResumeDataFromPlan(await getFullProfile(db), plan);
+      : await getDefaultSectionOrder(db, userId);
+    const profile = await getFullProfile(db, userId);
+    if (!profile.basics.fullName.trim()) {
+      throw new HttpError(400, 'Preencha seu nome no Perfil mestre antes de gerar o currículo.');
+    }
+    const tailoredData = buildResumeDataFromPlan(profile, plan);
     const planHash = applicationRepo.planHash(row.tailoringPlanJson);
     // An explicit layout wins; otherwise Normal, switching to Compacto past one page.
     const fixed = input.densityPreset;
@@ -135,7 +139,7 @@ export class DocumentService {
 
     let application: ApplicationDetail;
     try {
-      const updated = await applicationRepo.updateById(db, id, {
+      const updated = await applicationRepo.updateById(db, userId, id, {
         tailoredDataJson: JSON.stringify(tailoredData),
         docxPath,
         docxPlanHash: planHash,
@@ -185,20 +189,8 @@ export class DocumentService {
     }
   }
 
-  /**
-   * Moves generated files no application points to, such as those a crash left
-   * between writing a file and storing its path, into the artifacts trash folder.
-   * Meant for startup, when nothing generates. See `sweepOrphanArtifacts` for the safeguards.
-   */
-  async sweepOrphans(): Promise<SweepResult> {
-    const { db, config } = this.deps;
-    return sweepOrphanArtifacts(config.artifactsDir, await applicationRepo.listArtifactPaths(db), {
-      hasApplications: await applicationRepo.hasAny(db)
-    });
-  }
-
   async getDocxDownload(id: string): Promise<ResumeDownload> {
-    const row = await requireApplicationRow(this.deps.db, id);
+    const row = await requireApplicationRow(this.deps.db, this.deps.userId, id);
     const buffer = row.docxPath ? await readArtifact(row.docxPath) : null;
     if (!buffer) {
       throw new HttpError(404, 'Documento Word ainda não foi gerado.');
@@ -207,7 +199,7 @@ export class DocumentService {
   }
 
   async getPdfDownload(id: string): Promise<ResumeDownload> {
-    const row = await requireApplicationRow(this.deps.db, id);
+    const row = await requireApplicationRow(this.deps.db, this.deps.userId, id);
     if (!row.pdfPath) {
       throw new HttpError(404, 'PDF ainda não foi gerado.');
     }

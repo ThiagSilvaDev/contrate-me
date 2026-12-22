@@ -16,7 +16,6 @@ import type { AppDatabase } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { plural } from '../../lib/plural.js';
 import * as chatRepo from '../../repositories/chat-repository.js';
-import { getFullProfile } from '../../repositories/profile-repository.js';
 import { basePlan } from '../ai/index.js';
 import { listNames, NO_DRAFT_TO_EDIT_MESSAGE, NOTHING_UNDONE_MESSAGE } from './copy.js';
 import { rowPlan, type PlanStore } from './plan-store.js';
@@ -66,7 +65,7 @@ export async function undoChanges(
   id: string,
   { messageId, changeIndexes }: ChatUndoInput
 ): Promise<ChatMutationResult> {
-  const profile = await getFullProfile(db);
+  const profile = await store.profile();
   const { basics } = profile;
   const messages = await chatRepo.listMessages(db, id);
   const card = messages
@@ -153,7 +152,7 @@ export async function manualEdit(
   const stored = rowPlan(row);
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
   // Plans saved before the headline item show the profile headline, editable here too.
-  const profile = await getFullProfile(db);
+  const profile = await store.profile();
   const current = withPlanHeadline(stored, profile.basics);
   const next = applyManualPlanEdit(current, input.itemId, input.text);
   if (!next) throw new HttpError(404, 'Item não encontrado no currículo.');
@@ -180,7 +179,7 @@ export async function manualItems(
   const row = await store.requireRow(id);
   const stored = rowPlan(row);
   if (!stored) throw new HttpError(400, NO_DRAFT_TO_EDIT_MESSAGE);
-  const profile = await getFullProfile(db);
+  const profile = await store.profile();
   const current = withPlanHeadline(stored, profile.basics);
   const next =
     'move' in input

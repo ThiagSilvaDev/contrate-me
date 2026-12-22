@@ -19,6 +19,8 @@ export const ProfileInputSchema = z.object({
 });
 
 export const ProfileSchema = ProfileInputSchema.extend({
+  /** Empty until the person fills in a new profile. */
+  fullName: z.string(),
   id: z.string(),
   updatedAt: z.string()
 });

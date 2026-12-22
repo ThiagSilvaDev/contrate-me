@@ -6,7 +6,7 @@ import { withAiContext } from '../../services/ai/ai-context.js';
 import { AiService } from '../../services/ai/index.js';
 import { AiUsageRecorder } from '../../services/ai-usage-recorder.js';
 import { ApplicationService } from '../../services/application-service.js';
-import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
+import { createTestDatabase, testConfig, type TestDatabaseHandle } from '../test-helpers.js';
 
 const JOB_TEXT =
   'Vaga para Engenheiro Backend Sênior em TypeScript, Node.js e PostgreSQL com foco em APIs.';
@@ -42,21 +42,24 @@ describe('AiUsageRecorder', () => {
       now: () => new Date('2026-12-19T12:00:00.000Z')
     });
 
-    withAiContext({ applicationId: 'app-1', chatMessageId: 'msg-1' }, () => {
-      recorder.record({
-        step: 'analyzeJob',
-        provider: 'deepseek',
-        model: 'deepseek-flash',
-        reasoning: 'off',
-        attempt: 1,
-        outcome: 'accepted',
-        durationMs: 345,
-        promptTokens: 6000,
-        cachedTokens: 5000,
-        cacheMissTokens: 1000,
-        completionTokens: 500
-      });
-    });
+    withAiContext(
+      { userId: dbHandle.userId, applicationId: 'app-1', chatMessageId: 'msg-1' },
+      () => {
+        recorder.record({
+          step: 'analyzeJob',
+          provider: 'deepseek',
+          model: 'deepseek-flash',
+          reasoning: 'off',
+          attempt: 1,
+          outcome: 'accepted',
+          durationMs: 345,
+          promptTokens: 6000,
+          cachedTokens: 5000,
+          cacheMissTokens: 1000,
+          completionTokens: 500
+        });
+      }
+    );
 
     await recorder.flush();
     const rows = await listAiCallsByApplication(dbHandle.db, 'app-1');
@@ -93,16 +96,18 @@ describe('AiUsageRecorder', () => {
     });
 
     expect(() =>
-      recorder.record({
-        step: 'chatEdit',
-        provider: 'openai',
-        model: 'gpt-6.2-sol',
-        reasoning: 'high',
-        attempt: 1,
-        outcome: 'failed',
-        errorKind: 'timeout',
-        durationMs: 5000
-      })
+      withAiContext({ userId: dbHandle.userId }, () =>
+        recorder.record({
+          step: 'chatEdit',
+          provider: 'openai',
+          model: 'gpt-6.2-sol',
+          reasoning: 'high',
+          attempt: 1,
+          outcome: 'failed',
+          errorKind: 'timeout',
+          durationMs: 5000
+        })
+      )
     ).not.toThrow();
 
     await recorder.flush();
@@ -130,18 +135,8 @@ describe('AiUsageRecorder', () => {
     });
     const applications = new ApplicationService({
       db: dbHandle.db,
-      config: {
-        port: 0,
-        host: '127.0.0.1',
-        databaseUrl: dbHandle.url,
-        artifactsDir: '/tmp/contrate-me-test',
-        deepseekApiKey: 'sk-test',
-        deepseekBaseUrl: 'https://api.deepseek.com',
-        openaiApiKey: '',
-        openaiBaseUrl: 'https://api.openai.com/v1',
-        deepseekDefaultModel: 'deepseek-flash',
-        deepseekDefaultReasoning: 'off'
-      },
+      config: testConfig(),
+      userId: dbHandle.userId,
       ai
     });
 

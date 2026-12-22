@@ -29,8 +29,14 @@ export class AiUsageRecorder {
   record(usage: AiCallUsage): void {
     // Capture AsyncLocalStorage context synchronously while inside the AI call.
     const ctx = getAiContext();
+    if (!ctx.userId) {
+      // The budget check refuses such a call before it is made.
+      this.deps.logWarn?.(new Error('AI call without a user'), 'Failed to record AI call usage');
+      return;
+    }
     const row: aiUsageRepo.NewAiCallRow = {
       id: crypto.randomUUID(),
+      userId: ctx.userId,
       createdAt: this.now().toISOString(),
       applicationId: ctx.applicationId ?? null,
       chatMessageId: ctx.chatMessageId ?? null,

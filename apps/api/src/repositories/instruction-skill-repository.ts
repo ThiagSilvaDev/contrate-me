@@ -32,25 +32,31 @@ function toInstructionSkill(row: InstructionSkillRow): InstructionSkill {
   };
 }
 
-export async function listInstructionSkills(db: AppDatabase): Promise<InstructionSkill[]> {
+export async function listInstructionSkills(
+  db: AppDatabase,
+  userId: string
+): Promise<InstructionSkill[]> {
   const rows = await db.instructionSkill.findMany({
+    where: { userId },
     orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }]
   });
   return rows.map(toInstructionSkill);
 }
 
-export async function countInstructionSkills(db: AppDatabase): Promise<number> {
-  return await db.instructionSkill.count();
+export async function countInstructionSkills(db: AppDatabase, userId: string): Promise<number> {
+  return await db.instructionSkill.count({ where: { userId } });
 }
 
 export async function createInstructionSkill(
   db: AppDatabase,
+  userId: string,
   skill: ParsedInstructionSkillMarkdown
 ): Promise<InstructionSkill> {
   const now = new Date().toISOString();
   const stored = await db.instructionSkill.create({
     data: {
       id: crypto.randomUUID(),
+      userId,
       name: skill.name,
       description: skill.description,
       body: skill.body,
@@ -65,14 +71,15 @@ export async function createInstructionSkill(
 
 export async function updateInstructionSkill(
   db: AppDatabase,
+  userId: string,
   id: string,
   input: UpdateInstructionSkillInput
 ): Promise<InstructionSkill | null> {
-  const existing = await db.instructionSkill.findUnique({ where: { id } });
+  const existing = await db.instructionSkill.findFirst({ where: { id, userId } });
   if (!existing) return null;
   try {
     const updated = await db.instructionSkill.update({
-      where: { id },
+      where: { id, userId },
       data: {
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
@@ -88,7 +95,11 @@ export async function updateInstructionSkill(
   }
 }
 
-export async function deleteInstructionSkill(db: AppDatabase, id: string): Promise<boolean> {
-  const { count } = await db.instructionSkill.deleteMany({ where: { id } });
+export async function deleteInstructionSkill(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<boolean> {
+  const { count } = await db.instructionSkill.deleteMany({ where: { id, userId } });
   return count > 0;
 }

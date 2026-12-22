@@ -4,31 +4,39 @@
   import { Progress } from '$lib/components/ui/progress/index.js';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
   import { appState } from '$lib/app-state.svelte.js';
+  import { router } from '$lib/router.svelte.js';
+  import { session } from '$lib/session.svelte.js';
+  import { toast } from '$lib/toast.svelte.js';
 
   let { onNavigate }: { onNavigate: (path: string) => void } = $props();
 
-  const profileName = $derived(appState.profile?.basics.fullName.trim() || 'Perfil local');
-  const profileEmail = $derived(appState.profile?.basics.email.trim() || '');
+  /** The account signed in; the résumé may use another address. */
+  const accountEmail = $derived(session.user?.email ?? '');
+  const profileName = $derived(
+    appState.profile?.basics.fullName.trim() || session.user?.name || accountEmail
+  );
   const profileInitials = $derived.by(() => {
-    const raw = appState.profile?.basics.fullName.trim();
-    if (!raw) return 'PL';
-    const parts = raw.split(/\s+/).filter(Boolean);
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    const parts = profileName.split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return profileName.slice(0, 2).toUpperCase();
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   });
   const profileIncomplete = $derived(
     appState.profileLoaded && appState.profileReadiness.percent < 100
   );
-  const profileSubtitle = $derived(appState.profile?.basics.headline.trim() || profileEmail || '');
+  const profileSubtitle = $derived(appState.profile?.basics.headline.trim() || accountEmail);
   const missingApiKey = $derived(appState.apiKeyConfigured === false);
 
-  /**
-   * Intentional no-op placeholder for the "Sair" (Log out) menu item.
-   * Do NOT remove this handler or its button: it will be wired to real
-   * authentication / session logout when multi-user auth is added later.
-   */
-  function handleLogout() {
-    // Intentionally empty until authentication is implemented.
+  let signingOut = $state(false);
+
+  async function signOut() {
+    if (signingOut || !(await router.canLeave())) return;
+    signingOut = true;
+    try {
+      await session.signOut();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível sair. Tente de novo.');
+      signingOut = false;
+    }
   }
 </script>
 
@@ -83,10 +91,8 @@
         <p class="text-popover-foreground truncate text-sm leading-tight font-medium">
           {profileName}
         </p>
-        {#if profileEmail || profileSubtitle}
-          <p class="text-muted-foreground mt-0.5 truncate text-xs">
-            {profileEmail || profileSubtitle}
-          </p>
+        {#if accountEmail !== profileName}
+          <p class="text-muted-foreground mt-0.5 truncate text-xs">{accountEmail}</p>
         {/if}
       </div>
 
@@ -109,14 +115,10 @@
 
       <DropdownMenu.Separator class="my-1" />
 
-      <!--
-        DO NOT REMOVE: Intentional placeholder logout action.
-        It currently performs no action and will be connected to real
-        authentication/logout logic in a future release.
-      -->
       <DropdownMenu.Item
         class="cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 text-sm"
-        onSelect={handleLogout}
+        disabled={signingOut}
+        onSelect={() => void signOut()}
       >
         <LogOut class="text-muted-foreground size-4" aria-hidden="true" />
         <span>Sair</span>

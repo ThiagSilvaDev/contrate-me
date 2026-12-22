@@ -18,9 +18,9 @@ import * as profileRepo from '../repositories/profile-repository.js';
 /** How one list section of the Master Profile is stored, and what a missing record is called. */
 interface ProfileCollection<I> {
   notFoundMessage: string;
-  create: (db: AppDatabase, input: I) => Promise<string>;
-  update: (db: AppDatabase, id: string, input: I) => Promise<boolean>;
-  remove: (db: AppDatabase, id: string) => Promise<boolean>;
+  create: (db: AppDatabase, userId: string, input: I) => Promise<string>;
+  update: (db: AppDatabase, userId: string, id: string, input: I) => Promise<boolean>;
+  remove: (db: AppDatabase, userId: string, id: string) => Promise<boolean>;
 }
 
 function collection<I>(config: ProfileCollection<I>): ProfileCollection<I> {
@@ -71,23 +71,26 @@ export type ProfileCollectionInput<K extends ProfileCollectionKey> =
   (typeof PROFILE_COLLECTIONS)[K] extends ProfileCollection<infer I> ? I : never;
 
 /**
- * Reads and edits the Master Profile. Every change answers with the whole profile,
+ * Reads and edits one user's Master Profile. Every change answers with the whole profile,
  * read in the same transaction as the write.
  */
 export class ProfileService {
-  constructor(private readonly db: AppDatabase) {}
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly userId: string
+  ) {}
 
   async get(): Promise<FullProfile> {
-    return await profileRepo.getFullProfile(this.db);
+    return await profileRepo.getFullProfile(this.db, this.userId);
   }
 
   async updateBasics(input: ProfileInput): Promise<FullProfile> {
-    return await this.change(() => profileRepo.updateBasicProfile(this.db, input));
+    return await this.change(() => profileRepo.updateBasicProfile(this.db, this.userId, input));
   }
 
   async reorderSkillCategories(categoryIds: string[]): Promise<FullProfile> {
     return await this.change(async () => {
-      if (!(await profileRepo.reorderSkillCategories(this.db, categoryIds))) {
+      if (!(await profileRepo.reorderSkillCategories(this.db, this.userId, categoryIds))) {
         throw new HttpError(400, 'Ordem de categorias inválida');
       }
     });
@@ -98,7 +101,7 @@ export class ProfileService {
     input: ProfileCollectionInput<K>
   ): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key] as ProfileCollection<ProfileCollectionInput<K>>;
-    return await this.change(() => target.create(this.db, input));
+    return await this.change(() => target.create(this.db, this.userId, input));
   }
 
   async update<K extends ProfileCollectionKey>(
@@ -108,7 +111,7 @@ export class ProfileService {
   ): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key] as ProfileCollection<ProfileCollectionInput<K>>;
     return await this.change(async () => {
-      if (!(await target.update(this.db, id, input))) {
+      if (!(await target.update(this.db, this.userId, id, input))) {
         throw new HttpError(404, target.notFoundMessage);
       }
     });
@@ -117,7 +120,7 @@ export class ProfileService {
   async remove(key: ProfileCollectionKey, id: string): Promise<FullProfile> {
     const target = PROFILE_COLLECTIONS[key];
     return await this.change(async () => {
-      if (!(await target.remove(this.db, id))) {
+      if (!(await target.remove(this.db, this.userId, id))) {
         throw new HttpError(404, target.notFoundMessage);
       }
     });
@@ -160,16 +163,20 @@ export class ProfileService {
    */
   async restoreBackup(backup: ProfileBackup): Promise<FullProfile> {
     return await this.change(async () => {
-      await profileRepo.updateBasicProfile(this.db, backup.basics);
-      await profileRepo.clearProfileSections(this.db);
-      for (const item of backup.experiences) await profileRepo.createExperience(this.db, item);
-      for (const item of backup.projects) await profileRepo.createProject(this.db, item);
-      for (const item of backup.educations) await profileRepo.createEducation(this.db, item);
+      await profileRepo.updateBasicProfile(this.db, this.userId, backup.basics);
+      await profileRepo.clearProfileSections(this.db, this.userId);
+      for (const item of backup.experiences)
+        await profileRepo.createExperience(this.db, this.userId, item);
+      for (const item of backup.projects)
+        await profileRepo.createProject(this.db, this.userId, item);
+      for (const item of backup.educations)
+        await profileRepo.createEducation(this.db, this.userId, item);
       for (const item of backup.skillCategories)
-        await profileRepo.createSkillCategory(this.db, item);
+        await profileRepo.createSkillCategory(this.db, this.userId, item);
       for (const item of backup.certifications)
-        await profileRepo.createCertification(this.db, item);
-      for (const item of backup.languages) await profileRepo.createLanguage(this.db, item);
+        await profileRepo.createCertification(this.db, this.userId, item);
+      for (const item of backup.languages)
+        await profileRepo.createLanguage(this.db, this.userId, item);
     });
   }
 
@@ -177,7 +184,7 @@ export class ProfileService {
   private async change(write: () => Promise<unknown>): Promise<FullProfile> {
     return await withTransaction(this.db, async () => {
       await write();
-      return await profileRepo.getFullProfile(this.db);
+      return await profileRepo.getFullProfile(this.db, this.userId);
     });
   }
 }

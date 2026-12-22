@@ -188,16 +188,24 @@ export function toDetail(row: ApplicationRow): ApplicationDetail {
   };
 }
 
-export async function listSummaries(db: AppDatabase): Promise<ApplicationSummary[]> {
+/** Applications of one user. Every query by id carries it, so ids of others match nothing. */
+const ownedBy = (userId: string) => ({ profile: { userId } });
+
+export async function listSummaries(
+  db: AppDatabase,
+  userId: string
+): Promise<ApplicationSummary[]> {
   const rows = await db.application.findMany({
+    where: ownedBy(userId),
     select: summarySelect,
     orderBy: { updatedAt: 'desc' }
   });
   return rows.map(toSummary);
 }
 
-export async function listAssessmentArtifacts(db: AppDatabase) {
+export async function listAssessmentArtifacts(db: AppDatabase, userId: string) {
   return db.application.findMany({
+    where: ownedBy(userId),
     select: {
       jobAnalysisJson: true,
       fitAssessmentJson: true,
@@ -212,7 +220,7 @@ export async function hasAny(db: AppDatabase): Promise<boolean> {
   return row !== null;
 }
 
-/** Every generated file an application points to. */
+/** Every generated file an application of any user points to, for the startup sweep. */
 export async function listArtifactPaths(db: AppDatabase): Promise<string[]> {
   const rows = await db.application.findMany({
     select: { pdfPath: true, docxPath: true }
@@ -222,8 +230,12 @@ export async function listArtifactPaths(db: AppDatabase): Promise<string[]> {
     .filter((filePath): filePath is string => Boolean(filePath));
 }
 
-export async function findById(db: AppDatabase, id: string): Promise<ApplicationRow | undefined> {
-  return (await db.application.findUnique({ where: { id } })) ?? undefined;
+export async function findById(
+  db: AppDatabase,
+  userId: string,
+  id: string
+): Promise<ApplicationRow | undefined> {
+  return (await db.application.findFirst({ where: { id, ...ownedBy(userId) } })) ?? undefined;
 }
 
 /**
@@ -232,20 +244,24 @@ export async function findById(db: AppDatabase, id: string): Promise<Application
  */
 export async function findByIdForUpdate(
   db: AppDatabase,
+  userId: string,
   id: string
 ): Promise<ApplicationRow | undefined> {
   const locked = await db.$queryRaw<{ id: string }[]>`
-    SELECT id FROM applications WHERE id = ${id} FOR UPDATE
+    SELECT a.id FROM applications a
+    JOIN profiles p ON p.id = a.profile_id
+    WHERE a.id = ${id} AND p.user_id = ${userId}
+    FOR UPDATE OF a
   `;
-  if (!locked[0]) return undefined;
-  return (await db.application.findUnique({ where: { id } })) ?? undefined;
+  return locked[0] ? await findById(db, userId, id) : undefined;
 }
 
 export async function findDetailById(
   db: AppDatabase,
+  userId: string,
   id: string
 ): Promise<ApplicationDetail | null> {
-  const row = await findById(db, id);
+  const row = await findById(db, userId, id);
   return row ? toDetail(row) : null;
 }
 
@@ -255,13 +271,17 @@ export async function insert(db: AppDatabase, values: NewApplicationRow): Promis
 
 export async function updateById(
   db: AppDatabase,
+  userId: string,
   id: string,
   values: UpdateApplicationRow
 ): Promise<ApplicationRow | undefined> {
-  const rows = await db.application.updateManyAndReturn({ where: { id }, data: values });
+  const rows = await db.application.updateManyAndReturn({
+    where: { id, ...ownedBy(userId) },
+    data: values
+  });
   return rows[0];
 }
 
-export async function deleteById(db: AppDatabase, id: string): Promise<void> {
-  await db.application.deleteMany({ where: { id } });
+export async function deleteById(db: AppDatabase, userId: string, id: string): Promise<void> {
+  await db.application.deleteMany({ where: { id, ...ownedBy(userId) } });
 }

@@ -26,6 +26,7 @@ import { appState } from '$lib/app-state.svelte.js';
 import { confirmDialog } from '$lib/confirm.svelte.js';
 import { evaluateProfileReadiness } from '$lib/readiness.js';
 import { router } from '$lib/router.svelte.js';
+import { session } from '$lib/session.svelte.js';
 import { toast } from '$lib/toast.svelte.js';
 import { registerUnsavedGuard } from '$lib/unsaved-guard.svelte.js';
 import type { SideTab } from '../panel/ChatSidePanel.svelte';
@@ -174,7 +175,9 @@ export class ChatSession {
   );
   readonly blockedReason = $derived(
     this.missingKeys.length
-      ? `Configure a chave da API (${this.missingKeys.join(' e ')}) em Configurações ou escolha outro modelo.`
+      ? session.isAdmin
+        ? `Configure a chave da API (${this.missingKeys.join(' e ')}) em Configurações ou escolha outro modelo.`
+        : `Falta a chave da API (${this.missingKeys.join(' e ')}). Escolha outro modelo ou fale com quem administra o app.`
       : !this.readiness.isReadyForApplications
         ? 'Complete seu Perfil mestre para usar a IA.'
         : null
@@ -404,8 +407,8 @@ export class ChatSession {
       case 'status':
         if (event.stage === 'budget_warning') {
           toast.withAction(event.message, 'info', {
-            label: 'Configurações',
-            onClick: () => void router.navigate('/settings/ai')
+            label: 'Ver uso',
+            onClick: () => void router.navigate('/settings/usage')
           });
           break;
         }

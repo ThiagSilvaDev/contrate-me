@@ -1,4 +1,4 @@
-import { ApiErrorBodySchema } from '@contrate-me/shared';
+import { ApiErrorBodySchema, UNAUTHENTICATED_CODE } from '@contrate-me/shared';
 
 export class ApiError extends Error {
   constructor(
@@ -17,6 +17,19 @@ export function toApiError(status: number, body: unknown): ApiError {
   const fallback = `Erro HTTP ${status}`;
   if (!parsed.success) return new ApiError(fallback, status);
   return new ApiError(parsed.data.error || fallback, status, parsed.data.code);
+}
+
+let handleUnauthenticated = (): void => {};
+
+/** Sets what happens when the API answers that nobody is signed in. */
+export function onUnauthenticated(handler: () => void): void {
+  handleUnauthenticated = handler;
+}
+
+function failedResponse(status: number, body: unknown): ApiError {
+  const error = toApiError(status, body);
+  if (error.code === UNAUTHENTICATED_CODE) handleUnauthenticated();
+  return error;
 }
 
 const OFFLINE_MESSAGE =
@@ -99,7 +112,7 @@ export async function request<T>(
   }, init?.signal);
   const json = parseJsonOrNull(text);
 
-  if (!res.ok) throw toApiError(res.status, json);
+  if (!res.ok) throw failedResponse(res.status, json);
 
   return checkResponse(path, json, schema);
 }
@@ -112,7 +125,7 @@ export async function openStream(path: string, init?: RequestInit): Promise<Resp
   return reachServer(async () => {
     const res = await fetch(path, withHeaders(init, { Accept: 'text/event-stream' }));
     if (!res.ok || !res.body) {
-      throw toApiError(res.status, parseJsonOrNull(await res.text()));
+      throw failedResponse(res.status, parseJsonOrNull(await res.text()));
     }
     return res;
   }, init?.signal);

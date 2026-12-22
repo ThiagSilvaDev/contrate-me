@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_RESUME_SECTION_ORDER, ResumeSectionKeySchema } from '../domain/resume-sections.js';
-import { AiModelSchema, AiProviderSchema, ReasoningEffortSchema } from './ai-model.js';
+import { AiModelSchema, ReasoningEffortSchema } from './ai-model.js';
 
 export const TargetPagesSchema = z.union([z.literal(1), z.literal(2)]).nullable();
 export const MonthlyBudgetUsdSchema = z.number().positive().max(10_000).nullable();
@@ -11,27 +11,24 @@ export const ApiKeyStatusSchema = z.object({
   masked: z.string().nullable()
 });
 
+/** A user's own preferences, plus what they need to know about the app's AI setup. */
 export const SettingsResponseSchema = z.object({
   defaultModel: AiModelSchema,
   defaultReasoning: ReasoningEffortSchema,
   defaultSectionOrder: z.array(ResumeSectionKeySchema).default(DEFAULT_RESUME_SECTION_ORDER),
   /** Length the AI proposal aims for; null means no target. */
   targetPages: TargetPagesSchema,
-  /** Optional monthly AI spend cap in USD; null means no budget. */
-  monthlyBudgetUsd: MonthlyBudgetUsdSchema.default(null),
-  apiKeys: z.object({ deepseek: ApiKeyStatusSchema, openai: ApiKeyStatusSchema })
+  /** The user's monthly AI limit in USD, set by an admin; null means no limit. */
+  monthlyLimitUsd: MonthlyBudgetUsdSchema,
+  /** Whether each provider has a key. Only an admin sees more than that. */
+  providers: z.object({ deepseek: z.boolean(), openai: z.boolean() })
 });
 
 export const UpdateSettingsInputSchema = z.object({
   defaultModel: AiModelSchema.optional(),
   defaultReasoning: ReasoningEffortSchema.optional(),
   defaultSectionOrder: z.array(ResumeSectionKeySchema).optional(),
-  targetPages: TargetPagesSchema.optional(),
-  monthlyBudgetUsd: MonthlyBudgetUsdSchema.optional(),
-  deepseekApiKey: z.string().trim().optional(),
-  openaiApiKey: z.string().trim().optional(),
-  /** Removes this provider's key from the database; a key in `.env` stays. */
-  clearStoredApiKey: AiProviderSchema.optional()
+  targetPages: TargetPagesSchema.optional()
 });
 
 export const HealthResponseSchema = z.object({

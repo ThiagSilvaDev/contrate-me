@@ -18,6 +18,7 @@ import { ApiError } from '../../lib/api/http.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import * as readiness from '../../lib/readiness.js';
 import { router } from '../../lib/router.svelte.js';
+import { session as signIn } from '../../lib/session.svelte.js';
 import { toast } from '../../lib/toast.svelte.js';
 import { buildApplicationDetail } from '../fixtures.js';
 
@@ -273,5 +274,21 @@ describe('ChatSession turn lifecycle', () => {
     await vi.waitFor(() => expect(session.usage?.totals.calls).toBe(5));
     expect(session.usage?.totals.estCostMicros).toBe(120_000);
     expect(usageSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ChatSession without a provider key', () => {
+  afterEach(() => {
+    signIn.user = null;
+  });
+
+  it.each([
+    ['admin', 'Configure a chave da API (DeepSeek) em Configurações'],
+    ['member', 'fale com quem administra o app']
+  ] as const)('tells an %s what they can do', (role, message) => {
+    vi.spyOn(appState, 'missingKeys').mockReturnValue(['deepseek']);
+    signIn.user = { id: 'u1', email: 'ana@example.com', name: '', role };
+    const session = new ChatSession({ routeId: () => null, view });
+    expect(session.blockedReason).toContain(message);
   });
 });

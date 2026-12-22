@@ -8,7 +8,6 @@
   import { Toaster } from '$lib/components/ui/sonner/index.js';
   import { appState } from './lib/app-state.svelte.js';
   import { router, type RouteMatch } from './lib/router.svelte.js';
-  import { themeStore } from './lib/theme.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
   import PageLoading from './layout/PageLoading.svelte';
 
@@ -90,10 +89,8 @@
   );
 
   onMount(() => {
-    const cleanupTheme = themeStore.init();
     void appState.refresh();
     void appState.loadApplications().catch(() => {});
-    return cleanupTheme;
   });
 </script>
 

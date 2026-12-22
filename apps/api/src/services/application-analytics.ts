@@ -50,12 +50,15 @@ function distinctRequirements(assessments: RequirementAssessment[]) {
   return byText;
 }
 
-export async function applicationAnalytics(db: AppDatabase): Promise<ApplicationAnalytics> {
+export async function applicationAnalytics(
+  db: AppDatabase,
+  userId: string
+): Promise<ApplicationAnalytics> {
   const requirements = new Map<string, ApplicationAnalytics['requirements'][number]>();
   const seniorities = new Map<string, { label: string; scored: number; total: number }>();
   let assessedApplications = 0;
 
-  for (const row of await listAssessmentArtifacts(db)) {
+  for (const row of await listAssessmentArtifacts(db, userId)) {
     if (row.matchScore !== null) {
       const analysis = SenioritySchema.safeParse(parseJsonOrNull(row.jobAnalysisJson));
       const raw = analysis.data?.seniority.trim();
@@ -97,7 +100,7 @@ export async function applicationAnalytics(db: AppDatabase): Promise<Application
   }
 
   return {
-    applications: await listSummaries(db),
+    applications: await listSummaries(db, userId),
     assessedApplications,
     requirements: [...requirements.values()].filter(({ missing, partial }) => missing || partial),
     seniorities: [...seniorities.values()]

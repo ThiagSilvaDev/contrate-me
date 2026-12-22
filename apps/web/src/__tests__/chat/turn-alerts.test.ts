@@ -6,7 +6,7 @@ import {
 } from '../../features/chat/state/turn-alerts.js';
 
 describe('describeTurnAlert', () => {
-  it('maps BUDGET_EXCEEDED to a non-retryable alert with a link to Settings', () => {
+  it('maps BUDGET_EXCEEDED to a non-retryable alert with a link to the usage page', () => {
     expect(
       describeTurnAlert({
         message: 'O orçamento mensal de IA foi atingido.',
@@ -16,13 +16,13 @@ describe('describeTurnAlert', () => {
     ).toEqual({
       message: 'O orçamento mensal de IA foi atingido.',
       retryable: false,
-      settingsLink: { href: '/settings', label: 'Abrir Configurações' }
+      settingsLink: { href: '/settings/usage', label: 'Ver uso de IA' }
     });
 
     expect(describeTurnAlert({ message: '', code: BUDGET_EXCEEDED_CODE })).toEqual({
       message: BUDGET_EXCEEDED_ALERT_MESSAGE,
       retryable: false,
-      settingsLink: { href: '/settings', label: 'Abrir Configurações' }
+      settingsLink: { href: '/settings/usage', label: 'Ver uso de IA' }
     });
   });
 

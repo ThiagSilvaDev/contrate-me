@@ -18,8 +18,16 @@ export type ChatEmit = (event: ChatTurnEvent) => void;
 
 export interface ChatServiceDeps {
   db: AppDatabase;
+  /** Whose applications the chat works on. */
+  userId: string;
   ai: AiClient;
+  /** The same user's applications. */
   applications: ApplicationService;
+  /**
+   * Applications with a turn in flight: one turn, restore or edit at a time. Shared by the
+   * services of every request; a service alone gets its own.
+   */
+  active?: Set<string>;
   /** Receives the original error behind each friendly message. */
   logError?: (err: unknown) => void;
 }

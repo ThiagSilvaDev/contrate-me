@@ -6,33 +6,38 @@ import {
   normalizeModelChoice,
   normalizeSectionOrder,
   ResumeSectionKeySchema,
+  type AdminSettings,
   type AiProvider,
   type ApiKeyStatus,
   type ModelChoice,
   type ResumeSectionKey,
   type SettingsResponse,
   type TargetPages,
+  type UpdateAdminSettingsInput,
   type UpdateSettingsInput
 } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
+import { findAccessByUserId } from './access-repository.js';
 
+/** App-wide settings. A user's own preferences live in `user_settings`. */
 export const SETTING_KEYS = {
   deepseekApiKey: 'deepseekApiKey',
   openaiApiKey: 'openaiApiKey',
-  defaultModel: 'defaultModel',
-  defaultReasoning: 'defaultReasoning',
-  defaultSectionOrder: 'default_section_order',
-  targetPages: 'target_pages',
-  monthlyBudgetUsd: 'monthly_budget_usd'
+  monthlyBudgetUsd: 'monthly_budget_usd',
+  defaultUserLimitUsd: 'default_user_limit_usd'
 } as const;
+
+/** Monthly USD limit of each user until an admin sets another default. */
+export const INITIAL_USER_LIMIT_USD = 5;
 
 const API_KEY_SETTINGS = {
   deepseek: SETTING_KEYS.deepseekApiKey,
   openai: SETTING_KEYS.openaiApiKey
 } as const satisfies Record<AiProvider, string>;
 
-const NO_TARGET_PAGES = 'none';
+/** Stored for a choice of "no limit" or "no target", which differs from never choosing. */
+const NONE = 'none';
 
 async function getSettingValue(db: AppDatabase, key: string): Promise<string | null> {
   const row = await db.appSetting.findUnique({ where: { key } });
@@ -52,6 +57,10 @@ async function deleteSettingValue(db: AppDatabase, key: string): Promise<void> {
   await db.appSetting.deleteMany({ where: { key } });
 }
 
+async function getUserSettings(db: AppDatabase, userId: string) {
+  return await db.userSettings.findUnique({ where: { userId } });
+}
+
 function maskKey(key: string): string {
   if (key.length <= 8) return '••••••••';
   return `${key.slice(0, 5)}••••••${key.slice(-4)}`;
@@ -68,7 +77,7 @@ async function findApiKey(
   return { key: envKey, source: envKey ? 'env' : 'none' };
 }
 
-/** The provider's key: DB settings, then the environment; empty when there is none. */
+/** The provider's key: database, then the environment; empty when there is none. */
 export async function getEffectiveApiKey(
   db: AppDatabase,
   config: AppConfig,
@@ -86,16 +95,16 @@ async function apiKeyStatus(
   return { source, masked: key ? maskKey(key) : null };
 }
 
-/** The model choice new applications start with: DB settings, then the environment. */
+/** The model choice a user's new applications start with: their own, then the environment. */
 export async function getEffectiveDefaultModel(
   db: AppDatabase,
-  config: AppConfig
+  config: AppConfig,
+  userId: string
 ): Promise<ModelChoice> {
-  const storedModel = await getSettingValue(db, SETTING_KEYS.defaultModel);
-  const model = AiModelSchema.safeParse(storedModel);
+  const stored = await getUserSettings(db, userId);
+  const model = AiModelSchema.safeParse(stored?.defaultModel);
   const reasoning = ReasoningEffortSchema.safeParse(
-    (await getSettingValue(db, SETTING_KEYS.defaultReasoning)) ??
-      legacyModelChoice(storedModel)?.reasoning
+    stored?.defaultReasoning ?? legacyModelChoice(stored?.defaultModel ?? null)?.reasoning
   );
   return normalizeModelChoice({
     model: model.success ? model.data : config.deepseekDefaultModel,
@@ -103,8 +112,11 @@ export async function getEffectiveDefaultModel(
   });
 }
 
-export async function getDefaultSectionOrder(db: AppDatabase): Promise<ResumeSectionKey[]> {
-  const stored = await getSettingValue(db, SETTING_KEYS.defaultSectionOrder);
+export async function getDefaultSectionOrder(
+  db: AppDatabase,
+  userId: string
+): Promise<ResumeSectionKey[]> {
+  const stored = (await getUserSettings(db, userId))?.sectionOrderJson;
   if (!stored) {
     return normalizeSectionOrder();
   }
@@ -124,31 +136,89 @@ export async function getDefaultSectionOrder(db: AppDatabase): Promise<ResumeSec
   }
 }
 
-export async function getTargetPages(db: AppDatabase): Promise<TargetPages> {
-  const stored = await getSettingValue(db, SETTING_KEYS.targetPages);
-  if (stored === NO_TARGET_PAGES) return null;
+export async function getTargetPages(db: AppDatabase, userId: string): Promise<TargetPages> {
+  const stored = (await getUserSettings(db, userId))?.targetPages;
+  if (stored === NONE) return null;
   return stored === '1' ? 1 : stored === '2' ? 2 : DEFAULT_TARGET_PAGES;
 }
 
-/** Optional monthly AI spend cap in USD; null when unset or empty. */
+/** A stored USD amount; `unset` when nothing valid is stored, null when it says there is none. */
+async function getUsdSetting(
+  db: AppDatabase,
+  key: string,
+  unset: number | null
+): Promise<number | null> {
+  const stored = (await getSettingValue(db, key))?.trim();
+  if (stored === NONE) return null;
+  const parsed = Number(stored || undefined);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : unset;
+}
+
+/** App-wide monthly AI spend cap in USD; null when there is none. */
 export async function getMonthlyBudgetUsd(db: AppDatabase): Promise<number | null> {
-  const stored = (await getSettingValue(db, SETTING_KEYS.monthlyBudgetUsd))?.trim();
-  if (!stored) return null;
-  const parsed = Number(stored);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  return await getUsdSetting(db, SETTING_KEYS.monthlyBudgetUsd, null);
+}
+
+/** Monthly limit of every user without one of their own; null means no limit. */
+export async function getDefaultUserLimitUsd(db: AppDatabase): Promise<number | null> {
+  return await getUsdSetting(db, SETTING_KEYS.defaultUserLimitUsd, INITIAL_USER_LIMIT_USD);
+}
+
+/** The monthly limit that applies to one user, in USD; null means no limit. */
+export async function getUserLimitUsd(db: AppDatabase, userId: string): Promise<number | null> {
+  const limit = (await findAccessByUserId(db, userId))?.limit ?? { kind: 'default' as const };
+  if (limit.kind === 'none') return null;
+  return limit.kind === 'custom' ? limit.usd : await getDefaultUserLimitUsd(db);
 }
 
 export async function getSettingsResponse(
   db: AppDatabase,
-  config: AppConfig
+  config: AppConfig,
+  userId: string
 ): Promise<SettingsResponse> {
-  const defaultChoice = await getEffectiveDefaultModel(db, config);
+  const defaultChoice = await getEffectiveDefaultModel(db, config, userId);
   return {
     defaultModel: defaultChoice.model,
     defaultReasoning: defaultChoice.reasoning,
-    defaultSectionOrder: await getDefaultSectionOrder(db),
-    targetPages: await getTargetPages(db),
+    defaultSectionOrder: await getDefaultSectionOrder(db, userId),
+    targetPages: await getTargetPages(db, userId),
+    monthlyLimitUsd: await getUserLimitUsd(db, userId),
+    providers: {
+      deepseek: Boolean(await getEffectiveApiKey(db, config, 'deepseek')),
+      openai: Boolean(await getEffectiveApiKey(db, config, 'openai'))
+    }
+  };
+}
+
+export async function updateSettings(
+  db: AppDatabase,
+  userId: string,
+  input: UpdateSettingsInput
+): Promise<void> {
+  const data = {
+    ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
+    ...(input.defaultReasoning ? { defaultReasoning: input.defaultReasoning } : {}),
+    ...(input.defaultSectionOrder !== undefined
+      ? { sectionOrderJson: JSON.stringify(normalizeSectionOrder(input.defaultSectionOrder)) }
+      : {}),
+    ...(input.targetPages !== undefined ? { targetPages: String(input.targetPages ?? NONE) } : {}),
+    updatedAt: new Date().toISOString()
+  };
+  await db.userSettings.upsert({
+    where: { userId },
+    create: { userId, ...data },
+    update: data
+  });
+}
+
+/** The settings only an admin sees; the caller adds the month's spend. */
+export async function getAdminSettings(
+  db: AppDatabase,
+  config: AppConfig
+): Promise<Omit<AdminSettings, 'monthSpentUsd'>> {
+  return {
     monthlyBudgetUsd: await getMonthlyBudgetUsd(db),
+    defaultUserLimitUsd: await getDefaultUserLimitUsd(db),
     apiKeys: {
       deepseek: await apiKeyStatus(db, config, 'deepseek'),
       openai: await apiKeyStatus(db, config, 'openai')
@@ -156,34 +226,14 @@ export async function getSettingsResponse(
   };
 }
 
-export async function updateSettings(
+export async function updateAdminSettings(
   db: AppDatabase,
-  config: AppConfig,
-  input: UpdateSettingsInput
-): Promise<SettingsResponse> {
-  if (input.defaultModel) {
-    await setSettingValue(db, SETTING_KEYS.defaultModel, input.defaultModel);
-  }
-  if (input.defaultReasoning) {
-    await setSettingValue(db, SETTING_KEYS.defaultReasoning, input.defaultReasoning);
-  }
-  if (input.defaultSectionOrder !== undefined) {
-    const normalized = normalizeSectionOrder(input.defaultSectionOrder);
-    await setSettingValue(db, SETTING_KEYS.defaultSectionOrder, JSON.stringify(normalized));
-  }
-  if (input.targetPages !== undefined) {
-    await setSettingValue(
-      db,
-      SETTING_KEYS.targetPages,
-      String(input.targetPages ?? NO_TARGET_PAGES)
-    );
-  }
-  if (input.monthlyBudgetUsd !== undefined) {
-    await setSettingValue(
-      db,
-      SETTING_KEYS.monthlyBudgetUsd,
-      input.monthlyBudgetUsd === null ? '' : String(input.monthlyBudgetUsd)
-    );
+  input: UpdateAdminSettingsInput
+): Promise<void> {
+  for (const key of ['monthlyBudgetUsd', 'defaultUserLimitUsd'] as const) {
+    if (input[key] !== undefined) {
+      await setSettingValue(db, SETTING_KEYS[key], String(input[key] ?? NONE));
+    }
   }
   if (input.clearStoredApiKey) {
     await deleteSettingValue(db, API_KEY_SETTINGS[input.clearStoredApiKey]);
@@ -194,6 +244,4 @@ export async function updateSettings(
   if (input.openaiApiKey?.trim()) {
     await setSettingValue(db, SETTING_KEYS.openaiApiKey, input.openaiApiKey.trim());
   }
-
-  return await getSettingsResponse(db, config);
 }

@@ -96,10 +96,10 @@ export function parseBudgetInput(raw: string): ParsedBudgetInput {
   }
   const value = Number(normalized);
   if (!Number.isFinite(value) || value <= 0) {
-    return { ok: false, error: 'O orçamento mensal deve ser maior que zero.' };
+    return { ok: false, error: 'O valor deve ser maior que zero.' };
   }
   if (value > 10_000) {
-    return { ok: false, error: 'O orçamento mensal máximo é US$ 10.000,00.' };
+    return { ok: false, error: 'O valor máximo é US$ 10.000,00.' };
   }
   return { ok: true, value };
 }

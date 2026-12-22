@@ -80,10 +80,10 @@ describe('Turns that outlive their request', () => {
    */
   async function slowEditOverSocket() {
     const release = await gateEdit();
-    const address = await ctx.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = await ctx.server.listen({ port: 0, host: '127.0.0.1' });
     // Holds a function, not the promise itself, which `resolve` would wait for.
     const opened = new Promise<() => Promise<void>>((resolve) =>
-      ctx.app.server.once('request', (_req, res) => {
+      ctx.server.server.once('request', (_req, res) => {
         const closed = new Promise<void>((done) => res.once('close', () => done()));
         resolve(() => closed);
       })
@@ -91,7 +91,7 @@ describe('Turns that outlive their request', () => {
     const page = new AbortController();
     void fetch(`${address}/api/applications/${id}/chat`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...ctx.app.headers },
       body: JSON.stringify(EDIT),
       signal: page.signal
     })

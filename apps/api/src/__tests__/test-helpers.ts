@@ -12,8 +12,10 @@ import type {
   TailoringPlan
 } from '@contrate-me/shared';
 import { buildApp } from '../app.js';
-import type { AppConfig } from '../config.js';
+import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
+import { CodeInbox, signIn, type ApiClient } from '../dev/sign-in.js';
+import { grantAccess, updateAccess } from '../repositories/access-repository.js';
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
 import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
@@ -28,6 +30,45 @@ export interface ProvisionedTestDatabase {
 
 export interface TestDatabaseHandle extends DatabaseHandle {
   url: string;
+  /** An invited admin whose data the test works with. */
+  userId: string;
+}
+
+export const TEST_ADMIN_EMAIL = 'marina@exemplo.com';
+const TEST_USER_ID = 'user-marina';
+export const TEST_APP_URL = 'http://localhost:5173';
+
+async function insertTestUser(db: AppDatabase): Promise<void> {
+  const access = await grantAccess(db, TEST_ADMIN_EMAIL, 'admin');
+  await updateAccess(db, access.id, { limit: { kind: 'none' } });
+  await db.user.create({
+    data: { id: TEST_USER_ID, email: TEST_ADMIN_EMAIL, name: '', emailVerified: true }
+  });
+}
+
+/** A configuration no test needs to reach a real provider with. */
+export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+  return {
+    port: 0,
+    host: '127.0.0.1',
+    databaseUrl: '',
+    artifactsDir: path.join(os.tmpdir(), 'contrate-me-test'),
+    auth: {
+      appUrl: TEST_APP_URL,
+      secret: 'a-secret-used-only-by-the-tests-of-the-api',
+      adminEmail: TEST_ADMIN_EMAIL,
+      google: null,
+      smtp: null,
+      trustedProxies: []
+    },
+    deepseekApiKey: 'sk-env-test',
+    deepseekBaseUrl: 'https://api.deepseek.com',
+    openaiApiKey: '',
+    openaiBaseUrl: 'https://api.openai.com/v1',
+    deepseekDefaultModel: 'deepseek-flash',
+    deepseekDefaultReasoning: 'off',
+    ...overrides
+  };
 }
 
 function databaseUrlFor(adminUrl: string, database: string): string {
@@ -83,6 +124,7 @@ export async function createTestDatabase(): Promise<TestDatabaseHandle> {
   let handle: DatabaseHandle;
   try {
     handle = await createDatabase(provisioned.url);
+    await insertTestUser(handle.db);
   } catch (err) {
     await provisioned.drop().catch(() => undefined);
     throw err;
@@ -92,6 +134,7 @@ export async function createTestDatabase(): Promise<TestDatabaseHandle> {
   return {
     db: handle.db,
     url: provisioned.url,
+    userId: TEST_USER_ID,
     close: async () => {
       if (closed) return;
       closed = true;
@@ -105,7 +148,14 @@ export async function createTestDatabase(): Promise<TestDatabaseHandle> {
 }
 
 export interface TestAppContext {
-  app: FastifyInstance;
+  /** The API as the signed-in admin whose id is `userId`. */
+  app: ApiClient;
+  userId: string;
+  /** The server itself; requests sent straight to it have no session. */
+  server: FastifyInstance;
+  inbox: CodeInbox;
+  /** Invites a member and signs them in. */
+  signInAs: (email: string) => Promise<ApiClient>;
   db: AppDatabase;
   dbHandle: DatabaseHandle;
   config: AppConfig;
@@ -117,7 +167,9 @@ export interface TestAppContext {
   cleanup: () => Promise<void>;
 }
 
-export async function createTestApp(): Promise<TestAppContext> {
+export async function createTestApp(
+  options: { auth?: Partial<AuthConfig> } = {}
+): Promise<TestAppContext> {
   const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
   let provisioned: ProvisionedTestDatabase | undefined;
   let dbHandle: DatabaseHandle | undefined;
@@ -125,18 +177,8 @@ export async function createTestApp(): Promise<TestAppContext> {
 
   try {
     provisioned = await provisionTestDatabaseUrl();
-    const config: AppConfig = {
-      port: 0,
-      host: '127.0.0.1',
-      databaseUrl: provisioned.url,
-      artifactsDir: tempArtifactsDir,
-      deepseekApiKey: 'sk-env-test',
-      deepseekBaseUrl: 'https://api.deepseek.com',
-      openaiApiKey: '',
-      openaiBaseUrl: 'https://api.openai.com/v1',
-      deepseekDefaultModel: 'deepseek-flash',
-      deepseekDefaultReasoning: 'off'
-    };
+    const base = testConfig({ databaseUrl: provisioned.url, artifactsDir: tempArtifactsDir });
+    const config: AppConfig = { ...base, auth: { ...base.auth, ...options.auth } };
 
     const ai: AiClient = {
       analyzeJob: vi.fn(async () => ({
@@ -303,11 +345,24 @@ export async function createTestApp(): Promise<TestAppContext> {
     }));
 
     dbHandle = await createDatabase(provisioned.url);
-    ({ app } = await buildApp({ config, dbHandle, ai, pdfExporter }));
+    const { db } = dbHandle;
+    await insertTestUser(db);
+    const inbox = new CodeInbox();
+    ({ app } = await buildApp({ config, dbHandle, ai, pdfExporter, email: inbox }));
     await app.ready();
+    const server = app;
+    const signInAs = async (email: string): Promise<ApiClient> => {
+      await grantAccess(db, email, 'member');
+      return await signIn(server, inbox, { email, appUrl: config.auth.appUrl });
+    };
+    const admin = await signIn(server, inbox, {
+      email: TEST_ADMIN_EMAIL,
+      appUrl: config.auth.appUrl
+    });
 
     const applications = new ApplicationService({
-      db: dbHandle.db,
+      db,
+      userId: TEST_USER_ID,
       config,
       ai,
       pdfExporter
@@ -328,8 +383,12 @@ export async function createTestApp(): Promise<TestAppContext> {
     };
 
     return {
-      app: builtApp,
-      db: dbHandle.db,
+      app: admin,
+      userId: TEST_USER_ID,
+      server,
+      inbox,
+      signInAs,
+      db,
       dbHandle,
       config,
       tempArtifactsDir,
@@ -350,6 +409,30 @@ export async function createTestApp(): Promise<TestAppContext> {
   }
 }
 
+/** Every `METHOD /path` the server answers, read from its router, so no new one is missed. */
+export function routesOf(server: FastifyInstance): string[] {
+  const parents: string[] = [];
+  return server
+    .printRoutes({ commonPrefix: false })
+    .split('\n')
+    .flatMap((line) => {
+      const match = /^(?<indent>[│ ]*)[├└]── (?<path>\S*) \((?<methods>[A-Z, ]+)\)/.exec(line);
+      if (!match?.groups) {
+        if (line.trim()) throw new Error(`Unreadable route: ${line}`);
+        return [];
+      }
+      const { indent, path: part, methods } = match.groups as Record<string, string>;
+      const depth = indent!.length / 4;
+      // The router leaves out the prefix of the only wildcard.
+      const route = part === '*' ? '/api/auth/*' : `${depth ? parents[depth - 1] : ''}${part}`;
+      parents[depth] = route;
+      return methods!
+        .split(', ')
+        .filter((method) => method !== 'HEAD')
+        .map((method) => `${method} ${route}`);
+    });
+}
+
 /** The id at the end of an `/api/applications/:id` path. */
 export const idOf = (path: string): string => path.split('/').at(-1)!;
 
@@ -362,7 +445,7 @@ export async function propose(
   return applications.saveProposal(id, await applications.draftProposal(id, input));
 }
 
-export async function populateTestProfile(app: FastifyInstance): Promise<FullProfile> {
+export async function populateTestProfile(app: ApiClient): Promise<FullProfile> {
   await app.inject({
     method: 'PUT',
     url: '/api/profile',

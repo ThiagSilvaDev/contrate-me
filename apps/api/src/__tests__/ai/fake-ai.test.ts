@@ -14,19 +14,29 @@ import type {
 } from '@contrate-me/shared';
 import { buildApp } from '../../app.js';
 import type { DatabaseHandle } from '../../db/client.js';
-import { loadConfig } from '../../config.js';
 import { createFakeAi } from '../../dev/fake-ai.js';
 import { seedApplications } from '../../dev/seed-applications.js';
+import { CodeInbox, signIn, type ApiClient } from '../../dev/sign-in.js';
+import { grantAccess, updateAccess } from '../../repositories/access-repository.js';
+import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { seedProfile } from '../../dev/seed-profile.js';
-import { provisionTestDatabaseUrl, type ProvisionedTestDatabase } from '../test-helpers.js';
+import {
+  provisionTestDatabaseUrl,
+  TEST_ADMIN_EMAIL,
+  TEST_APP_URL,
+  testConfig,
+  type ProvisionedTestDatabase
+} from '../test-helpers.js';
 
 const JOB_TEXT = 'Pessoa Desenvolvedora Backend\nBuscamos experiência com TypeScript, Docker e Go.';
 const AUTO: ModelChoice = { model: 'auto', reasoning: 'off' };
 
-/** The whole chat against the fake provider, through the real AI client and guards. */
+/** The whole chat against the fake provider, through the real AI admin and guards. */
 describe('Fake AI server', () => {
   let fakeAi: FastifyInstance;
   let app: FastifyInstance;
+  let admin: ApiClient;
+  let inbox: CodeInbox;
   let dbHandle: DatabaseHandle;
   let provisionedDb: ProvisionedTestDatabase;
   let calls: string[];
@@ -38,10 +48,12 @@ describe('Fake AI server', () => {
     provisionedDb = await provisionTestDatabaseUrl();
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
     const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
+    inbox = new CodeInbox();
     ({ app, dbHandle } = await buildApp({
+      email: inbox,
       pdfExporter: async () => ({ buffer: Buffer.from('%PDF-1.4'), pageCount: 1 }),
       config: {
-        ...loadConfig(),
+        ...testConfig(),
         databaseUrl: provisionedDb.url,
         artifactsDir,
         deepseekApiKey: 'fake',
@@ -51,7 +63,8 @@ describe('Fake AI server', () => {
       }
     }));
     await app.ready();
-    await seedProfile(app);
+    admin = await signIn(app, inbox, { email: TEST_ADMIN_EMAIL, appUrl: TEST_APP_URL });
+    await seedProfile(admin);
   });
 
   afterEach(async () => {
@@ -62,7 +75,7 @@ describe('Fake AI server', () => {
   });
 
   async function send(url: string, payload: object): Promise<ChatMessage[]> {
-    const res = await app.inject({ method: 'POST', url, payload: { ...AUTO, ...payload } });
+    const res = await admin.inject({ method: 'POST', url, payload: { ...AUTO, ...payload } });
     expect(res.statusCode).toBe(200);
     const events = res.body
       .split('\n\n')
@@ -83,8 +96,43 @@ describe('Fake AI server', () => {
     return `/api/applications/${messages[0]!.applicationId}/chat`;
   }
 
+  it('stops the AI for a member over their limit, and only for them', async () => {
+    const email = 'bruno@exemplo.com';
+    const { id } = await grantAccess(dbHandle.db, email, 'member');
+    await updateAccess(dbHandle.db, id, { limit: { kind: 'custom', usd: 1 } });
+    const member = await signIn(app, inbox, { email, appUrl: TEST_APP_URL });
+    const ask = async (who: ApiClient) =>
+      (
+        await who.inject({
+          method: 'POST',
+          url: '/api/applications/chat',
+          payload: { ...AUTO, text: JOB_TEXT }
+        })
+      ).body;
+    const { id: userId } = (await member.inject({ method: 'GET', url: '/api/session' })).json();
+    await insertAiCall(dbHandle.db, {
+      id: 'spent',
+      userId,
+      createdAt: new Date().toISOString(),
+      step: 'analyzeJob',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      reasoning: 'off',
+      attempt: 1,
+      outcome: 'accepted',
+      durationMs: 1,
+      estCostMicros: 1_000_000
+    });
+    const before = calls.length;
+    expect(await ask(member)).toContain('Você atingiu o seu limite mensal de IA.');
+    expect(calls).toHaveLength(before);
+    expect(await ask(admin)).not.toContain('BUDGET_EXCEEDED');
+  });
+
   it('seeds a profile with every field filled', async () => {
-    const profile = (await app.inject({ method: 'GET', url: '/api/profile' })).json<FullProfile>();
+    const profile = (
+      await admin.inject({ method: 'GET', url: '/api/profile' })
+    ).json<FullProfile>();
     const empty: string[] = [];
     const visit = (value: unknown, path: string) => {
       if (value === '' || value === null || (Array.isArray(value) && !value.length)) {
@@ -100,8 +148,10 @@ describe('Fake AI server', () => {
 
   it('seeds sample applications for every stage, once', async () => {
     const list = async () =>
-      (await app.inject({ method: 'GET', url: '/api/applications' })).json<ApplicationSummary[]>();
-    await seedApplications(app, dbHandle);
+      (await admin.inject({ method: 'GET', url: '/api/applications' })).json<
+        ApplicationSummary[]
+      >();
+    await seedApplications(admin, dbHandle);
     const seeded = await list();
     expect(new Set(seeded.map(applicationStage))).toEqual(
       new Set([
@@ -117,7 +167,7 @@ describe('Fake AI server', () => {
         'withdrawn'
       ])
     );
-    await seedApplications(app, dbHandle);
+    await seedApplications(admin, dbHandle);
     expect(await list()).toHaveLength(seeded.length);
   });
 

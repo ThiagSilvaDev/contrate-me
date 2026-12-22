@@ -1,5 +1,7 @@
 <script lang="ts">
   import { FilePlusCorner, Sparkles } from '@lucide/svelte';
+  import { appState } from '$lib/app-state.svelte.js';
+  import { session } from '$lib/session.svelte.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
 
@@ -29,7 +31,7 @@
     if (setupUnavailable) {
       onRetrySetup();
     } else {
-      onNavigate(needsProfile ? '/profile' : needsKey ? '/settings/ai' : '/applications/new');
+      onNavigate(needsProfile ? '/profile' : needsKey ? appState.apiKeyPath : '/applications/new');
     }
   }
 </script>
@@ -53,7 +55,9 @@
         {:else if needsProfile}
           Adicione seu nome e cadastre uma experiência ou projeto para começar.
         {:else if needsKey}
-          Adicione a chave da API do modelo escolhido para analisar vagas e adaptar o currículo.
+          {session.isAdmin
+            ? 'Adicione a chave da API do modelo escolhido para analisar vagas e adaptar o currículo.'
+            : 'O modelo escolhido está sem chave da API. Escolha outro ou fale com quem administra o app.'}
         {:else}
           Cole a descrição de uma vaga para adaptar seu currículo.
         {/if}
@@ -64,7 +68,7 @@
         {:else if needsProfile}
           Completar perfil
         {:else if needsKey}
-          Configurar chave da API
+          {session.isAdmin ? 'Configurar chave da API' : 'Escolher outro modelo'}
         {:else}
           <FilePlusCorner class="size-4" aria-hidden="true" />
           Analisar primeira vaga

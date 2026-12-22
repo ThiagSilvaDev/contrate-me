@@ -184,7 +184,7 @@
   <!-- AI quick status row -->
   <div class="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
     <div class="min-w-0">
-      <h3 class="text-foreground text-sm font-medium">Modelo e chaves de IA</h3>
+      <h3 class="text-foreground text-sm font-medium">Modelo de IA</h3>
       <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
         Modelo atual: <span class="text-foreground font-medium">{activeModelSummary}</span>
         {#if appState.apiKeyConfigured === false}
