@@ -101,34 +101,34 @@ Layering: routes call services, services call repositories. Services do not touc
 
 All endpoints are under `/api`. Every one requires a session cookie, except `/api/health`, `/api/auth/options` and the sign-in endpoints; without one they answer `401 UNAUTHENTICATED`. Requests that change something must come from `APP_URL` (`403 CROSS_SITE`). A record of another person answers `404`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
 
-| Method             | Path                                                                  | Description                                                       |
-| :----------------- | :-------------------------------------------------------------------- | :---------------------------------------------------------------- |
-| `GET`              | `/api/health`                                                         | API, database, and PDF exporter availability                      |
-| `GET`              | `/api/session`                                                        | The signed-in person and their role                               |
-| `GET`              | `/api/auth/options`                                                   | Whether Google sign-in is offered (public)                        |
-| `POST`             | `/api/auth/email-otp/send-verification-otp`                           | Send a 6-digit code (public; same answer for uninvited emails)    |
-| `POST`             | `/api/auth/sign-in/{email-otp,social}`                                | Sign in with a code, or start Google sign-in (public)             |
-| `GET`              | `/api/auth/callback/google`                                           | Return from Google (public)                                       |
-| `POST`             | `/api/auth/sign-out`                                                  | End the session                                                   |
-| `GET` / `PUT`      | `/api/admin/settings`                                                 | Provider keys (masked), app budget and default limit (admin)      |
-| `GET` / `POST`     | `/api/admin/invites`                                                  | List people with their spend, or invite an email (admin)          |
-| `PATCH` / `DELETE` | `/api/admin/invites/:id`                                              | Change a role or limit, or remove access (admin)                  |
-| `GET` / `PUT`      | `/api/settings`                                                       | Read or update the person's own preferences                       |
-| `GET` / `PUT`      | `/api/profile`                                                        | Read or update the basic Master Profile                           |
-| `POST`             | `/api/profile/{section}`                                              | Create an item                                                    |
-| `PUT` / `DELETE`   | `/api/profile/{section}/:id`                                          | Update or delete an item                                          |
-| `GET` / `POST`     | `/api/instruction-skills`                                             | List or import instruction skills (`SKILL.md`)                    |
-| `PATCH`            | `/api/instruction-skills/:id`                                         | Update `enabled` and/or `name`                                    |
-| `DELETE`           | `/api/instruction-skills/:id`                                         | Delete a saved skill (applications keep their copy)               |
-| `GET` / `POST`     | `/api/applications`                                                   | List or create applications (optional `instructionSkillIds`)      |
-| `GET` / `DELETE`   | `/api/applications/:id`                                               | Fetch or delete one application                                   |
-| `POST`             | `/api/applications/chat`                                              | Start an application from its job posting (SSE)                   |
-| `GET` / `POST`     | `/api/applications/:id/chat`                                          | Read the conversation or run one turn (SSE)                       |
-| `POST`             | `/api/applications/:id/chat/{restore,undo,manual-edit}`               | Change the plan; each one adds a checkpoint                       |
-| `GET`              | `/api/applications/:id/chat/compare`                                  | Compare two versions (`?from=&to=`)                               |
-| `POST`             | `/api/applications/:id/evidence-questions/:questionId/add-to-profile` | Append the user's edited text to the profile as a bullet or skill |
-| `GET`              | `/api/applications/:id/download/docx`                                 | Download the Word document                                        |
-| `GET`              | `/api/applications/:id/download/pdf`                                  | Download or inline-view the PDF (`?inline=`)                      |
+| Method             | Path                                                                  | Description                                                        |
+| :----------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------- |
+| `GET`              | `/api/health`                                                         | API, database, and PDF exporter availability; 503 without database |
+| `GET`              | `/api/session`                                                        | The signed-in person and their role                                |
+| `GET`              | `/api/auth/options`                                                   | Whether Google sign-in is offered (public)                         |
+| `POST`             | `/api/auth/email-otp/send-verification-otp`                           | Send a 6-digit code (public; same answer for uninvited emails)     |
+| `POST`             | `/api/auth/sign-in/{email-otp,social}`                                | Sign in with a code, or start Google sign-in (public)              |
+| `GET`              | `/api/auth/callback/google`                                           | Return from Google (public)                                        |
+| `POST`             | `/api/auth/sign-out`                                                  | End the session                                                    |
+| `GET` / `PUT`      | `/api/admin/settings`                                                 | Provider keys (masked), app budget and default limit (admin)       |
+| `GET` / `POST`     | `/api/admin/invites`                                                  | List people with their spend, or invite an email (admin)           |
+| `PATCH` / `DELETE` | `/api/admin/invites/:id`                                              | Change a role or limit, or remove access (admin)                   |
+| `GET` / `PUT`      | `/api/settings`                                                       | Read or update the person's own preferences                        |
+| `GET` / `PUT`      | `/api/profile`                                                        | Read or update the basic Master Profile                            |
+| `POST`             | `/api/profile/{section}`                                              | Create an item                                                     |
+| `PUT` / `DELETE`   | `/api/profile/{section}/:id`                                          | Update or delete an item                                           |
+| `GET` / `POST`     | `/api/instruction-skills`                                             | List or import instruction skills (`SKILL.md`)                     |
+| `PATCH`            | `/api/instruction-skills/:id`                                         | Update `enabled` and/or `name`                                     |
+| `DELETE`           | `/api/instruction-skills/:id`                                         | Delete a saved skill (applications keep their copy)                |
+| `GET` / `POST`     | `/api/applications`                                                   | List or create applications (optional `instructionSkillIds`)       |
+| `GET` / `DELETE`   | `/api/applications/:id`                                               | Fetch or delete one application                                    |
+| `POST`             | `/api/applications/chat`                                              | Start an application from its job posting (SSE)                    |
+| `GET` / `POST`     | `/api/applications/:id/chat`                                          | Read the conversation or run one turn (SSE)                        |
+| `POST`             | `/api/applications/:id/chat/{restore,undo,manual-edit}`               | Change the plan; each one adds a checkpoint                        |
+| `GET`              | `/api/applications/:id/chat/compare`                                  | Compare two versions (`?from=&to=`)                                |
+| `POST`             | `/api/applications/:id/evidence-questions/:questionId/add-to-profile` | Append the user's edited text to the profile as a bullet or skill  |
+| `GET`              | `/api/applications/:id/download/docx`                                 | Download the Word document                                         |
+| `GET`              | `/api/applications/:id/download/pdf`                                  | Download or inline-view the PDF (`?inline=`)                       |
 
 `{section}` is one of `experiences`, `projects`, `educations`, `skills`, `certifications`, `languages`.
 

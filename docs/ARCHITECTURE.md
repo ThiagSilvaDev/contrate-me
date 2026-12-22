@@ -409,7 +409,7 @@ flowchart LR
 - The API builds `TailoredResumeData` from the approved plan and the profile. Application-specific edits override profile fields for that export. The headline printed under the name is the plan's resolved headline item (`planHeadline` + `resolveProposalText`), so Word and PDF show the accepted, edited or original headline.
 - The Word renderer writes a single-column DOCX with named heading styles and native Word bullet lists. The output workspace can extract the document body in order.
 - The API passes that Word file to LibreOffice Writer. One persistent LibreOffice profile (`data/.soffice-profile`, next to the artifacts folder) is reused by every conversion, which avoids rebuilding a profile per export; since one profile cannot serve two `soffice` processes, conversions run one at a time through a queue (`createPdfExporter`). Poppler's `pdfinfo` reads the resulting page count when available.
-- `GET /api/health` runs `SELECT 1` against the database and reports LibreOffice's version, cached for 60 seconds so polling does not start `soffice` each time.
+- `GET /api/health` runs `SELECT 1` against the database and reports LibreOffice's version, cached for 60 seconds so polling does not start `soffice` each time. It answers 503 while the database does not respond, for uptime checks.
 - The API stores DOCX and PDF as separate artifacts linked to the approved plan hash. If PDF conversion fails, the new Word export is available and the last good PDF is preserved.
 
 ### 4.5 Application Chat

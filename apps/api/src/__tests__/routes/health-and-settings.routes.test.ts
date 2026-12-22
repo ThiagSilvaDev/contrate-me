@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@contrate-me/shared';
+import { HealthService } from '../../services/health-service.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
 describe('Health and settings routes', () => {
@@ -17,6 +18,19 @@ describe('Health and settings routes', () => {
     const healthRes = await ctx.app.inject({ method: 'GET', url: '/api/health' });
     expect(healthRes.statusCode).toBe(200);
     expect(healthRes.json()).toMatchObject({ ok: true, database: { ok: true } });
+  });
+
+  it('answers 503 while the database does not respond', async () => {
+    const pdfHealth = async () => ({ ok: true });
+    const down = new HealthService({ db: ctx.db, pdfHealth });
+    vi.spyOn(ctx.db, '$queryRaw').mockRejectedValue(new Error('down'));
+    expect(await down.health()).toMatchObject({ ok: false, database: { ok: false } });
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(503);
+
+    vi.spyOn(ctx.db, '$queryRaw').mockReturnValue(new Promise(() => {}) as never);
+    const stuck = new HealthService({ db: ctx.db, pdfHealth, databaseTimeoutMs: 10 });
+    expect(await stuck.health()).toMatchObject({ ok: false });
   });
 
   it('answers an unreadable JSON body with the error shape', async () => {

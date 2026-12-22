@@ -11,8 +11,10 @@ export function registerSettingsRoutes(
   healthService: HealthService,
   settingsOf: ForUser<SettingsService>
 ): void {
-  app.get('/api/health', async () => {
-    return healthService.health();
+  // Uptime checks look at the status code.
+  app.get('/api/health', async (_request, reply) => {
+    const report = await healthService.health();
+    return reply.code(report.ok ? 200 : 503).send(report);
   });
 
   app.get('/api/settings', async (request) => {
