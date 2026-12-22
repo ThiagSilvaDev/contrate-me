@@ -305,6 +305,15 @@ describe('Sign-in with Google', () => {
 });
 
 describe('Sign-in endpoints and limits', () => {
+  it('keeps the code Google returns out of the logs', async () => {
+    const lines: string[] = [];
+    const logger = { stream: { write: (line: string) => void lines.push(line) } };
+    ctx = await createTestApp({ auth: { google: { clientId: 'id', clientSecret: 's' } }, logger });
+    await ctx.server.inject('/api/auth/callback/google?code=secret-code&state=secret-state');
+    expect(lines.join('')).toContain('"route":"/api/auth/*"');
+    expect(lines.join('')).not.toContain('secret-');
+  });
+
   it('serves only the endpoints the app uses', async () => {
     await start();
     for (const path of [

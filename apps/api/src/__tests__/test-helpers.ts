@@ -11,7 +11,7 @@ import type {
   ModelChoice,
   TailoringPlan
 } from '@contrate-me/shared';
-import { buildApp } from '../app.js';
+import { buildApp, type BuildAppOptions } from '../app.js';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
 import { CodeInbox, signIn, type ApiClient } from '../dev/sign-in.js';
@@ -168,7 +168,7 @@ export interface TestAppContext {
 }
 
 export async function createTestApp(
-  options: { auth?: Partial<AuthConfig> } = {}
+  options: { auth?: Partial<AuthConfig>; logger?: BuildAppOptions['logger'] } = {}
 ): Promise<TestAppContext> {
   const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
   let provisioned: ProvisionedTestDatabase | undefined;
@@ -348,7 +348,14 @@ export async function createTestApp(
     const { db } = dbHandle;
     await insertTestUser(db);
     const inbox = new CodeInbox();
-    ({ app } = await buildApp({ config, dbHandle, ai, pdfExporter, email: inbox }));
+    ({ app } = await buildApp({
+      config,
+      dbHandle,
+      ai,
+      pdfExporter,
+      email: inbox,
+      logger: options.logger
+    }));
     await app.ready();
     const server = app;
     const signInAs = async (email: string): Promise<ApiClient> => {

@@ -1,11 +1,17 @@
 import path from 'node:path';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, {
+  LogController,
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyServerOptions
+} from 'fastify';
 import type { ApiErrorBody } from '@contrate-me/shared';
 import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
 import { KeyedMutex } from './lib/keyed-mutex.js';
 import { toUserError } from './lib/user-error.js';
+import { logRequests } from './logging.js';
 import { ensureAdmin, hasActiveAdmin } from './repositories/access-repository.js';
 import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
@@ -75,7 +81,7 @@ export interface BuildAppOptions {
   ai?: AiClient;
   /** Defaults to LibreOffice with one reused profile next to the artifacts folder. */
   pdfExporter?: PdfExporter;
-  logger?: boolean;
+  logger?: FastifyServerOptions['logger'];
 }
 
 export interface BuiltApp {
@@ -159,10 +165,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
 
   const app = Fastify({
     logger: options.logger ?? false,
+    logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 4 * 1024 * 1024,
     // Only these may say which client a request came from (`X-Forwarded-For`).
     trustProxy: config.auth.trustedProxies.length > 0 ? config.auth.trustedProxies : false
   });
+
+  logRequests(app);
 
   app.setErrorHandler((err, request, reply) => {
     const status = (err as { statusCode?: unknown } | null)?.statusCode;
