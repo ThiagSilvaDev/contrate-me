@@ -1,6 +1,6 @@
 # Contrate-me agent guide
 
-Contrate-me is a workbench for tailoring résumés with AI and interactive review (currently a single-user deployment, transitioning toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams.
+Contrate-me is a workbench for tailoring résumés with AI and interactive review (currently a single-user deployment, transitioning toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [the domain model](docs/DOMAIN.md) for vocabulary, the application lifecycle, and business invariants. Read the domain model before changing business rules or naming a new concept.
 
 ## Workspace map
 
@@ -30,9 +30,15 @@ mise run build        # Build all workspaces
 mise run check        # Run lint, formatting, type checks, and tests
 ```
 
-Run `mise run check` before finishing (`mise exec -- npm run check` is equivalent). If the full gate cannot run, run the relevant checks plus lint and formatting, and report the blocker. For direct API or web type checks and tests, run `mise exec -- npm run build:shared` first if the shared build is missing or its sources changed.
+Run `mise run check` before finishing (`mise exec -- npm run check` is equivalent). It needs Docker running, because the API tests start PostgreSQL through Testcontainers. If the full gate cannot run, run the relevant checks plus lint and formatting, and report the blocker. For direct API or web type checks and tests, run `mise exec -- npm run build:shared` first if the shared build is missing or its sources changed.
+
+## Git workflow
+
+- `main` is the only long-lived branch. Keep its history linear: a short-lived branch is fine, but fast-forward `main` to it (no merge commit) and delete it afterwards.
+- Commit and push only when the user asks.
+- Use Conventional Commits: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, or `chore`, with a scope when the change belongs to one area (`api`, `web`, `shared`, `ai`, `agents`). Mark breaking changes with `!` (for example, `refactor!: remove job scraping`).
 
 ## Context and token efficiency
 
-- **Concise command and test output:** Run build and test commands with quiet flags (`-q`, `--silent`, `--reporter=dot`), or redirect output to a log file and print only failures (for example, `mise run check > /tmp/gate.log 2>&1 && echo PASS || tail -n 40 /tmp/gate.log`). Never use `|| true` to mask failures. Inspect diffs and code in layers (`git diff --stat`, `rg -n`) before reading full files.
-- **Subagent delegation for noisy logs:** Send heavy log investigations and exploratory test runs to a subagent on a smaller, faster model (`flash` or `flash_lite`). Keep noisy output isolated in the subagent context so only the final diagnosis returns to the main context.
+- **Concise command and test output:** Run build and test commands with quiet flags (`-q`, `--silent`, `--reporter=dot`), or redirect output to a log file and print only failures (for example, `mise run check > /tmp/gate.log 2>&1 && echo PASS || { tail -n 40 /tmp/gate.log; false; }`). Keep the failing exit code: never mask it with `|| true` or a trailing command that succeeds. Inspect diffs and code in layers (`git diff --stat`, `rg -n`) before reading full files.
+- **Subagent delegation for noisy logs:** Send heavy log investigations and exploratory test runs to a subagent on a smaller, faster model. Keep noisy output isolated in the subagent context so only the final diagnosis returns to the main context.

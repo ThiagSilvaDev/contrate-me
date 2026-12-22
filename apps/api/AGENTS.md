@@ -1,19 +1,53 @@
 # API agent guide
 
-The API uses Fastify 5 and PostgreSQL through Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). `mise run db:up` starts the local Postgres server from `compose.yaml` (`postgres:18-alpine`), and `mise run db:push` syncs the schema. Its development server listens on `127.0.0.1:3001`.
+The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). Its development server listens on `127.0.0.1:3001`. This guide holds the rules. For how and why each part works, see [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) (sections are cited below as §).
 
 ## Where changes belong
 
-- `src/routes/` validates input with shared Zod schemas, calls services, and shapes REST or SSE responses. Keep handlers thin, and never import a repository or the database from a route: add a method to the route's service instead.
-- `src/services/` owns application workflows, DeepSeek and OpenAI integration and document export. Keep workflow logic independent of Fastify request and reply objects. Build new services in `src/app.ts`, the composition root. `ApplicationService` delegates document generation and downloads to `DocumentService` and tracking moves to the pure `services/tracking.ts`. The startup sweep never deletes exports directly: it moves unreferenced files older than 24 hours to `<artifactsDir>/.trash/` (purged after 30 days) and skips entirely when the database has no applications but the folder has exports.
-- `src/repositories/` owns Prisma queries and row mapping. Put client setup, transaction helpers, and seed data in `src/db/`, and define the database schema in `prisma/schema.prisma`. Every repository function is async: await it, and keep `mise run lint` green, since it flags promises left without `await`.
-- Group writes that must succeed together with `withTransaction(db, async () => …)` from `src/db/transaction.ts` (`AsyncLocalStorage` + `Proxy` wrapping `PrismaClient` / `Prisma.TransactionClient`). Inside it, keep passing the same `db`: queries made through it join the transaction, and a nested call joins the outer one. Lock a row you check before writing with a parameterized `db.$queryRaw` `SELECT … FOR UPDATE` inside a transaction (see `findByIdForUpdate`, chat sequence locking, and profile bullet/skill appends).
-- `src/services/ai/` reaches the providers only through `AiClient` (`ai-client.ts`), implemented by `AiService`. Provider quirks (request parameters, `thinking`, `reasoning_content`, output caps) belong in a `ProviderAdapter` in `provider-adapters.ts`, never in a step. Steps call `JsonCompletion.run`, which applies the explicit timeout and retry limits of `request-policy.ts` and parses answers with `parseModelJson`. Pass step inputs as one object (see `ProposeTailoringInput`) instead of adding positional parameters. Order payload fields from stable to volatile so the provider's prompt cache keeps hitting.
-- Provider failures surface as `AiProviderError` (`lib/ai-errors.ts`, kinds `auth`, `quota`, `rate_limit`, `timeout`, `server`, `network`, `rejected`) and unusable answers as `InvalidAiResponseError`; `toUserError` maps both to fixed pt-BR messages. Do not throw plain `Error`s for control flow.
-- `src/services/chat/` runs the chat: `ChatService` keeps the public API, the in-memory turn lock (single process by design) and the dispatch; each command lives in `commands/` and works on a `ChatTurn`. Put pt-BR chat text in `copy.ts`, card builders in `cards.ts`, and store plan changes only through `PlanStore`, which checks inside its transaction that the plan did not change while the model worked.
+### Layers (§1.1)
+
+- `src/routes/` validates input with shared Zod schemas, calls services, and shapes REST or SSE responses. Keep handlers thin.
+- Never import a repository or the database from a route (ESLint enforces this). Add a method to the route's service instead.
+- `src/services/` owns application workflows, AI integration, and document export. Keep it independent of Fastify request and reply objects.
+- Build new services in `src/app.ts`, the composition root.
+- `ApplicationService` delegates tracking moves to the pure `services/tracking.ts`. Keep it free of I/O.
+- `src/repositories/` owns Prisma queries and row mapping.
+- `src/db/` holds client setup, transaction helpers, and seed data.
 - `src/lib/` holds framework-free helpers (`HttpError`, `parseJsonOrNull`, `KeyedMutex`, `mapWithLimit`). Reuse them instead of writing local copies.
-- Change the schema in `apps/api/prisma/schema.prisma` (pre-launch single source of truth; no `prisma/migrations/` history yet). Run `mise run db:generate` to regenerate the Prisma client into `apps/api/src/generated/prisma/` (also wired into build, lint, typecheck, and test) and `mise run db:push` to sync Postgres; inspect data with `mise run db:studio` or `mise run db:psql`. `createDatabase` connects via `pg.Pool` + `PrismaPg` and runs idempotent `ensureDefaultRecords(db)` — it does not run migrations at startup.
+
+### Database (§3)
+
+- Define the schema in `prisma/schema.prisma`, the single source of truth. There is no migration history before launch.
+- After a schema change, run `mise run db:generate` to regenerate the client and `mise run db:push` to sync Postgres. Inspect data with `mise run db:studio` or `mise run db:psql`.
+- Every repository function is async: await it. ESLint flags promises left without `await`.
+- Group writes that must succeed together with `withTransaction(db, async () => …)` from `src/db/transaction.ts`. Keep passing the same `db` inside it: its queries join the transaction, and nested calls join the outer one.
+- Lock a row you check before writing with a parameterized `SELECT … FOR UPDATE` through `db.$queryRaw`, inside a transaction (see `findByIdForUpdate`).
+
+### Document files (ADR-08)
+
+- `DocumentService` owns document generation and downloads.
+- Never make the startup sweep delete exports directly. It moves unreferenced files to `<artifactsDir>/.trash/`; keep its safety checks (file age, empty database).
+
+### AI (`src/services/ai/`, §4.3)
+
+- Reach the providers only through `AiClient` (`ai-client.ts`), implemented by `AiService`.
+- Put provider quirks (request parameters, `thinking`, `reasoning_content`, output caps) in a `ProviderAdapter` in `provider-adapters.ts`, never in a step.
+- Steps call `JsonCompletion.run`, which applies the timeout and retry limits of `request-policy.ts` and parses answers with `parseModelJson`.
+- Pass step inputs as one object (see `ProposeTailoringInput`) instead of adding positional parameters.
+- Order payload fields from stable to volatile, so the provider's prompt cache keeps hitting.
+
+### Chat (`src/services/chat/`, §4.5)
+
+- `ChatService` keeps the public API, the turn lock, and the dispatch. Each command lives in `commands/` and works on a `ChatTurn`.
+- The turn lock is in memory: the API is a single process by design.
+- Put pt-BR chat text in `copy.ts` and card builders in `cards.ts`.
+- Store plan changes only through `PlanStore`, which checks inside its transaction that the plan did not change while the model worked.
+
+### Errors
+
 - Throw `HttpError` with a pt-BR message for failures the user should read. Any other error becomes a logged 500 with a generic message, so do not rely on raw error messages reaching the client.
+- Provider failures surface as `AiProviderError` (`lib/ai-errors.ts`) and unusable answers as `InvalidAiResponseError`. `toUserError` maps both to fixed pt-BR messages.
+- Do not throw plain `Error`s for control flow.
 
 ## Invariants
 
@@ -22,8 +56,9 @@ The API uses Fastify 5 and PostgreSQL through Prisma ORM (Prisma 7 with `@prisma
 - Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/settings` exposes only each key's source and a masked value.
 - When you add an AI step, or change the prompt, input or response format of one, update its answer in `src/dev/fake-ai.ts` in the same change and cover a new step in `src/__tests__/ai/fake-ai.test.ts`. `mise run dev:fake` must keep running the whole chat without a real provider.
 
-## Verification
+## Verification (§8)
 
-Tests live in `src/__tests__/`, grouped into `routes/`, `services/`, `ai/`, `db/` and `lib/`; `test-helpers.ts` (isolated per-test PostgreSQL databases cloned from a Testcontainers `contrate_me_template` database pushed once in Vitest `globalSetup`, plus test doubles for the AI client and PDF export) and `fixtures.ts` stay at its root. API tests require Docker running (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). AI client tests share `ai/ai-fixtures.ts`. When changing AI behavior, cover the deterministic guard or patcher with a regression test.
-
-From the repository root, use `mise run dev:api` to run the API alone. For targeted checks, run `npm run typecheck -w @contrate-me/api` and `npm run test -w @contrate-me/api`.
+- Tests live in `src/__tests__/`, grouped into `routes/`, `services/`, `ai/`, `db/` and `lib/`. They need Docker running (Testcontainers).
+- Reuse `test-helpers.ts` (isolated per-test databases, test doubles for the AI client and PDF export), `fixtures.ts`, and `ai/ai-fixtures.ts`.
+- When changing AI behavior, cover the deterministic guard or patcher with a regression test.
+- From the repository root, use `mise run dev:api` to run the API alone. For targeted checks, run `mise exec -- npm run typecheck -w @contrate-me/api` and `mise exec -- npm run test -w @contrate-me/api`.
