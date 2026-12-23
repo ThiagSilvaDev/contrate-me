@@ -15,7 +15,11 @@ describe('SSE heartbeat', () => {
       writableEnded: false,
       destroyed: false
     });
-    const stream = openSseStream({ hijack: vi.fn(), raw } as unknown as FastifyReply);
+    const stream = openSseStream({
+      hijack: vi.fn(),
+      getHeaders: () => ({}),
+      raw
+    } as unknown as FastifyReply);
     return { raw, stream };
   }
 

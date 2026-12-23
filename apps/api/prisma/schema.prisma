@@ -94,6 +94,19 @@ model RateLimit {
   @@map("rate_limits")
 }
 
+/// Sign-in codes asked for one address within a time window. Not in `RateLimit`, because
+/// Better Auth deletes every row there that is older than its own longest window.
+model SignInCodeLimit {
+  email     String
+  windowMs  Int    @map("window_ms")
+  count     Int
+  /// When the window started, in milliseconds since 1970.
+  startedAt BigInt @map("started_at")
+
+  @@id([email, windowMs])
+  @@map("sign_in_code_limits")
+}
+
 /// Who may sign in, by lowercase email. Exists before the person has a `User` row.
 model Invite {
   id        String  @id
@@ -321,7 +334,7 @@ model Application {
   messages    ApplicationMessage[]
   checkpoints ApplicationCheckpoint[]
 
-  @@index([updatedAt], map: "applications_updated_at")
+  @@index([profileId, updatedAt], map: "applications_profile_updated_at")
   @@map("applications")
 }
 

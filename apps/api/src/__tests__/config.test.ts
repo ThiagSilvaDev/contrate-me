@@ -11,14 +11,20 @@ afterEach(() => vi.unstubAllEnvs());
 describe('assertProductionConfig', () => {
   const check = (auth: Partial<ReturnType<typeof testConfig>['auth']>) => {
     const config = testConfig();
-    const good = { ...config.auth, appUrl: 'https://app.example.com', smtp };
+    const good = {
+      ...config.auth,
+      appUrl: 'https://app.example.com',
+      smtp,
+      trustedProxies: ['172.30.0.2']
+    };
     return () => assertProductionConfig({ ...config, auth: { ...good, ...auth } });
   };
 
   it('refuses to start without email, a real secret or a safe address', () => {
     expect(check({})).not.toThrow();
     // The built app also runs on one computer, without https.
-    expect(check({ appUrl: 'http://localhost:3001' })).not.toThrow();
+    expect(check({ appUrl: 'http://localhost:3001', trustedProxies: [] })).not.toThrow();
+    expect(check({ trustedProxies: [] })).toThrow('TRUSTED_PROXIES');
     expect(check({ smtp: null })).toThrow('SMTP_URL');
     expect(check({ secret: '' })).toThrow('AUTH_SECRET');
     expect(check({ secret: 'short' })).toThrow('AUTH_SECRET');

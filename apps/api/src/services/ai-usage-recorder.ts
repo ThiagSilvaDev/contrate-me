@@ -58,7 +58,7 @@ export class AiUsageRecorder {
       retryReason: usage.retryReason ?? null,
       schemaIssues: usage.schemaIssues ?? null,
       rejectionsJson: usage.rejections ? JSON.stringify(usage.rejections) : null,
-      estCostMicros: estimateCostMicros(usage.model, usage)
+      estCostMicros: estimateCostMicros(usage.model, usage.assumedTokens ?? usage)
     };
 
     const task = this.persist(row);
@@ -76,7 +76,7 @@ export class AiUsageRecorder {
     }
   }
 
-  /** Waits for in-flight fire-and-forget writes to settle (used during shutdown and tests). */
+  /** Waits for in-flight writes to settle: before a budget check, at shutdown and in tests. */
   async flush(): Promise<void> {
     await Promise.all([...this.pending]);
   }

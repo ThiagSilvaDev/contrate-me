@@ -114,7 +114,7 @@ describe('AiService', () => {
       service.analyzeJob('Vaga em Node.js', { model: 'gpt-6.2-sol', reasoning: 'high' })
     ).rejects.toMatchObject({
       code: 'MISSING_API_KEY',
-      message: expect.stringContaining('OPENAI_API_KEY')
+      message: expect.stringContaining('OpenAI')
     });
   });
 

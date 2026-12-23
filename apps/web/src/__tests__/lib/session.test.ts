@@ -64,6 +64,10 @@ describe('where sign-in returns to', () => {
       'https://evil.example',
       '//evil.example',
       '/\\evil.example',
+      '/.//evil.example',
+      '/..//evil.example/x',
+      '/%2e//evil.example',
+      '/a/..//evil.example',
       'javascript:alert(1)',
       '/login?next=/login'
     ]) {

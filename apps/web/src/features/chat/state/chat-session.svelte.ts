@@ -608,7 +608,10 @@ export class ChatSession {
         if (this.#turn === turn) this.#showReconnecting();
         ended = await this.#reconnect(turnId, onEvent, turn.signal);
       }
-      if (!finished && !ended && this.#turn === turn) {
+      if (!finished && !this.loadedId && this.#turn === turn) {
+        // Nothing was stored, so no conversation shows what happened.
+        this.localError = { message: 'A análise foi interrompida. Tente de novo.', payload };
+      } else if (!finished && !ended && this.#turn === turn) {
         toast.error(
           'A resposta terminou antes da hora. Confira o que ficou salvo e tente de novo.'
         );

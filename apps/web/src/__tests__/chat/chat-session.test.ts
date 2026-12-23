@@ -156,6 +156,37 @@ describe('ChatSession turn lifecycle', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it('reads the thread again when the server restarts in the middle of an answer', async () => {
+    vi.useFakeTimers();
+    const error = vi.spyOn(toast, 'error');
+    let calls = 0;
+    const { session, followTurn } = await sessionFollowingTurn(
+      async (onEvent) => {
+        calls++;
+        // A server that is stopping cuts the connection.
+        if (calls === 1) {
+          onEvent({ type: 'message', message: question });
+          throw offline();
+        }
+        // Until another one starts, the proxy answers in its place.
+        if (calls === 2) throw new ApiError('Bad gateway', 502);
+        // The new one does not know the turn.
+        throw new ApiError('Esta resposta já terminou.', 404);
+      },
+      [
+        { messages: [question], checkpoints: [], activeTurnId: 'turn-1' },
+        { messages: [{ ...question, status: 'interrupted' }], checkpoints: [] }
+      ]
+    );
+
+    await vi.waitFor(() => expect(session.progress?.text).toBe('Reconectando…'));
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[0] + RECONNECT_DELAYS_MS[1]);
+    await vi.waitFor(() => expect(session.running).toBe(false));
+    await vi.waitFor(() => expect(session.messages.at(-1)?.status).toBe('interrupted'));
+    expect(followTurn).toHaveBeenCalledTimes(3);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('gives up after the last retry and says the answer ended early', async () => {
     vi.useFakeTimers();
     const error = vi.spyOn(toast, 'error');

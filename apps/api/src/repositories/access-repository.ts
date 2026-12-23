@@ -9,10 +9,6 @@ import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
 import type { Invite as InviteRow } from '../generated/prisma/client.js';
 
-/** The user the login migration gives existing data to, until `ADMIN_EMAIL` claims it. */
-const OWNER_ID = 'owner';
-const OWNER_PLACEHOLDER_EMAIL = 'owner@contrate-me.invalid';
-
 export interface AccessRecord {
   id: string;
   email: string;
@@ -145,7 +141,7 @@ export async function deleteRemovedPerson(
     const { count } = await db.invite.deleteMany({ where: { id, removedAt: { not: null } } });
     if (count === 0) return false;
     await db.verification.deleteMany({ where: { identifier: `sign-in-otp-${email}` } });
-    await db.rateLimit.deleteMany({ where: { key: codeRateLimitKey(email) } });
+    await db.signInCodeLimit.deleteMany({ where: { email } });
     const user = await db.user.findUnique({ where: { email }, select: { id: true } });
     if (!user) return true;
     const owned = { where: { userId: user.id } };
@@ -170,64 +166,61 @@ export async function hasActiveAdmin(db: AppDatabase): Promise<boolean> {
 }
 
 /**
- * Makes sure the configured admin can sign in, and hands them the data stored before
- * login existed. Their account starts without a personal limit, so spend from before
- * cannot block it; an admin can change that later.
+ * Makes sure the configured admin can sign in. Their account starts without a personal
+ * limit; an admin can change that later.
  */
 export async function ensureAdmin(db: AppDatabase, email: string): Promise<void> {
-  await withTransaction(db, async () => {
-    await db.invite.upsert({
-      where: { email },
-      create: {
-        id: crypto.randomUUID(),
-        email,
-        role: 'admin',
-        limitKind: 'none',
-        createdAt: new Date().toISOString()
-      },
-      update: { role: 'admin', removedAt: null }
-    });
-    const known = await db.user.findUnique({ where: { email }, select: { id: true } });
-    if (known) return;
-    // Verified because whoever runs the server vouches for this address.
-    await db.user.updateMany({
-      where: { id: OWNER_ID, email: OWNER_PLACEHOLDER_EMAIL },
-      data: { email, emailVerified: true }
-    });
+  await db.invite.upsert({
+    where: { email },
+    create: {
+      id: crypto.randomUUID(),
+      email,
+      role: 'admin',
+      limitKind: 'none',
+      createdAt: new Date().toISOString()
+    },
+    update: { role: 'admin', removedAt: null }
   });
 }
 
-/** The counter of codes sent to an address. */
-export function codeRateLimitKey(email: string): string {
-  return `code:${email}`;
+/** At most `max` codes for one address in each window, which starts with the first one. */
+export interface SignInCodeLimit {
+  windowMs: number;
+  max: number;
 }
 
 /**
- * Counts one use of `key` and says whether it stays within `max` per window. One
- * statement, so concurrent requests cannot both take the last use.
+ * Counts one code asked for `email` and says whether it stays within every limit. One
+ * statement per window, so concurrent requests cannot both take the last use. Stops at
+ * the first limit exceeded, leaving the ones after it unused.
  */
-export async function consumeRateLimit(
+export async function countSignInCode(
   db: AppDatabase,
-  key: string,
-  { windowMs, max }: { windowMs: number; max: number },
+  email: string,
+  limits: SignInCodeLimit[],
   now = Date.now()
 ): Promise<boolean> {
-  const windowStart = BigInt(now - windowMs);
-  const rows = await db.$queryRaw<{ count: number }[]>`
-    INSERT INTO rate_limits (id, key, count, last_request)
-    VALUES (${crypto.randomUUID()}, ${key}, 1, ${BigInt(now)})
-    ON CONFLICT (key) DO UPDATE SET
-      count = CASE WHEN rate_limits.last_request <= ${windowStart} THEN 1 ELSE rate_limits.count + 1 END,
-      last_request = CASE WHEN rate_limits.last_request <= ${windowStart} THEN ${BigInt(now)} ELSE rate_limits.last_request END
-    RETURNING count
-  `;
-  return Number(rows[0]?.count ?? max + 1) <= max;
+  for (const { windowMs, max } of limits) {
+    const windowStart = BigInt(now - windowMs);
+    const rows = await db.$queryRaw<{ count: number }[]>`
+      INSERT INTO sign_in_code_limits AS used (email, window_ms, count, started_at)
+      VALUES (${email}, ${windowMs}, 1, ${BigInt(now)})
+      ON CONFLICT (email, window_ms) DO UPDATE SET
+        count = CASE WHEN used.started_at <= ${windowStart} THEN 1 ELSE used.count + 1 END,
+        started_at = CASE WHEN used.started_at <= ${windowStart} THEN ${BigInt(now)} ELSE used.started_at END
+      RETURNING count
+    `;
+    if (Number(rows[0]?.count ?? max + 1) > max) return false;
+  }
+  return true;
 }
 
 /** Drops sign-in leftovers that no longer mean anything: old counters, codes and sessions. */
 export async function deleteExpiredAuthRecords(db: AppDatabase, now = new Date()): Promise<void> {
   const dayAgo = BigInt(now.getTime() - 24 * 60 * 60 * 1000);
   await db.rateLimit.deleteMany({ where: { lastRequest: { lt: dayAgo } } });
+  // No window is longer than a day.
+  await db.signInCodeLimit.deleteMany({ where: { startedAt: { lt: dayAgo } } });
   await db.verification.deleteMany({ where: { expiresAt: { lt: now } } });
   await db.session.deleteMany({ where: { expiresAt: { lt: now } } });
 }

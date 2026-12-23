@@ -213,7 +213,7 @@ AiCallRecord
 ```
 
 - **Cost estimation (`estimateCostMicros` in `packages/shared/src/domain/ai-pricing.ts`)**: derives `estCostMicros` from `MODEL_PRICING` (each model records an `asOf` reference date exposed on usage summaries as `pricingAsOf`). Returns `null` when the provider reports no token usage at all. Uncached input uses `cacheMissTokens` when reported (DeepSeek) or `max(0, promptTokens - cachedTokens)` (OpenAI); billed output uses `max(completionTokens, reasoningTokens)` so thinking tokens already counted inside `completionTokens` are never double-counted or dropped. All displayed spend figures are estimates.
-- **Retention & independence**: `ai_calls` intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be recorded before the application row exists. It has no user either once that person's data is deleted. Rows older than the configured retention window (`AI_USAGE_RETENTION_MONTHS`, default 12 calendar months) are purged on startup. `ai_calls` is excluded from the temporary Master Profile backup/restore (`ProfileBackup`).
+- **Retention & independence**: `ai_calls` intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be recorded before the application row exists. It has no user either once that person's data is deleted. Rows older than the configured retention window (`AI_USAGE_RETENTION_MONTHS`, default 12 calendar months) are purged at startup and once a day, whole months at a time. `ai_calls` is excluded from the temporary Master Profile backup/restore (`ProfileBackup`).
 - **Usage summaries**: `UsageSummary` (`GET /api/usage`) aggregates calls, failures, aborts, retries, tokens, and estimated spend over an optional ISO date/timestamp range grouped by `model`, `step`, `application`, or `day`; when `groupBy` is `step`, it also includes per-`(step, model)` quality metrics (`UsageQualityRow`: `retryRate`, `invalidJsonRate`, and summed evidence-guard `rejections`). `ApplicationUsageSummary` (`GET /api/applications/:id/usage`) returns one application's totals and per-model breakdown.
 
 ---
@@ -335,9 +335,9 @@ The materialized content includes edits made for this application. A successful 
 
 - Two levels: **preferences** belong to each user (`defaultModel`, `defaultReasoning`, `defaultSectionOrder`, `targetPages`; an unset one follows the app default) and **app settings** belong to the admins (provider keys, `monthlyBudgetUsd`, `defaultUserLimitUsd`).
 - `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
-- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. Admins see each source as `database | env | none` and a masked value; other users see only whether a key is set. The key itself is never returned.
+- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. Admins see each source as `database | env | none` and a masked value; other users see only whether a key is set. The key itself is never returned. One saved in the app is stored encrypted and wins over the server's own.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
-- `monthlyBudgetUsd` (the whole app) and `defaultUserLimitUsd` (each user without a limit of their own) are positive USD caps up to `10 000`, or `null` for no limit. Changing one clears the in-memory spend cache at once.
+- `monthlyBudgetUsd` (the whole app) and `defaultUserLimitUsd` (each user without a limit of their own) are positive USD caps up to `10 000`, or `null` for no limit. A change counts from the next AI request on.
 
 ### 4.8 Instruction skills
 
@@ -350,21 +350,23 @@ The materialized content includes edits made for this application. A successful 
 ### 4.9 AI usage monitoring & monthly budget
 
 - **No content stored**: `ai_calls` records only operational metadata, token counts, retry/rejection diagnostics, and estimated cost. Prompt, résumé, job, and answer text are never written to usage records.
-- **Non-blocking recording**: usage persistence is fire-and-forget; an insert error is logged as a warning and never fails or delays an AI step. In-flight writes are flushed during graceful shutdown.
+- **Recording never fails a step**: an insert error is only logged as a warning. The next budget check waits for the inserts still pending, and so does a graceful shutdown.
 - **Retry accounting**: each HTTP attempt to a provider is recorded separately (`attempt` for corrective/improvement retries; `transportAttempt` for app-level transport retries of `rate_limit`, `server`, `network`, or `timeout` errors).
+- **Requests without an answer**: a provider may charge for a request that was stopped or timed out, but does not say how much. Its cost is estimated from the length of the prompt and the time it ran.
 - **Two caps**: the user's own monthly limit and the app-wide budget. Both work the same way, and the first one reached blocks. A user's limit is the default, an amount of their own, or none. Spend counts toward the user even after the application is deleted.
-- **Soft monthly caps**: checked before each provider attempt against the current UTC calendar month's summed `estCostMicros` (of that user, or of everyone; cached for 30 seconds; without a cap, `ai_calls` is not queried). At ≥ 80% of the cap, a warning is emitted at most once per chat turn (`budget_warning`). At ≥ 100%, new provider calls are rejected with HTTP 402 `BUDGET_EXCEEDED` (`retryable: false`) until an admin raises or removes the cap, or the next UTC month starts. Because recording is asynchronous and spend totals are cached for up to 30 seconds, the cap is soft and concurrent or closely spaced calls may slightly exceed it.
+- **Monthly caps**: checked before each provider request against the current UTC calendar month's summed `estCostMicros` (of that user, or of everyone; without a cap, `ai_calls` is not queried). At ≥ 80% of the cap, a warning is emitted at most once per chat turn (`budget_warning`). At ≥ 100%, new requests are rejected with HTTP 402 `BUDGET_EXCEEDED` (`retryable: false`) until an admin raises or removes the cap, or the next UTC month starts.
+- **How far a cap can be passed**: a request's cost is known only when it ends, so the ones already running are not counted. Each person has at most 3 AI steps running at a time, and the others wait in line. A prompt over 200 000 characters is refused before it is sent (`PROMPT_TOO_LARGE`).
 
 ### 4.10 Access and ownership
 
 - **Invite-only**: an email can sign in, by Google or by code, only while it has an invite that was not removed. The admin's invite goes out by email; if that fails the invite still stands, and the admin can copy the text or send it again. Neither method can create an account otherwise. Someone uninvited who asks for a code gets the same answer as anyone, but no email.
-- **Codes**: 6 digits, valid for 5 minutes, 3 attempts each. An address receives at most 5 every 15 minutes, and sign-in requests are also limited by IP.
+- **Codes**: 6 digits, valid for 5 minutes, 3 attempts each. An address receives at most 5 every 15 minutes and 20 a day, and sign-in requests are also limited by IP. Someone who knows an address can use up its codes, so the admin should have Google sign-in too.
+- **Google** signs in only an address that Google has verified.
 - **Sessions** last 7 days and are renewed while in use. The invite is checked again on every request.
 - **Removing someone** ends their sessions and running chat turns at once and keeps their data. Inviting the same email again gives back the data and, unless the admin sets another, the limit they had.
-- **Deleting someone's data** is a separate step, only for people already removed. It deletes the account, profile, applications (with their chat, versions and files), skills and preferences for good. Their AI calls stay without an owner or an application, so the month's spend and the app budget remain right. Copies in database backups last as long as the backups.
+- **Deleting someone's data** is a separate step, only for people already removed. It deletes the account, profile, applications (with their chat, versions and files), skills and preferences for good. Their AI calls stay without an owner or an application, so the month's spend and the app budget remain right. Copies in database backups last as long as the backups: 14 days on the server.
 - **Admins** manage invites, roles, limits, provider keys and the app budget, and see each person's account name, last access and month spend. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
 - **Ownership**: profile, applications (with their chat, versions and files), instruction skills, preferences and AI usage belong to one user. For anyone else they do not exist: reads and changes answer 404.
-- **Data from before login** belongs to the `ADMIN_EMAIL` account, which starts without a personal limit.
 
 ---
 

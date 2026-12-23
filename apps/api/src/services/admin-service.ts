@@ -26,8 +26,6 @@ export interface AdminServiceDeps {
   config: AppConfig;
   email: EmailSender;
   logError?: (err: unknown, message: string) => void;
-  /** Called when a budget or a limit changes, so spend guards clear cached totals. */
-  onLimitsChanged?: () => void;
   /** Ends what a user who lost access has running, and resolves when it ended. */
   onAccessRemoved?: (userId: string) => Promise<void>;
 }
@@ -46,8 +44,7 @@ export class AdminService {
   }
 
   async updateSettings(input: UpdateAdminSettingsInput): Promise<AdminSettings> {
-    await updateAdminSettings(this.deps.db, input);
-    this.deps.onLimitsChanged?.();
+    await updateAdminSettings(this.deps.db, this.deps.config, input);
     return await this.getSettings();
   }
 
@@ -80,7 +77,6 @@ export class AdminService {
       }
       await accessRepo.grantAccess(this.deps.db, email, role, limit);
     });
-    this.deps.onLimitsChanged?.();
     return await this.sendInvite(admin, email);
   }
 
@@ -112,7 +108,6 @@ export class AdminService {
       throw new HttpError(400, 'O papel desta conta não pode ser alterado.');
     }
     await accessRepo.updateAccess(this.deps.db, id, input);
-    this.deps.onLimitsChanged?.();
     return await this.listInvites(admin);
   }
 

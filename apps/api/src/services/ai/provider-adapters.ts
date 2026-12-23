@@ -29,8 +29,6 @@ export interface ProviderAdapter {
   provider: AiProvider;
   /** Shown to the user, e.g. in a missing key message. */
   label: string;
-  /** The environment variable that holds the API key. */
-  apiKeyEnv: string;
   /** Whether the step thinks before it answers, which takes longer. */
   thinks(model: StepModel): boolean;
   /** One JSON-mode request. `doubleBudget` retries an answer the output cap cut short. */
@@ -61,7 +59,6 @@ type DeepSeekMessage = OpenAI.Chat.Completions.ChatCompletionMessage & {
 const deepseekAdapter: ProviderAdapter = {
   provider: 'deepseek',
   label: PROVIDER_LABELS.deepseek,
-  apiKeyEnv: 'DEEPSEEK_API_KEY',
   thinks: ({ reasoning }) => reasoning !== 'off',
   buildRequest({ model, reasoning }, messages, doubleBudget) {
     const thinking = reasoning !== 'off';
@@ -93,7 +90,6 @@ const deepseekAdapter: ProviderAdapter = {
 const openaiAdapter: ProviderAdapter = {
   provider: 'openai',
   label: PROVIDER_LABELS.openai,
-  apiKeyEnv: 'OPENAI_API_KEY',
   thinks: () => true,
   buildRequest({ model, reasoning }, messages, doubleBudget) {
     return {

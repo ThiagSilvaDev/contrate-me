@@ -9,6 +9,7 @@ import {
   type ModelOption,
   type ReasoningEffort
 } from '@contrate-me/shared';
+import { StartupError } from './lib/startup-error.js';
 import type { AiRequestPolicyOverrides } from './services/ai/request-policy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,7 @@ dotenv.config({ path: path.join(repoRoot, '.env') });
  */
 export const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/contrate_me';
 
-/** Default retention window for `ai_calls` rows before startup cleanup purges them. */
+/** Default retention window for `ai_calls` rows before the daily cleanup purges them. */
 export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
 
 /** Where the web app is served, and the origin its requests come from. */
@@ -129,8 +130,14 @@ export function assertProductionConfig({ auth }: AppConfig): void {
     );
   }
   if (!auth.smtp) problems.push('SMTP_URL and EMAIL_FROM are required to send sign-in codes.');
+  // The API itself has no https, so a proxy is in front of it.
+  if (auth.appUrl.startsWith('https:') && auth.trustedProxies.length === 0) {
+    problems.push(
+      'TRUSTED_PROXIES must have the address of the proxy; without it everyone shares one sign-in limit.'
+    );
+  }
   if (problems.length > 0) {
-    throw new Error(`Invalid configuration:\n- ${problems.join('\n- ')}`);
+    throw new StartupError(`Invalid configuration:\n- ${problems.join('\n- ')}`);
   }
 }
 

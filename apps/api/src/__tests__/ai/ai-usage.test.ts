@@ -4,6 +4,7 @@ import type { JobAnalysis, ModelChoice } from '@contrate-me/shared';
 import { basePlan, AiService } from '../../services/ai/index.js';
 import { countRejections, tokenUsage } from '../../services/ai/ai-usage.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
+import { HttpError } from '../../lib/http-error.js';
 import { buildProfile } from '../fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
@@ -62,7 +63,7 @@ function loggedService(...responses: (Completion | Error)[]) {
     clientFactory: () => ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
     logUsage
   });
-  return { service, logUsage, logged: () => logUsage.mock.calls.map(([usage]) => usage) };
+  return { service, create, logUsage, logged: () => logUsage.mock.calls.map(([usage]) => usage) };
 }
 
 const chatEdit = (service: AiService, message: string) =>
@@ -248,6 +249,56 @@ describe('AI usage log', () => {
     ]);
   });
 
+  it.each([['the provider fails', new OpenAI.APIError(400, undefined, 'no', undefined)]])(
+    'keeps the first valid answer when %s during the improvement',
+    async (_name, error) => {
+      const { service, create } = loggedService(
+        completion({
+          action: 'edit',
+          reply: 'Pronto.',
+          summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] }
+        }),
+        error
+      );
+      const result = await chatEdit(service, 'Reescreva o resumo.');
+      expect(result).toMatchObject({ action: 'edit', reply: 'Pronto.' });
+      expect(create).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('keeps the first valid answer when the budget ends before the improvement', async () => {
+    const create = vi.fn().mockResolvedValue(
+      completion({
+        action: 'edit',
+        reply: 'Pronto.',
+        summary: { proposed: 'Tenho 10 anos.', evidenceIds: ['default-profile'] }
+      })
+    );
+    const service = new AiService({
+      getApiKey: () => 'sk-test',
+      baseUrls: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' },
+      clientFactory: () =>
+        ({ chat: { completions: { create } } }) as unknown as Pick<OpenAI, 'chat'>,
+      checkBudget: vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new HttpError(402, 'Limite atingido.'))
+    });
+    const result = await chatEdit(service, 'Reescreva o resumo.');
+    expect(result).toMatchObject({ action: 'edit', reply: 'Pronto.' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a prompt too large to send, before spending anything', async () => {
+    const { service, create } = loggedService(completion({}));
+    const huge = { ...profile, basics: { ...profile.basics, summary: 'x'.repeat(200_000) } };
+    await expect(service.assessFit(huge, jobAnalysis, FLASH)).rejects.toMatchObject({
+      statusCode: 413,
+      code: 'PROMPT_TOO_LARGE'
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('logs an aborted record when the request signal cancels the call', async () => {
     const controller = new AbortController();
     const create = vi.fn(
@@ -282,7 +333,8 @@ describe('AI usage log', () => {
       attempt: 1,
       transportAttempt: 1,
       outcome: 'aborted',
-      durationMs: expect.any(Number)
+      durationMs: expect.any(Number),
+      assumedTokens: { promptTokens: expect.any(Number), completionTokens: expect.any(Number) }
     });
   });
 });

@@ -2,8 +2,113 @@
 CREATE SCHEMA IF NOT EXISTS "public";
 
 -- CreateTable
+CREATE TABLE "users" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "email_verified" BOOLEAN NOT NULL DEFAULT false,
+    "image" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+    "last_seen_at" TIMESTAMP(3),
+
+    CONSTRAINT "users_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "sessions" (
+    "id" TEXT NOT NULL,
+    "expires_at" TIMESTAMP(3) NOT NULL,
+    "token" TEXT NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+    "ip_address" TEXT,
+    "user_agent" TEXT,
+    "user_id" TEXT NOT NULL,
+
+    CONSTRAINT "sessions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "accounts" (
+    "id" TEXT NOT NULL,
+    "account_id" TEXT NOT NULL,
+    "provider_id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
+    "access_token" TEXT,
+    "refresh_token" TEXT,
+    "id_token" TEXT,
+    "access_token_expires_at" TIMESTAMP(3),
+    "refresh_token_expires_at" TIMESTAMP(3),
+    "scope" TEXT,
+    "password" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "accounts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "verifications" (
+    "id" TEXT NOT NULL,
+    "identifier" TEXT NOT NULL,
+    "value" TEXT NOT NULL,
+    "expires_at" TIMESTAMP(3) NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "verifications_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "rate_limits" (
+    "id" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "count" INTEGER NOT NULL,
+    "last_request" BIGINT NOT NULL,
+
+    CONSTRAINT "rate_limits_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "sign_in_code_limits" (
+    "email" TEXT NOT NULL,
+    "window_ms" INTEGER NOT NULL,
+    "count" INTEGER NOT NULL,
+    "started_at" BIGINT NOT NULL,
+
+    CONSTRAINT "sign_in_code_limits_pkey" PRIMARY KEY ("email","window_ms")
+);
+
+-- CreateTable
+CREATE TABLE "invites" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "role" TEXT NOT NULL DEFAULT 'member',
+    "limit_kind" TEXT NOT NULL DEFAULT 'default',
+    "limit_usd" DOUBLE PRECISION,
+    "created_at" TEXT NOT NULL,
+    "removed_at" TEXT,
+
+    CONSTRAINT "invites_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "user_settings" (
+    "user_id" TEXT NOT NULL,
+    "default_model" TEXT,
+    "default_reasoning" TEXT,
+    "section_order_json" TEXT,
+    "target_pages" TEXT,
+    "updated_at" TEXT NOT NULL,
+
+    CONSTRAINT "user_settings_pkey" PRIMARY KEY ("user_id")
+);
+
+-- CreateTable
 CREATE TABLE "profiles" (
     "id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
     "full_name" TEXT NOT NULL,
     "headline" TEXT NOT NULL DEFAULT '',
     "email" TEXT NOT NULL DEFAULT '',
@@ -201,6 +306,7 @@ CREATE TABLE "application_checkpoints" (
 -- CreateTable
 CREATE TABLE "instruction_skills" (
     "id" TEXT NOT NULL,
+    "user_id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT NOT NULL DEFAULT '',
     "body" TEXT NOT NULL,
@@ -216,6 +322,7 @@ CREATE TABLE "instruction_skills" (
 -- CreateTable
 CREATE TABLE "ai_calls" (
     "id" TEXT NOT NULL,
+    "user_id" TEXT,
     "created_at" TEXT NOT NULL,
     "application_id" TEXT,
     "chat_message_id" TEXT,
@@ -243,6 +350,30 @@ CREATE TABLE "ai_calls" (
 );
 
 -- CreateIndex
+CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "sessions_token_key" ON "sessions"("token");
+
+-- CreateIndex
+CREATE INDEX "sessions_user_id" ON "sessions"("user_id");
+
+-- CreateIndex
+CREATE INDEX "accounts_user_id" ON "accounts"("user_id");
+
+-- CreateIndex
+CREATE INDEX "verifications_identifier" ON "verifications"("identifier");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "rate_limits_key_key" ON "rate_limits"("key");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "invites_email_key" ON "invites"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "profiles_user_id_key" ON "profiles"("user_id");
+
+-- CreateIndex
 CREATE INDEX "experiences_profile_id" ON "experiences"("profile_id", "sort_order");
 
 -- CreateIndex
@@ -267,7 +398,7 @@ CREATE INDEX "certifications_profile_id" ON "certifications"("profile_id", "sort
 CREATE INDEX "languages_profile_id" ON "languages"("profile_id", "sort_order");
 
 -- CreateIndex
-CREATE INDEX "applications_updated_at" ON "applications"("updated_at");
+CREATE INDEX "applications_profile_updated_at" ON "applications"("profile_id", "updated_at");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "application_messages_application_seq" ON "application_messages"("application_id", "seq");
@@ -276,10 +407,28 @@ CREATE UNIQUE INDEX "application_messages_application_seq" ON "application_messa
 CREATE UNIQUE INDEX "application_checkpoints_application_seq" ON "application_checkpoints"("application_id", "seq");
 
 -- CreateIndex
+CREATE INDEX "instruction_skills_user_created_at" ON "instruction_skills"("user_id", "created_at");
+
+-- CreateIndex
 CREATE INDEX "ai_calls_created_at" ON "ai_calls"("created_at");
 
 -- CreateIndex
+CREATE INDEX "ai_calls_user_created_at" ON "ai_calls"("user_id", "created_at");
+
+-- CreateIndex
 CREATE INDEX "ai_calls_application_created_at" ON "ai_calls"("application_id", "created_at");
+
+-- AddForeignKey
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "accounts" ADD CONSTRAINT "accounts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "user_settings" ADD CONSTRAINT "user_settings_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "experiences" ADD CONSTRAINT "experiences_profile_id_fkey" FOREIGN KEY ("profile_id") REFERENCES "profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -314,3 +463,8 @@ ALTER TABLE "application_messages" ADD CONSTRAINT "application_messages_applicat
 -- AddForeignKey
 ALTER TABLE "application_checkpoints" ADD CONSTRAINT "application_checkpoints_application_id_fkey" FOREIGN KEY ("application_id") REFERENCES "applications"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "instruction_skills" ADD CONSTRAINT "instruction_skills_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_calls" ADD CONSTRAINT "ai_calls_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;

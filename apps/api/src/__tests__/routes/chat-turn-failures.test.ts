@@ -271,18 +271,19 @@ describe('Closing the server with a turn running', () => {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });
         })
     );
-    const request = edit();
+    // The page has to see a lost connection, not a normal end: it then asks again.
+    const cut = expect(edit()).rejects.toThrow('destroyed');
     await vi.waitFor(() => expect(ctx.ai.chatEdit).toHaveBeenCalled());
     const atClose = messagesWhenDbCloses();
 
     await ctx.server.close();
     expect(atClose()).toEqual([expect.objectContaining({ role: 'user', status: 'interrupted' })]);
-    const events = parseEvents((await request).body);
-    expect(events.map(({ type }) => type)).toEqual(['message', 'status']);
+    await cut;
   });
 
   it('waits for a turn that ignores its signal, so nothing writes after the close', async () => {
     const { release, request } = await slowEdit();
+    const cut = expect(request).rejects.toThrow('destroyed');
     const atClose = messagesWhenDbCloses();
 
     let closed = false;
@@ -295,7 +296,6 @@ describe('Closing the server with a turn running', () => {
     await closing;
     // The edit's answer came back after the stop, so it is dropped, not stored.
     expect(atClose()).toEqual([expect.objectContaining({ role: 'user', status: 'interrupted' })]);
-    const events = parseEvents((await request).body);
-    expect(events.map(({ type }) => type)).toEqual(['message', 'status']);
+    await cut;
   });
 });

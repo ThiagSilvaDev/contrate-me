@@ -1,3 +1,4 @@
+import type { OutgoingHttpHeaders } from 'node:http';
 import type { FastifyReply } from 'fastify';
 
 export interface SseStream<T> {
@@ -11,6 +12,8 @@ const HEARTBEAT_MS = 15_000;
 export function openSseStream<T>(reply: FastifyReply): SseStream<T> {
   reply.hijack();
   reply.raw.writeHead(200, {
+    // Fastify no longer sends the headers set so far, such as the cookie of a renewed session.
+    ...(reply.getHeaders() as OutgoingHttpHeaders),
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive'

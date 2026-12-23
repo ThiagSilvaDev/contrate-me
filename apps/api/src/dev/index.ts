@@ -23,7 +23,8 @@ const APP_URL = 'http://localhost:5273';
 const ADMIN_EMAIL = 'admin@example.com';
 const MEMBER_EMAIL = 'ana@example.com';
 const FAKE_DB_NAME = 'contrate_me_fake';
-const SEED_SENTINEL_KEY = 'dev_fake_seeded_v2';
+/** Change it when an existing fake database must be created again. */
+const SEED_SENTINEL_KEY = 'dev_fake_seeded_v3';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const dataDir = path.join(repoRoot, 'data/fake');

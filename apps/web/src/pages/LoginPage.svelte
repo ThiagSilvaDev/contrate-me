@@ -11,6 +11,7 @@
   import { Separator } from '$lib/components/ui/separator/index.js';
   import { api } from '$lib/api/index.js';
   import { SESSION_EXPIRED } from '$lib/session.svelte.js';
+  import { codeSentTo, rememberCodeSent } from '$lib/sign-in-code.js';
   import { safeReturnPath } from '$lib/sign-in-return.js';
 
   const params = new URLSearchParams(window.location.search);
@@ -26,8 +27,9 @@
     return 'Não foi possível entrar com o Google. Tente de novo ou use um código por e-mail.';
   }
 
-  let step = $state<'email' | 'code'>('email');
-  let email = $state('');
+  const waitingFor = codeSentTo();
+  let step = $state<'email' | 'code'>(waitingFor ? 'code' : 'email');
+  let email = $state(waitingFor ?? '');
   let code = $state('');
   let busy = $state(false);
   let googleEnabled = $state(false);
@@ -54,6 +56,7 @@
     const again = step === 'code';
     void run(async () => {
       await api.sendSignInCode(email.trim());
+      rememberCodeSent(email.trim());
       code = '';
       step = 'code';
       if (again) notice = 'Pedimos um novo código. O anterior não vale mais.';
@@ -70,6 +73,7 @@
         code = '';
         throw err;
       }
+      rememberCodeSent(null);
       // A fresh load starts the app with only this person's data.
       window.location.replace(next);
       await new Promise(() => {});
@@ -84,6 +88,7 @@
   }
 
   function changeEmail() {
+    rememberCodeSent(null);
     step = 'email';
     code = '';
     error = '';

@@ -32,10 +32,18 @@ async function streamTurn(
   const left = new AbortController();
   reply.raw.on('close', () => left.abort());
   const stream = openSseStream<ChatTurnEvent>(reply);
+  let ended = false;
+  const send: ChatEmit = (event) => {
+    ended ||= event.type === 'done' || event.type === 'error';
+    stream.send(event);
+  };
   try {
-    await turns.follow(userId, turnId, (event) => stream.send(event), left.signal);
+    await turns.follow(userId, turnId, send, left.signal);
   } finally {
-    stream.close();
+    // An answer cut by a restart has to look like a lost connection: the page then asks again
+    // and finds what was stored. A normal end would say that it is over.
+    if (turns.closing && !ended) reply.raw.destroy();
+    else stream.close();
   }
 }
 

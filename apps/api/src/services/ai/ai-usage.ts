@@ -8,6 +8,7 @@ import type {
   StepModel
 } from '@contrate-me/shared';
 import type { RewriteRejection } from './evidence-guard.js';
+import type { CompletionRequest } from './provider-adapters.js';
 
 export type { RetryReason };
 
@@ -33,6 +34,11 @@ export interface AiCallUsage {
   completionTokens?: number;
   /** Part of `completionTokens` spent on thinking. */
   reasoningTokens?: number;
+  /**
+   * What a request that ended without an answer probably used: the provider may charge for
+   * it but reports nothing. Counts only toward the estimated cost.
+   */
+  assumedTokens?: { promptTokens: number; completionTokens: number };
   /** Absent when the answer was accepted. */
   retryReason?: RetryReason;
   /** Paths and codes of the schema issues, when `retryReason` is `schema`. */
@@ -65,6 +71,22 @@ export function tokenUsage(
     cacheMissTokens: (usage as ProviderUsage).prompt_cache_miss_tokens,
     completionTokens: usage.completion_tokens,
     reasoningTokens: usage.completion_tokens_details?.reasoning_tokens
+  };
+}
+
+const CHARS_PER_TOKEN = 4;
+/** About as fast as the models write. */
+const OUTPUT_TOKENS_PER_SECOND = 100;
+
+/** Estimates what a request used until it was stopped or timed out. */
+export function assumedTokens(
+  { messages, max_tokens, max_completion_tokens }: CompletionRequest,
+  durationMs: number
+): NonNullable<AiCallUsage['assumedTokens']> {
+  const written = Math.round((durationMs / 1000) * OUTPUT_TOKENS_PER_SECOND);
+  return {
+    promptTokens: Math.ceil(JSON.stringify(messages).length / CHARS_PER_TOKEN),
+    completionTokens: Math.min(written, max_completion_tokens ?? max_tokens ?? written)
   };
 }
 

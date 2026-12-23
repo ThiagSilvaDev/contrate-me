@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyServerOptions } from 'fastify';
 import { AiProviderError } from './lib/ai-errors.js';
+import { StartupError } from './lib/startup-error.js';
 
 /*
  * Production logs leave the server (docs/OBSERVABILITY.md), and résumés, profiles and
@@ -91,6 +92,12 @@ export function privateLogger(stream?: { write(line: string): void }): LoggerOpt
       }
     }
   };
+}
+
+/** Writes a line like the logger's, for failures outside the server: before it exists, or in the database pool. */
+export function logOutsideServer(level: 'error' | 'fatal', message: string, err: unknown): void {
+  const msg = err instanceof StartupError ? err.message : message;
+  console.error(JSON.stringify({ level, time: Date.now(), msg, err: describeError(err) }));
 }
 
 /** One line per finished request, in place of Fastify's two, which include the address. */

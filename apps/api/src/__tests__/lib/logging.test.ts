@@ -1,7 +1,8 @@
 import Fastify, { LogController } from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AiProviderError } from '../../lib/ai-errors.js';
-import { describeError, logRequests, privateLogger } from '../../logging.js';
+import { StartupError } from '../../lib/startup-error.js';
+import { describeError, logOutsideServer, logRequests, privateLogger } from '../../logging.js';
 
 const SECRET = 'Maria Silva, maria@exemplo.com';
 
@@ -39,6 +40,21 @@ describe('describeError', () => {
 
   it('withholds a thrown text', () => {
     expect(describeError(SECRET)).toEqual({ type: 'Non-error (string)' });
+  });
+});
+
+describe('logOutsideServer', () => {
+  it('writes one JSON line, with the message only of errors meant for whoever runs the server', () => {
+    const write = vi.spyOn(console, 'error').mockImplementation(() => {});
+    logOutsideServer('fatal', 'The API could not start', new StartupError('Set SMTP_URL.'));
+    logOutsideServer('fatal', 'The API could not start', new Error(SECRET));
+    const lines = write.mock.calls.map(([line]) => String(line));
+    write.mockRestore();
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: 'fatal', msg: 'Set SMTP_URL.' }),
+      expect.objectContaining({ level: 'fatal', msg: 'The API could not start' })
+    ]);
+    expect(lines.join('')).not.toContain('Maria');
   });
 });
 

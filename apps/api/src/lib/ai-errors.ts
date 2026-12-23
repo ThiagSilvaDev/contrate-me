@@ -16,12 +16,13 @@ const PROVIDER_ERROR_COPY: Readonly<
   Record<AiProviderErrorKind, { message: string; retryable: boolean }>
 > = {
   auth: {
-    message: 'O provedor de IA recusou a chave de acesso. Confira a chave em Configurações.',
+    message:
+      'O provedor de IA recusou a chave de acesso. Escolha outro modelo ou avise quem administra o app.',
     retryable: false
   },
   quota: {
     message:
-      'A conta do provedor de IA está sem saldo. Adicione créditos no site dele ou escolha outro modelo.',
+      'A conta do provedor de IA está sem saldo. Escolha outro modelo ou avise quem administra o app.',
     retryable: false
   },
   rate_limit: {

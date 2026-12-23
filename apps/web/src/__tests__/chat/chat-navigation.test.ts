@@ -11,7 +11,7 @@ import {
   type FullProfile
 } from '@contrate-me/shared';
 import { setPendingChatStart } from '../../features/chat/state/chat-launch.js';
-import { api } from '../../lib/api/index.js';
+import { api, ApiError } from '../../lib/api/index.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import * as readiness from '../../lib/readiness.js';
 import { router } from '../../lib/router.svelte.js';
@@ -75,8 +75,8 @@ describe('Overview next actions', () => {
 });
 
 describe('Leaving a new chat', () => {
-  /** Opens a new chat whose first turn created the application and is still running. */
-  async function startChat() {
+  /** Opens a new chat with a job text that is sent at once. */
+  async function openNewChat(turn: typeof api.startChat) {
     vi.spyOn(appState, 'loadProfile').mockResolvedValue(null as unknown as FullProfile);
     vi.spyOn(appState, 'loadSettings').mockResolvedValue({
       defaultModel: DEFAULT_MODEL_CHOICE.model,
@@ -90,21 +90,27 @@ describe('Leaving a new chat', () => {
     } as unknown as ReturnType<typeof readiness.evaluateProfileReadiness>);
     const list = vi.spyOn(appState, 'loadApplications').mockResolvedValue();
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    let emit!: (event: ChatTurnEvent) => void;
-    let signal!: AbortSignal;
-    vi.spyOn(api, 'startChat').mockImplementation((_, onEvent, turnSignal) => {
-      emit = onEvent;
-      signal = turnSignal!;
-      return new Promise((_, reject) =>
-        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
-      );
-    });
+    vi.spyOn(api, 'startChat').mockImplementation(turn);
     setPendingChatStart('Vaga de desenvolvimento');
     component = mount(ApplicationChatPage, {
       target: document.body,
       props: { applicationId: null }
     });
     await settle();
+    return { list, navigate };
+  }
+
+  /** Opens a new chat whose first turn created the application and is still running. */
+  async function startChat() {
+    let emit!: (event: ChatTurnEvent) => void;
+    let signal!: AbortSignal;
+    const { list, navigate } = await openNewChat((_, onEvent, turnSignal) => {
+      emit = onEvent;
+      signal = turnSignal!;
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      );
+    });
     const message = {
       id: 'm1',
       applicationId: 'app',
@@ -125,6 +131,18 @@ describe('Leaving a new chat', () => {
     component = null;
     await settle();
   }
+
+  it('says so when a restart cut the analysis before anything was stored', async () => {
+    vi.spyOn(api, 'followTurn').mockRejectedValue(new ApiError('Esta resposta já terminou.', 404));
+    await openNewChat(async (_, onEvent) => {
+      onEvent({ type: 'status', stage: 'analyzing', message: 'Analisando a vaga…' });
+      throw new ApiError('Não foi possível falar com o servidor.', 0, 'OFFLINE');
+    });
+    await vi.waitFor(
+      () => expect(document.body.textContent).toContain('A análise foi interrompida.'),
+      { timeout: 4_000 }
+    );
+  });
 
   it('leaves the first turn running and tells how it ended, without navigating', async () => {
     const getApplication = vi

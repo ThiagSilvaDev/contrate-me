@@ -115,7 +115,7 @@
 
     <main bind:this={main} class="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
       {#if backgroundPage && !backgroundPage.component}
-        <PageLoading failed={backgroundPage.failed} onRetry={() => void backgroundPage.load()} />
+        <PageLoading failed={backgroundPage.failed} />
       {:else if shownRoute.name === 'overview' && pages.overview.component}
         <pages.overview.component />
       {:else if shownRoute.name === 'history' && pages.history.component}
@@ -141,7 +141,7 @@
     <pages.settings.component tab={router.current.tab} onClose={closeSettings} />
   {:else if pages.settings.failed}
     <Modal open={true} onClose={closeSettings} maxWidthClass="max-w-md">
-      <PageLoading failed={true} onRetry={() => void pages.settings.load()} />
+      <PageLoading failed={true} />
     </Modal>
   {/if}
 {/if}

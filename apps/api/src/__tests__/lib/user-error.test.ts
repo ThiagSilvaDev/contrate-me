@@ -13,15 +13,15 @@ describe('toUserError', () => {
     ['rate limit', apiError(429), /pedidos demais/, true],
     ['empty OpenAI balance', apiError(429, 'insufficient_quota'), /sem saldo/, false],
     ['empty DeepSeek balance', apiError(402), /sem saldo/, false],
-    ['refused key', apiError(401), /Configurações/, false],
-    ['forbidden key', apiError(403), /Configurações/, false],
+    ['refused key', apiError(401), /quem administra o app/, false],
+    ['forbidden key', apiError(403), /quem administra o app/, false],
     ['provider outage', apiError(503), /com problemas/, true],
     ['refused request', apiError(400), /não aceitou/, true],
     ['timeout', new OpenAI.APIConnectionTimeoutError(), /demorou demais/, true],
     ['no connection', new OpenAI.APIConnectionError({}), /internet/, true],
     ['internal error', new Error('SQLITE_BUSY'), /Algo deu errado/, true],
     ['classified rate limit', new AiProviderError('rate_limit', 429), /pedidos demais/, true],
-    ['classified refused key', new AiProviderError('auth', 401), /Configurações/, false]
+    ['classified refused key', new AiProviderError('auth', 401), /quem administra o app/, false]
   ])('explains a %s', (_name, err, message, retryable) => {
     const result = toUserError(err);
     expect(result.message).toMatch(message);

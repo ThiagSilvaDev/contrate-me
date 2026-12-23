@@ -10,6 +10,7 @@ import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from '.
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';
 import { KeyedMutex } from './lib/keyed-mutex.js';
+import { StartupError } from './lib/startup-error.js';
 import { toUserError } from './lib/user-error.js';
 import { logRequests } from './logging.js';
 import { ensureAdmin, hasActiveAdmin } from './repositories/access-repository.js';
@@ -17,6 +18,7 @@ import { getEffectiveApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
 import { getAiContext } from './services/ai/ai-context.js';
 import { AiBudgetGuard } from './services/ai/budget-guard.js';
+import { requestSignal } from './services/ai/request-signal.js';
 import { AiUsageRecorder } from './services/ai-usage-recorder.js';
 import { createPdfExporter, type PdfExporter } from './services/documents/pdf-export.js';
 import { AdminService } from './services/admin-service.js';
@@ -42,6 +44,8 @@ import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
 import { registerUsageRoutes } from './routes/usage.js';
+
+const CLEANING_INTERVAL_MS = 24 * 60 * 60_000;
 
 /** Messages for the client errors Fastify raises itself, such as an unreadable JSON body. */
 const CLIENT_ERROR_MESSAGES: Record<number, string> = {
@@ -95,12 +99,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const config = options.config ?? loadConfig();
   const emailSender =
     options.email ?? (config.auth.smtp ? createSmtpEmailSender(config.auth.smtp) : null);
-  if (!emailSender) throw new Error('Email is not configured: set SMTP_URL and EMAIL_FROM.');
+  if (!emailSender) {
+    throw new StartupError('Email is not configured: set SMTP_URL and EMAIL_FROM.');
+  }
   const dbHandle = options.dbHandle ?? (await createDatabase(config.databaseUrl));
   try {
     if (config.auth.adminEmail) await ensureAdmin(dbHandle.db, config.auth.adminEmail);
     if (!(await hasActiveAdmin(dbHandle.db))) {
-      throw new Error('No admin yet: set ADMIN_EMAIL to the email of the first one.');
+      throw new StartupError('No admin yet: set ADMIN_EMAIL to the email of the first one.');
     }
   } catch (err) {
     // A handle that came from outside is closed by whoever opened it.
@@ -113,6 +119,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   });
   const budgetGuard = new AiBudgetGuard({
     db: dbHandle.db,
+    settleSpend: () => usageRecorder.flush(),
     onWarning: (status) => getAiContext().onBudgetWarning?.(status)
   });
   const ai =
@@ -125,14 +132,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
         usageRecorder.record(usage);
       },
       requestPolicy: config.aiRequestPolicy,
-      checkBudget: () => budgetGuard.check(getAiContext().userId)
+      checkBudget: () => budgetGuard.check(getAiContext().userId),
+      runStep: (step) => budgetGuard.runStep(getAiContext().userId, step, requestSignal.getStore())
     });
 
-  const pdfExporter =
+  const convertToPdf =
     options.pdfExporter ??
     createPdfExporter({
       profileDir: path.join(path.dirname(config.artifactsDir), '.soffice-profile')
     });
+  // The person still gets the Word file, so nothing else would say that the PDF failed.
+  const pdfExporter: PdfExporter = async (docx) => {
+    try {
+      return await convertToPdf(docx);
+    } catch (err) {
+      app.log.error({ err }, 'PDF export failed');
+      throw err;
+    }
+  };
 
   // Shared by the per-user services below, which live only as long as a request.
   const artifactLocks = new KeyedMutex<string>();
@@ -163,14 +180,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     config,
     email: emailSender,
     logError: (err, message) => app.log.error({ err }, message),
-    onLimitsChanged: () => budgetGuard.invalidate(),
     onAccessRemoved: (userId) => chatTurns.stopAllOf(userId)
   });
 
   const app = Fastify({
     logger: options.logger ?? false,
     logController: new LogController({ disableRequestLogging: true }),
-    bodyLimit: 4 * 1024 * 1024,
+    // Several times the largest profile or job text. Zod describes every wrong item of a list, so
+    // a body of a few megabytes would use most of the server's memory.
+    bodyLimit: 512 * 1024,
     // Only these may say which client a request came from (`X-Forwarded-For`).
     trustProxy: config.auth.trustedProxies.length > 0 ? config.auth.trustedProxies : false
   });
@@ -212,6 +230,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     } catch (err) {
       app.log.warn({ err }, 'Could not sweep the generated files folder');
     }
+  });
+
+  const deleteExpiredRecords = async (): Promise<void> => {
     try {
       const retentionMonths = config.aiUsageRetentionMonths ?? DEFAULT_AI_USAGE_RETENTION_MONTHS;
       const purgedCalls = await purgeUsageOlderThanMonths(db, retentionMonths);
@@ -229,7 +250,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     } catch (err) {
       app.log.warn({ err }, 'Could not delete expired sign-in records');
     }
-  });
+  };
+  const cleaning = setInterval(() => void deleteExpiredRecords(), CLEANING_INTERVAL_MS).unref();
+  app.addHook('onReady', deleteExpiredRecords);
 
   registerAccessGuard(app, authService, new URL(config.auth.appUrl).origin);
   registerAuthRoutes(app, authService);
@@ -248,6 +271,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   // Before waiting for open connections, which a running turn would hold.
   app.addHook('preClose', () => chatTurns.shutdown());
   app.addHook('onClose', async () => {
+    clearInterval(cleaning);
     await usageRecorder.flush();
     await dbHandle.close();
   });

@@ -1,6 +1,9 @@
 import { buildApp } from './app.js';
 import { assertProductionConfig, loadConfig } from './config.js';
-import { privateLogger } from './logging.js';
+import { logOutsideServer, privateLogger } from './logging.js';
+
+/** Longest wait for running work to end. Docker allows a little more (`stop_grace_period`). */
+const SHUTDOWN_LIMIT_MS = 30_000;
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -14,6 +17,10 @@ async function main(): Promise<void> {
   });
 
   const shutdown = async () => {
+    setTimeout(() => {
+      app.log.error('The API was stopped before its work ended');
+      process.exit(1);
+    }, SHUTDOWN_LIMIT_MS).unref();
     await app.close();
     process.exit(0);
   };
@@ -25,6 +32,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('Failed to start API server:', err);
+  logOutsideServer('fatal', 'The API could not start', err);
   process.exit(1);
 });

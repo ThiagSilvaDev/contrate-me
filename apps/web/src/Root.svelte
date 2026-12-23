@@ -48,8 +48,5 @@
 {#if screen?.component}
   <screen.component />
 {:else}
-  <PageLoading
-    failed={session.status === 'failed' || Boolean(screen?.failed)}
-    onRetry={() => void (screen ? screen.load() : start())}
-  />
+  <PageLoading failed={session.status === 'failed' || Boolean(screen?.failed)} />
 {/if}

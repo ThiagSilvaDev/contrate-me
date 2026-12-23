@@ -132,6 +132,46 @@ describe('app-level transport retries', () => {
     expect(logged().map((entry) => entry.transportAttempt)).toEqual([1, 2, 3]);
   });
 
+  it('checks the budget again before each retry', async () => {
+    const create = vi.fn().mockRejectedValue(apiError(503));
+    const checkBudget = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('sem orçamento'));
+    const { service } = makeService(create, { checkBudget });
+
+    const caught = service.analyzeJob('Vaga em Node.js', FLASH).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await caught).toMatchObject({ message: 'sem orçamento' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('assumes what a request that timed out used, but not one the provider refused', async () => {
+    const create = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        // The mocked clock also moves `performance.now()`.
+        await new Promise((resolve) => setTimeout(resolve, 120_000));
+        throw new OpenAI.APIConnectionTimeoutError();
+      })
+      .mockRejectedValueOnce(apiError(504))
+      .mockResolvedValueOnce(completion(mockJobAnalysis));
+    const { service, logged } = makeService(create);
+
+    const promise = service.analyzeJob('Vaga em Node.js', FLASH);
+    await vi.advanceTimersByTimeAsync(122_000);
+    await promise;
+
+    const [timedOut, refused, accepted] = logged();
+    expect(timedOut).toMatchObject({ outcome: 'failed', errorKind: 'timeout' });
+    // Two minutes of writing would pass the limit the request asked for.
+    expect(timedOut.assumedTokens.completionTokens).toBe(create.mock.calls[0]![0].max_tokens);
+    expect(timedOut.assumedTokens.promptTokens).toBeGreaterThan(100);
+    expect(refused).toMatchObject({ errorKind: 'timeout', httpStatus: 504 });
+    expect(refused).not.toHaveProperty('assumedTokens');
+    expect(accepted).not.toHaveProperty('assumedTokens');
+  });
+
   it('cancels immediately if requestSignal aborts during transport retry backoff', async () => {
     const create = vi.fn().mockRejectedValueOnce(apiError(429, { 'retry-after': '10' }));
     const { service } = makeService(create);

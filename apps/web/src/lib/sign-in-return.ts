@@ -5,6 +5,8 @@ export function safeReturnPath(raw: string | null, origin: string): string {
   if (!raw || !raw.startsWith('/') || !URL.canParse(raw, origin)) return '/';
   const url = new URL(raw, origin);
   if (url.origin !== origin || url.pathname === LOGIN_PATH) return '/';
+  // `/.//host` is a path here, but on its own `//host` is another site.
+  if (url.pathname.startsWith('//')) return '/';
   return url.pathname + url.search;
 }
 

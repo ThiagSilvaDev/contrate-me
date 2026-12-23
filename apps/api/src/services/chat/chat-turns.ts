@@ -31,6 +31,8 @@ export class ChatTurns {
   private readonly turns = new Map<string, LiveTurn>();
   /** Stops that arrived before their turn. */
   private readonly earlyStops = new Set<string>();
+  /** The server is stopping, which cuts the turns that were running. */
+  closing = false;
 
   private key(userId: string, id: string): string {
     return `${userId}:${id}`;
@@ -131,6 +133,7 @@ export class ChatTurns {
 
   /** Stops everything and waits for it, so nothing writes to a closed database. */
   async shutdown(): Promise<void> {
+    this.closing = true;
     const turns = [...this.turns.values()];
     turns.forEach(({ controller }) => controller.abort());
     await Promise.allSettled(turns.map(({ ended }) => ended));

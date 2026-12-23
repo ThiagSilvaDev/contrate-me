@@ -25,13 +25,15 @@ export class UsageService {
   }
 }
 
-/** Deletes everyone's `ai_calls` rows older than `months` calendar months before `now`. */
+/**
+ * Deletes everyone's `ai_calls` rows from before the `months` calendar months that precede
+ * this one. Only whole months go, so what counts toward the current limits always stays.
+ */
 export function purgeUsageOlderThanMonths(
   db: AppDatabase,
   months: number = DEFAULT_AI_USAGE_RETENTION_MONTHS,
   now: Date = new Date()
 ): Promise<number> {
-  const cutoff = new Date(now.getTime());
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1));
   return aiUsageRepo.deleteAiCallsOlderThan(db, cutoff.toISOString());
 }

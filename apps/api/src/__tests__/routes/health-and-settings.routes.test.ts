@@ -44,6 +44,21 @@ describe('Health and settings routes', () => {
     expect(res.json()).toEqual({ error: 'Requisição inválida.', code: expect.any(String) });
   });
 
+  it('refuses a body larger than anything the app sends, before reading its content', async () => {
+    const items = (count: number) => ({
+      rawJobText: 'Vaga',
+      instructionSkillIds: Array.from({ length: count }, () => 0)
+    });
+    const send = (payload: object) =>
+      ctx.app.inject({ method: 'POST', url: '/api/applications', payload });
+
+    const res = await send(items(300_000));
+    expect(res.statusCode).toBe(413);
+    expect(res.json()).toMatchObject({ error: 'O conteúdo enviado é grande demais.' });
+    // The longest job text fits, even with characters of three bytes.
+    expect((await send({ rawJobText: '界'.repeat(20_000) })).statusCode).toBe(201);
+  });
+
   it('updates defaultModel and defaultReasoning via PUT /api/settings', async () => {
     const initial = await ctx.app.inject({ method: 'GET', url: '/api/settings' });
     expect(initial.json()).toMatchObject({

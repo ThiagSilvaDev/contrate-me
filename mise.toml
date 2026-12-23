@@ -25,9 +25,9 @@ description = "Generate the Prisma client into apps/api/src/generated/prisma fro
 run = "npm run db:generate --workspace=@contrate-me/api"
 
 [tasks."db:migrate"]
-description = "Apply pending migrations to the Postgres database (add `-- --adopt` once for a database older than migrations)"
+description = "Apply pending migrations to the Postgres database"
 depends = ["db:up"]
-run = "npm run db:migrate --workspace=@contrate-me/api --"
+run = "npm run db:migrate --workspace=@contrate-me/api"
 
 [tasks."db:migration"]
 description = "Write a new migration from the changes in schema.prisma without applying it (`-- --name what_changed`)"

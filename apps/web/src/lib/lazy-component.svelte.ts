@@ -1,7 +1,7 @@
 /**
  * A component loaded on first use through a dynamic `import()`, so it lands in its
  * own chunk. `load()` is idempotent; `component` stays null until the chunk arrives
- * and `failed` turns true when it could not be fetched (retry with `load()`).
+ * and `failed` turns true when it could not be fetched.
  */
 export class LazyComponent<T> {
   component = $state.raw<T | null>(null);

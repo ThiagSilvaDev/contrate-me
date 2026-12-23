@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { emailOTP } from 'better-auth/plugins';
 import {
@@ -22,24 +22,35 @@ const NOT_INVITED_MESSAGE = 'Este e-mail não tem convite. Fale com quem adminis
 /** Carries the IP Fastify resolved to Better Auth; a value sent by a client is overwritten. */
 const CLIENT_IP_HEADER = 'x-contrate-me-client-ip';
 
-/** Codes one address may receive, whatever IPs ask for them: guessing and flooding both stop. */
-const CODES_PER_EMAIL = { windowMs: 15 * 60_000, max: 5 };
+/**
+ * Codes that may be asked for one address, whatever IPs ask: guessing and flooding both
+ * stop. Shortest window first, so a refused request does not use up the longer one.
+ */
+const CODES_PER_EMAIL = [
+  { windowMs: 15 * 60_000, max: 5 },
+  { windowMs: 24 * 60 * 60_000, max: 20 }
+];
+const TOO_MANY_CODES = 'TOO_MANY_CODES';
 
 /** How stale "last seen" may get, so that not every request writes to the database. */
 const LAST_SEEN_STEP_MS = 5 * 60_000;
 
 const SEND_CODE_PATH = '/email-otp/send-verification-otp';
 
+type Payload = Record<string, unknown>;
+
 /**
- * The only Better Auth endpoints the app serves. Anything else it ships (account linking,
- * profile updates, password reset…) answers 404, so it cannot be a way around invites.
+ * The only Better Auth endpoints the app serves, with what each one gets from the request
+ * body. Anything else it ships (account linking, profile updates, password reset…) answers
+ * 404, so it cannot be a way around invites.
  */
-const ENDPOINTS = new Set([
-  `POST ${SEND_CODE_PATH}`,
-  'POST /sign-in/email-otp',
-  'POST /sign-in/social',
-  'GET /callback/google',
-  'POST /sign-out'
+const ENDPOINTS = new Map<string, (body: Payload) => Payload>([
+  // Codes are only for signing in; Better Auth would also send password reset ones.
+  [`POST ${SEND_CODE_PATH}`, ({ email }) => ({ email, type: 'sign-in' })],
+  ['POST /sign-in/email-otp', ({ email, otp }) => ({ email, otp })],
+  ['POST /sign-in/social', ({ callbackURL }) => ({ provider: 'google', callbackURL })],
+  ['GET /callback/google', () => ({})],
+  ['POST /sign-out', () => ({})]
 ]);
 
 export interface AuthServiceDeps {
@@ -57,6 +68,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   OTP_EXPIRED: 'Este código não vale mais. Peça outro.',
   TOO_MANY_ATTEMPTS: 'Muitas tentativas com este código. Peça outro.',
   INVALID_EMAIL: 'Informe um e-mail válido.',
+  [TOO_MANY_CODES]: 'Muitos códigos pedidos para este e-mail. Tente mais tarde.',
   [NOT_INVITED_CODE]: NOT_INVITED_MESSAGE
 };
 
@@ -109,11 +121,27 @@ function createAuth({ db, config, email, logError, logRefusal }: AuthServiceDeps
       useSecureCookies: new URL(config.appUrl).protocol === 'https:',
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] }
     },
+    hooks: {
+      // Runs after the limit by IP, so one IP cannot use up the codes of many addresses.
+      before: createAuthMiddleware(async ({ path, body }) => {
+        if (path !== SEND_CODE_PATH) return;
+        const address = EmailSchema.safeParse((body as Payload | undefined)?.email);
+        // An invalid address is refused by the endpoint itself.
+        if (!address.success) return;
+        if (!(await accessRepo.countSignInCode(db, address.data, CODES_PER_EMAIL))) {
+          throw new APIError('TOO_MANY_REQUESTS', { code: TOO_MANY_CODES });
+        }
+      })
+    },
     // Both methods end here, so neither can create an account or a session without an invite.
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
+            // Google also reports addresses it never confirmed, and those prove nothing.
+            if (!user.emailVerified) {
+              throw new APIError('FORBIDDEN', { code: 'EMAIL_NOT_VERIFIED' });
+            }
             await assertInvited(user.email);
             return { data: { ...user, email: user.email.toLowerCase() } };
           }
@@ -196,17 +224,8 @@ export class AuthService {
   /** Answers one of the `ENDPOINTS`; null for any other path. */
   async handle({ method, url, headers, body, clientIp }: AuthRequest): Promise<Response | null> {
     const target = new URL(url, this.deps.config.appUrl);
-    const path = target.pathname.slice(AUTH_BASE_PATH.length);
-    if (!ENDPOINTS.has(`${method} ${path}`)) return null;
-    // Codes are only for signing in; Better Auth would also send password reset ones.
-    let payload = body;
-    if (path === SEND_CODE_PATH) {
-      const { email } = (body ?? {}) as { email?: unknown };
-      if (!(await this.allowCode(email))) {
-        throw new HttpError(429, 'Muitos códigos pedidos para este e-mail. Tente mais tarde.');
-      }
-      payload = { email, type: 'sign-in' };
-    }
+    const payloadOf = ENDPOINTS.get(`${method} ${target.pathname.slice(AUTH_BASE_PATH.length)}`);
+    if (!payloadOf) return null;
     headers.set(CLIENT_IP_HEADER, clientIp);
     // The body is serialized again, so what the request said about it no longer applies.
     headers.delete('content-length');
@@ -215,23 +234,11 @@ export class AuthService {
       new Request(target, {
         method,
         headers,
-        ...(method === 'POST' ? { body: JSON.stringify(payload ?? {}) } : {})
+        ...(method === 'POST' ? { body: JSON.stringify(payloadOf((body ?? {}) as Payload)) } : {})
       })
     );
     if (response.status >= 400) throw await toHttpError(response);
     return response;
-  }
-
-  /** Whether another code may go to this address now. */
-  private async allowCode(raw: unknown): Promise<boolean> {
-    const email = EmailSchema.safeParse(raw);
-    // An invalid address is refused by the endpoint itself.
-    if (!email.success) return true;
-    return await accessRepo.consumeRateLimit(
-      this.deps.db,
-      accessRepo.codeRateLimitKey(email.data),
-      CODES_PER_EMAIL
-    );
   }
 
   async purgeExpired(): Promise<void> {

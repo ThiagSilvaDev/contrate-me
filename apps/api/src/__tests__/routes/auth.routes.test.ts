@@ -26,6 +26,7 @@ async function start(auth: Partial<AuthConfig> = {}): Promise<void> {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   await ctx.cleanup();
 });
@@ -136,8 +137,34 @@ describe('Sessions', () => {
     const renewed = await guest.inject({ method: 'GET', url: '/api/session' });
     expect(renewed.statusCode).toBe(200);
     expect(renewed.cookies.length).toBeGreaterThan(0);
+
+    // A streamed answer writes its own headers, and must send the cookie too.
+    await expiresIn(2);
+    const streamed = await guest.inject({
+      method: 'POST',
+      url: '/api/applications/chat',
+      payload: { model: 'deepseek-flash', reasoning: 'off', text: 'Vaga em TypeScript.' }
+    });
+    expect(streamed.headers['content-type']).toContain('text/event-stream');
+    expect(streamed.cookies.length).toBeGreaterThan(0);
+
     await expiresIn(-1);
     expect((await guest.inject({ method: 'GET', url: '/api/session' })).statusCode).toBe(401);
+  });
+
+  it('are deleted once a day after they expire, without a restart', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await start();
+    await ctx.signInAs(GUEST);
+    await ctx.db.session.updateMany({
+      where: { user: { email: GUEST } },
+      data: { expiresAt: new Date(Date.now() - 1000) }
+    });
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    await vi.waitFor(async () => {
+      const left = await ctx.db.session.findMany({ include: { user: true } });
+      expect(left.map(({ user }) => user.email)).toEqual([TEST_ADMIN_EMAIL]);
+    });
   });
 
   it('refuses a cookie that was tampered with', async () => {
@@ -293,6 +320,16 @@ describe('Sign-in with Google', () => {
     expect((await sessionOf(cookieOf(unverified))).statusCode).toBe(401);
   });
 
+  it('does not give a pending invite to an address Google did not verify', async () => {
+    await start({ google });
+    await grantAccess(ctx.db, GUEST, 'member');
+    stubGoogle(GUEST, { email_verified: false });
+    const back = await throughGoogle();
+    expect(back.headers.location).toContain('error=');
+    expect((await sessionOf(cookieOf(back))).statusCode).toBe(401);
+    expect(await ctx.db.user.count({ where: { email: GUEST } })).toBe(0);
+  });
+
   it('refuses an answer that no sign-in here asked for', async () => {
     await start({ google });
     stubGoogle(TEST_ADMIN_EMAIL);
@@ -348,9 +385,29 @@ describe('Sign-in endpoints and limits', () => {
       statuses.push(res.statusCode);
     }
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
-    // Someone else is not affected.
-    const other = await post(SEND, { email: 'outra@exemplo.com' }, {}, '198.51.100.8');
+    // Someone else is not affected, nor are the codes left to an address that was refused.
+    const other = await post(SEND, { email: 'pessoa5@exemplo.com' }, {}, '198.51.100.8');
     expect(other.statusCode).toBe(200);
+    const used = await ctx.db.signInCodeLimit.findMany({ where: { email: 'pessoa5@exemplo.com' } });
+    expect(used.map(({ count }) => count)).toEqual([1, 1]);
+  });
+
+  it('takes from the browser only what the app sends', async () => {
+    await start({ google: { clientId: 'id', clientSecret: 's' } });
+    await grantAccess(ctx.db, GUEST, 'member');
+    await post(SEND, { email: GUEST });
+    const otp = await ctx.inbox.codeFor(GUEST);
+    const extra = { name: 'Outra Pessoa', image: 'https://evil.example/pixel.png' };
+    expect((await post(VERIFY, { email: GUEST, otp, ...extra })).statusCode).toBe(200);
+    const user = await ctx.db.user.findUniqueOrThrow({ where: { email: GUEST } });
+    expect(user).toMatchObject({ name: '', image: null });
+
+    // Better Auth would also sign in with a token sent straight to it, skipping the redirect.
+    const token = await post('/api/auth/sign-in/social', {
+      provider: 'google',
+      idToken: { token: 'forged' }
+    });
+    expect(new URL(token.json().url).origin).toBe('https://accounts.google.com');
   });
 
   it('believes the client IP reported by a trusted proxy, and only by it', async () => {
@@ -377,5 +434,33 @@ describe('Sign-in endpoints and limits', () => {
       statuses.push((await post(SEND, { email }, {}, `198.51.100.${i}`)).statusCode);
     }
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  it('still counts them after the sign-in library deletes its own expired counters', async () => {
+    await start();
+    const ask = async (email: string, ip: string) =>
+      (await post(SEND, { email }, {}, ip)).statusCode;
+    for (let i = 0; i < 5; i += 1) expect(await ask(STRANGER, `198.51.100.${i}`)).toBe(200);
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60_000 });
+    // This IP's one-minute counter expired; renewing it is what makes the library clean up.
+    expect(await ask('outra@exemplo.com', '198.51.100.0')).toBe(200);
+    expect(await ask(STRANGER, '198.51.100.9')).toBe(429);
+  });
+
+  it('also limits the codes one address receives in a day', async () => {
+    await start();
+    const began = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const askAfter = async (minutes: number) => {
+      vi.setSystemTime(began + minutes * 60_000);
+      return (await post(SEND, { email: STRANGER }, {}, '198.51.100.1')).statusCode;
+    };
+    for (let window = 0; window < 4; window += 1) {
+      for (let i = 0; i < 5; i += 1) expect(await askAfter(window * 20 + i)).toBe(200);
+    }
+    expect(await askAfter(80)).toBe(429);
+    expect(await askAfter(23 * 60)).toBe(429);
+    expect(await askAfter(24 * 60)).toBe(200);
   });
 });

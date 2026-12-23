@@ -263,11 +263,11 @@ describe('ai-usage-repository queries', () => {
     );
     await insertAiCall(
       dbHandle.db,
-      callRow({ id: 'edge-old', createdAt: '2025-12-18T23:59:59.999Z' })
+      callRow({ id: 'edge-old', createdAt: '2025-11-30T23:59:59.999Z' })
     );
     await insertAiCall(
       dbHandle.db,
-      callRow({ id: 'keep-1', createdAt: '2025-12-19T12:00:00.000Z' })
+      callRow({ id: 'keep-1', createdAt: '2025-12-01T00:00:00.000Z' })
     );
     await insertAiCall(
       dbHandle.db,
@@ -284,10 +284,17 @@ describe('ai-usage-repository queries', () => {
     const remaining = await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'model' });
     expect(remaining.totals.calls).toBe(2);
 
+    // The month before March 31 has no day 31, which must not reach into March itself.
+    await insertAiCall(
+      dbHandle.db,
+      callRow({ id: 'this-month', createdAt: '2027-03-01T00:00:00.000Z' })
+    );
+    const lastDay = new Date('2027-03-31T12:00:00.000Z');
+    expect(await purgeUsageOlderThanMonths(dbHandle.db, 1, lastDay)).toBe(2);
+    expect((await dbHandle.db.aiCall.findMany()).map(({ id }) => id)).toEqual(['this-month']);
+
     // Direct repository helper removes everything strictly before cutoffIso.
-    expect(await deleteAiCallsOlderThan(dbHandle.db, '2026-01-01T00:00:00.000Z')).toBe(1);
-    expect(
-      (await summarizeUsage(dbHandle.db, dbHandle.userId, { groupBy: 'model' })).totals.calls
-    ).toBe(1);
+    expect(await deleteAiCallsOlderThan(dbHandle.db, '2027-03-01T00:00:00.000Z')).toBe(0);
+    expect(await deleteAiCallsOlderThan(dbHandle.db, '2027-03-01T00:00:00.001Z')).toBe(1);
   });
 });

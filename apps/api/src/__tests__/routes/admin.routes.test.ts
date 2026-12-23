@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminSettings, Invite, InviteResult } from '@contrate-me/shared';
 import type { ApiClient } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
+import { getEffectiveApiKey } from '../../repositories/settings-repository.js';
 import { AdminService } from '../../services/admin-service.js';
 import { createTestApp, TEST_ADMIN_EMAIL, type TestAppContext } from '../test-helpers.js';
 
@@ -35,6 +36,14 @@ describe('Admin routes', () => {
       openai: { source: 'database', masked: 'sk-pr••••••1234' }
     });
     expect(saved.body).not.toContain('sk-proj-secret-1234');
+
+    // Not readable in the database or its backups, and useless without the same secret.
+    const [row] = await ctx.db.appSetting.findMany({ where: { key: 'openaiApiKey' } });
+    expect(row!.value).not.toContain('secret');
+    expect(await getEffectiveApiKey(ctx.db, ctx.config, 'openai')).toBe('sk-proj-secret-1234');
+    const auth = { ...ctx.config.auth, secret: 'another-secret-with-enough-characters' };
+    const config = { ...ctx.config, auth, openaiApiKey: 'sk-from-env' };
+    expect(await getEffectiveApiKey(ctx.db, config, 'openai')).toBe('sk-from-env');
 
     await put({ deepseekApiKey: 'sk-deepseek-5678' });
     const cleared = await put({ clearStoredApiKey: 'openai' });
@@ -225,8 +234,11 @@ describe('Admin routes', () => {
     });
     await spend(userId, 'guest-app');
 
+    const codeLimits = () => ctx.db.signInCodeLimit.count({ where: { email: GUEST } });
+
     expect((await remove(id, '/data')).statusCode).toBe(409);
     expect(await ctx.db.application.count()).toBe(1);
+    expect(await codeLimits()).toBeGreaterThan(0);
 
     await remove(id);
     const deleted = await remove(id, '/data');
@@ -234,7 +246,7 @@ describe('Admin routes', () => {
     expect(await ctx.db.user.findMany({ select: { id: true } })).toEqual([{ id: ctx.userId }]);
     expect(await ctx.db.profile.count({ where: { userId } })).toBe(0);
     expect(await ctx.db.application.count()).toBe(0);
-    expect(await ctx.db.rateLimit.count({ where: { key: { contains: GUEST } } })).toBe(0);
+    expect(await codeLimits()).toBe(0);
     expect((await ctx.db.instructionSkill.findMany()).map((row) => row.id)).toEqual([
       'admin-skill'
     ]);

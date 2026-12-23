@@ -62,7 +62,7 @@ describe('request signal in the AI client', () => {
     });
     // Every request carries explicit limits and disables SDK retries so app-level retries record each try.
     expect(create.mock.calls[0][1]).toEqual({
-      signal: undefined,
+      signal: expect.any(AbortSignal),
       timeout: DEFAULT_AI_REQUEST_POLICY.direct.timeoutMs,
       maxRetries: 0
     });
@@ -78,13 +78,9 @@ describe('request signal in the AI client', () => {
     const second = requestSignal.run(running.signal, () => ai.analyzeJob(JOB_TEXT, FLASH));
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
 
-    // Each concurrent call carries the signal of its own async context.
-    expect(create.mock.calls.map(([, options]) => options.signal)).toEqual([
-      stopped.signal,
-      running.signal
-    ]);
-
     stopped.abort(new Error('Parado pelo usuário'));
+    // Each concurrent call follows the signal of its own async context.
+    expect(create.mock.calls.map(([, options]) => options.signal?.aborted)).toEqual([true, false]);
     release();
     await expect(first).rejects.toThrow('Parado pelo usuário');
     await expect(second).resolves.toMatchObject({ title: 'Backend Engineer' });

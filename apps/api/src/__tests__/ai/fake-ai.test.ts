@@ -18,6 +18,7 @@ import { createFakeAi } from '../../dev/fake-ai.js';
 import { seedApplications } from '../../dev/seed-applications.js';
 import { CodeInbox, signIn, type ApiClient } from '../../dev/sign-in.js';
 import { grantAccess, updateAccess } from '../../repositories/access-repository.js';
+import { MAX_PARALLEL_STEPS } from '../../services/ai/budget-guard.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { seedProfile } from '../../dev/seed-profile.js';
 import {
@@ -41,12 +42,16 @@ describe('Fake AI server', () => {
   let provisionedDb: ProvisionedTestDatabase;
   let calls: string[];
   let artifactsDir: string;
+  /** Holds each request to the fake provider for as long as a test wants. */
+  let slowDown: () => Promise<void>;
 
   beforeEach(async () => {
     calls = [];
     artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
     provisionedDb = await provisionTestDatabaseUrl();
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
+    slowDown = async () => {};
+    fakeAi.addHook('preHandler', () => slowDown());
     const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
     inbox = new CodeInbox();
     ({ app, dbHandle } = await buildApp({
@@ -127,6 +132,27 @@ describe('Fake AI server', () => {
     expect(await ask(member)).toContain('Você atingiu o seu limite mensal de IA.');
     expect(calls).toHaveLength(before);
     expect(await ask(admin)).not.toContain('BUDGET_EXCEEDED');
+  });
+
+  it('runs only a few AI steps of one person at a time', async () => {
+    let running = 0;
+    let most = 0;
+    slowDown = async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      running -= 1;
+    };
+    const asks = Array.from({ length: 8 }, () =>
+      admin.inject({
+        method: 'POST',
+        url: '/api/applications/chat',
+        payload: { ...AUTO, text: JOB_TEXT }
+      })
+    );
+    for (const answer of await Promise.all(asks)) {
+      expect(answer.body).not.toContain('"kind":"error"');
+    }
+    expect(most).toBe(MAX_PARALLEL_STEPS);
   });
 
   it('seeds a profile with every field filled', async () => {

@@ -11,17 +11,8 @@
       rel="stylesheet"
     />
     <title>Contrate-me — Currículos sob medida em Word e PDF</title>
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('contrate-me:theme');
-          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = stored === 'dark' || (stored !== 'light' && prefersDark);
-          document.documentElement.classList.toggle('dark', isDark);
-          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
+    <!-- Before the page appears. A file, because the production server refuses inline scripts. -->
+    <script src="/theme.js"></script>
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="app"></div>

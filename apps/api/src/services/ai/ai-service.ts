@@ -51,7 +51,8 @@ import {
   type ChatClient,
   type JsonResult,
   type JsonStep,
-  type RetryFeedback
+  type RetryFeedback,
+  type StepRunner
 } from './json-completion.js';
 import {
   comparable,
@@ -166,8 +167,10 @@ export interface AiServiceOptions {
   logUsage?: (usage: AiCallUsage) => void;
   /** Timeouts, SDK retries and model attempts; see `DEFAULT_AI_REQUEST_POLICY`. */
   requestPolicy?: AiRequestPolicyOverrides;
-  /** Optional soft monthly budget check run before each provider request. */
+  /** Throws when the caller has no budget left; runs before each provider request. */
   checkBudget?: () => Promise<unknown>;
+  /** Runs a whole step when its caller may start another one. */
+  runStep?: StepRunner;
 }
 
 /**
@@ -187,7 +190,8 @@ export class AiService implements AiClient {
         options.clientFactory ?? ((apiKey, baseURL) => new OpenAI({ apiKey, baseURL })),
       logUsage: options.logUsage ?? (() => {}),
       policy: resolveRequestPolicy(options.requestPolicy),
-      checkBudget: options.checkBudget
+      checkBudget: options.checkBudget,
+      runStep: options.runStep
     });
   }
 

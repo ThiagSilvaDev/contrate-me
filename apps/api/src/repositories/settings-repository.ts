@@ -1,3 +1,4 @@
+import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import {
   DEFAULT_TARGET_PAGES,
   AiModelSchema,
@@ -18,6 +19,7 @@ import {
 } from '@contrate-me/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
+import { HttpError } from '../lib/http-error.js';
 import { findAccessByUserId } from './access-repository.js';
 
 /** App-wide settings. A user's own preferences live in `user_settings`. */
@@ -66,13 +68,41 @@ function maskKey(key: string): string {
   return `${key.slice(0, 5)}••••••${key.slice(-4)}`;
 }
 
+/**
+ * The key an admin stored. It is encrypted with `AUTH_SECRET`, so the database and its
+ * backups do not give it away; after that secret changes it counts as not stored.
+ */
+async function findStoredApiKey(
+  db: AppDatabase,
+  config: AppConfig,
+  provider: AiProvider
+): Promise<string> {
+  const encrypted = await getSettingValue(db, API_KEY_SETTINGS[provider]);
+  if (!encrypted) return '';
+  try {
+    return await symmetricDecrypt({ key: config.auth.secret, data: encrypted });
+  } catch {
+    return '';
+  }
+}
+
+async function storeApiKey(
+  db: AppDatabase,
+  config: AppConfig,
+  provider: AiProvider,
+  key: string
+): Promise<void> {
+  const encrypted = await symmetricEncrypt({ key: config.auth.secret, data: key });
+  await setSettingValue(db, API_KEY_SETTINGS[provider], encrypted);
+}
+
 async function findApiKey(
   db: AppDatabase,
   config: AppConfig,
   provider: AiProvider
 ): Promise<{ key: string; source: ApiKeyStatus['source'] }> {
-  const dbKey = (await getSettingValue(db, API_KEY_SETTINGS[provider]))?.trim();
-  if (dbKey) return { key: dbKey, source: 'database' };
+  const storedKey = await findStoredApiKey(db, config, provider);
+  if (storedKey) return { key: storedKey, source: 'database' };
   const envKey = (provider === 'openai' ? config.openaiApiKey : config.deepseekApiKey).trim();
   return { key: envKey, source: envKey ? 'env' : 'none' };
 }
@@ -166,7 +196,10 @@ export async function getDefaultUserLimitUsd(db: AppDatabase): Promise<number | 
 
 /** The monthly limit that applies to one user, in USD; null means no limit. */
 export async function getUserLimitUsd(db: AppDatabase, userId: string): Promise<number | null> {
-  const limit = (await findAccessByUserId(db, userId))?.limit ?? { kind: 'default' as const };
+  const access = await findAccessByUserId(db, userId);
+  // Removed while a request of theirs was running or waiting in line: it stops here.
+  if (!access) throw new HttpError(403, 'Seu acesso ao app foi removido.');
+  const { limit } = access;
   if (limit.kind === 'none') return null;
   return limit.kind === 'custom' ? limit.usd : await getDefaultUserLimitUsd(db);
 }
@@ -228,6 +261,7 @@ export async function getAdminSettings(
 
 export async function updateAdminSettings(
   db: AppDatabase,
+  config: AppConfig,
   input: UpdateAdminSettingsInput
 ): Promise<void> {
   for (const key of ['monthlyBudgetUsd', 'defaultUserLimitUsd'] as const) {
@@ -238,10 +272,8 @@ export async function updateAdminSettings(
   if (input.clearStoredApiKey) {
     await deleteSettingValue(db, API_KEY_SETTINGS[input.clearStoredApiKey]);
   }
-  if (input.deepseekApiKey?.trim()) {
-    await setSettingValue(db, SETTING_KEYS.deepseekApiKey, input.deepseekApiKey.trim());
-  }
-  if (input.openaiApiKey?.trim()) {
-    await setSettingValue(db, SETTING_KEYS.openaiApiKey, input.openaiApiKey.trim());
-  }
+  const deepseekKey = input.deepseekApiKey?.trim();
+  if (deepseekKey) await storeApiKey(db, config, 'deepseek', deepseekKey);
+  const openaiKey = input.openaiApiKey?.trim();
+  if (openaiKey) await storeApiKey(db, config, 'openai', openaiKey);
 }
