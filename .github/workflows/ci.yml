@@ -22,5 +22,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # One API test converts a real Word file. Same PDF tools and résumé font as deploy/Dockerfile.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libreoffice-writer-nogui poppler-utils fonts-crosextra-carlito
       - run: npm ci --no-audit --no-fund
       - run: npm run check
