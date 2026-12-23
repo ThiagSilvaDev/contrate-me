@@ -5,12 +5,6 @@ import { AiModelSchema, ReasoningEffortSchema } from './ai-model.js';
 export const TargetPagesSchema = z.union([z.literal(1), z.literal(2)]).nullable();
 export const MonthlyBudgetUsdSchema = z.number().positive().max(10_000).nullable();
 
-/** Where one provider's key comes from; the key itself is never returned. */
-export const ApiKeyStatusSchema = z.object({
-  source: z.enum(['database', 'env', 'none']),
-  masked: z.string().nullable()
-});
-
 /** A user's own preferences, plus what they need to know about the app's AI setup. */
 export const SettingsResponseSchema = z.object({
   defaultModel: AiModelSchema,
@@ -20,7 +14,7 @@ export const SettingsResponseSchema = z.object({
   targetPages: TargetPagesSchema,
   /** The user's monthly AI limit in USD, set by an admin; null means no limit. */
   monthlyLimitUsd: MonthlyBudgetUsdSchema,
-  /** Whether each provider has a key. Only an admin sees more than that. */
+  /** Whether each provider has a key configured on the server. */
   providers: z.object({ deepseek: z.boolean(), openai: z.boolean() })
 });
 
@@ -37,7 +31,6 @@ export const HealthResponseSchema = z.object({
   pdfExport: z.object({ ok: z.boolean(), version: z.string().optional() })
 });
 
-export type ApiKeyStatus = z.infer<typeof ApiKeyStatusSchema>;
 export type SettingsResponse = z.infer<typeof SettingsResponseSchema>;
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsInputSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;

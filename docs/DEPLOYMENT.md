@@ -57,12 +57,12 @@ In the repository's **Settings > Environments**, create `production`, allow only
 | `VPS_KNOWN_HOSTS`                             | What `ssh-keyscan -t ed25519 SERVER_IP` prints, with the same address as `VPS_HOST`                               |
 | `APP_URL`                                     | `https://` and the domain, with nothing after it                                                                  |
 | `ADMIN_EMAIL`                                 | Your email: the first admin, who always keeps access                                                              |
-| `AUTH_SECRET`                                 | `openssl rand -base64 32`. Changing it signs everyone out and discards the provider keys saved in the app         |
+| `AUTH_SECRET`                                 | `openssl rand -base64 32`. Changing it signs everyone out                                                         |
 | `POSTGRES_PASSWORD`                           | `openssl rand -hex 32`. Used when the database is created: do not change it afterwards                            |
 | `SMTP_URL`                                    | `smtps://user:password@smtp.example.com:465`, with special characters of the password encoded (`@` becomes `%40`) |
 | `EMAIL_FROM`                                  | `Contrate-me <login@example.com>`, an address that server may send from                                           |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`    | Optional: [Google sign-in](../README.md#running-in-production)                                                    |
-| `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`          | Optional: they can also be saved in **Administração**, encrypted                                                  |
+| `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`          | Set both for automatic mode, or one of them to use a single model                                                 |
 | `GRAFANA_LOGS_URL`, `GRAFANA_LOGS_USER`       | Optional, and the next three with them: [monitoring](./OBSERVABILITY.md#setup)                                    |
 | `GRAFANA_METRICS_URL`, `GRAFANA_METRICS_USER` |                                                                                                                   |
 | `GRAFANA_WRITE_TOKEN`                         |                                                                                                                   |

@@ -35,16 +35,16 @@ export class AdminService {
   constructor(private readonly deps: AdminServiceDeps) {}
 
   async getSettings(): Promise<AdminSettings> {
-    const { db, config } = this.deps;
+    const { db } = this.deps;
     const { fromIso, toIso } = utcMonthBounds(new Date());
     return {
-      ...(await getAdminSettings(db, config)),
+      ...(await getAdminSettings(db)),
       monthSpentUsd: (await sumCostMicrosInRange(db, null, fromIso, toIso)) / MICROS_PER_USD
     };
   }
 
   async updateSettings(input: UpdateAdminSettingsInput): Promise<AdminSettings> {
-    await updateAdminSettings(this.deps.db, this.deps.config, input);
+    await updateAdminSettings(this.deps.db, input);
     return await this.getSettings();
   }
 

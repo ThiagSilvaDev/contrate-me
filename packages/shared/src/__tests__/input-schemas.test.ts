@@ -65,7 +65,7 @@ describe('invites and limits', () => {
   it('takes null as "no budget", and never zero', () => {
     expect(accepts(UpdateAdminSettingsInputSchema, { monthlyBudgetUsd: null })).toBe(true);
     expect(accepts(UpdateAdminSettingsInputSchema, { monthlyBudgetUsd: 0 })).toBe(false);
-    expect(accepts(UpdateAdminSettingsInputSchema, { clearStoredApiKey: 'gemini' })).toBe(false);
+    expect(accepts(UpdateAdminSettingsInputSchema, { defaultUserLimitUsd: 0 })).toBe(false);
   });
 });
 

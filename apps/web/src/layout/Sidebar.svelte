@@ -150,9 +150,7 @@
             text: `${appState.profileReadiness.percent}%`,
             srText: 'concluído'
           }
-        : item.id === 'admin' && appState.apiKeyConfigured === false
-          ? { text: '!', srText: 'chave de API pendente' }
-          : null}
+        : null}
   <Sidebar.MenuItem>
     <Sidebar.MenuButton
       isActive={item.active}

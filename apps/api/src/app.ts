@@ -14,7 +14,7 @@ import { StartupError } from './lib/startup-error.js';
 import { toUserError } from './lib/user-error.js';
 import { logRequests } from './logging.js';
 import { ensureAdmin, hasActiveAdmin } from './repositories/access-repository.js';
-import { getEffectiveApiKey } from './repositories/settings-repository.js';
+import { getConfiguredApiKey } from './repositories/settings-repository.js';
 import { AiService, type AiClient } from './services/ai/index.js';
 import { getAiContext } from './services/ai/ai-context.js';
 import { AiBudgetGuard } from './services/ai/budget-guard.js';
@@ -125,7 +125,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const ai =
     options.ai ??
     new AiService({
-      getApiKey: (provider) => getEffectiveApiKey(dbHandle.db, config, provider),
+      getApiKey: (provider) => getConfiguredApiKey(config, provider),
       baseUrls: { deepseek: config.deepseekBaseUrl, openai: config.openaiBaseUrl },
       logUsage: (usage) => {
         app.log.info({ ai: usage }, 'AI call');

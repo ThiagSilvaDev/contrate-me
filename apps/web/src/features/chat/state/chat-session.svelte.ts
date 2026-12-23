@@ -176,7 +176,7 @@ export class ChatSession {
   readonly blockedReason = $derived(
     this.missingKeys.length
       ? session.isAdmin
-        ? `Configure a chave da API (${this.missingKeys.join(' e ')}) em Administração ou escolha outro modelo.`
+        ? `Falta a chave da API (${this.missingKeys.join(' e ')}) no servidor. Defina a chave no ambiente ou escolha outro modelo.`
         : `Falta a chave da API (${this.missingKeys.join(' e ')}). Escolha outro modelo ou fale com quem administra o app.`
       : !this.readiness.isReadyForApplications
         ? 'Complete seu Perfil mestre para usar a IA.'

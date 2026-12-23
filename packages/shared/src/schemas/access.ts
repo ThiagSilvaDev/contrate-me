@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { ApiKeyStatusSchema, MonthlyBudgetUsdSchema } from './settings.js';
-import { AiProviderSchema } from './ai-model.js';
+import { MonthlyBudgetUsdSchema } from './settings.js';
 
 export const USER_ROLES = ['member', 'admin'] as const;
 export const UserRoleSchema = z.enum(USER_ROLES);
@@ -92,17 +91,12 @@ export const AdminSettingsSchema = z.object({
   /** Limit of everyone without one of their own; null means no limit. */
   defaultUserLimitUsd: MonthlyBudgetUsdSchema,
   /** Estimated AI spend of everyone in the current UTC calendar month. */
-  monthSpentUsd: z.number().nonnegative(),
-  apiKeys: z.object({ deepseek: ApiKeyStatusSchema, openai: ApiKeyStatusSchema })
+  monthSpentUsd: z.number().nonnegative()
 });
 export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
 
 export const UpdateAdminSettingsInputSchema = z.object({
   monthlyBudgetUsd: MonthlyBudgetUsdSchema.optional(),
-  defaultUserLimitUsd: MonthlyBudgetUsdSchema.optional(),
-  deepseekApiKey: z.string().trim().optional(),
-  openaiApiKey: z.string().trim().optional(),
-  /** Removes this provider's key from the database; a key in `.env` stays. */
-  clearStoredApiKey: AiProviderSchema.optional()
+  defaultUserLimitUsd: MonthlyBudgetUsdSchema.optional()
 });
 export type UpdateAdminSettingsInput = z.infer<typeof UpdateAdminSettingsInputSchema>;

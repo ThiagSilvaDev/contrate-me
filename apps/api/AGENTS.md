@@ -66,7 +66,7 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 
 - In `src/services/ai/`, preserve the Master Profile's original language and tie each proposed rewrite to existing profile record IDs. Never invent employers, titles, dates, metrics, or skills.
 - Never fetch job links or other third-party pages. `assertJobText` rejects a bare link and asks for the pasted text.
-- Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/admin/settings` exposes only each key's source and a masked value; `GET /api/settings` only whether each one is set.
+- Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/settings` exposes only whether each provider key is configured.
 - Never log sign-in codes, cookies or tokens outside `src/dev/`.
 - Production logs leave the server. Log only IDs, codes, counts and fixed text, never what a person wrote or an error's message. A new field reaches Grafana only after it is added to `deploy/observability/config.alloy` (see [OBSERVABILITY.md](../../docs/OBSERVABILITY.md)).
 - A new setting also goes in `.env.example`, the README, `deploy/compose.yaml`, `deploy/write-env.sh` and `.github/workflows/deploy.yml`.

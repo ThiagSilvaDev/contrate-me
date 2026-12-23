@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminSettings, Invite, InviteResult } from '@contrate-me/shared';
 import type { ApiClient } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
-import { getEffectiveApiKey } from '../../repositories/settings-repository.js';
 import { AdminService } from '../../services/admin-service.js';
 import { createTestApp, TEST_ADMIN_EMAIL, type TestAppContext } from '../test-helpers.js';
 
@@ -19,38 +18,6 @@ describe('Admin routes', () => {
 
   afterEach(async () => {
     await ctx.cleanup();
-  });
-
-  it('stores one key per provider and never returns them', async () => {
-    const put = (payload: object) =>
-      ctx.app.inject({ method: 'PUT', url: '/api/admin/settings', payload });
-    const initial = await ctx.app.inject({ method: 'GET', url: '/api/admin/settings' });
-    expect(initial.json().apiKeys).toMatchObject({
-      deepseek: { source: 'env' },
-      openai: { source: 'none', masked: null }
-    });
-
-    const saved = await put({ openaiApiKey: 'sk-proj-secret-1234' });
-    expect(saved.json().apiKeys).toMatchObject({
-      deepseek: { source: 'env' },
-      openai: { source: 'database', masked: 'sk-pr••••••1234' }
-    });
-    expect(saved.body).not.toContain('sk-proj-secret-1234');
-
-    // Not readable in the database or its backups, and useless without the same secret.
-    const [row] = await ctx.db.appSetting.findMany({ where: { key: 'openaiApiKey' } });
-    expect(row!.value).not.toContain('secret');
-    expect(await getEffectiveApiKey(ctx.db, ctx.config, 'openai')).toBe('sk-proj-secret-1234');
-    const auth = { ...ctx.config.auth, secret: 'another-secret-with-enough-characters' };
-    const config = { ...ctx.config, auth, openaiApiKey: 'sk-from-env' };
-    expect(await getEffectiveApiKey(ctx.db, config, 'openai')).toBe('sk-from-env');
-
-    await put({ deepseekApiKey: 'sk-deepseek-5678' });
-    const cleared = await put({ clearStoredApiKey: 'openai' });
-    expect(cleared.json().apiKeys).toMatchObject({
-      deepseek: { source: 'database' },
-      openai: { source: 'none' }
-    });
   });
 
   it('stores, updates, and clears monthlyBudgetUsd via PUT and GET /api/admin/settings', async () => {

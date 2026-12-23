@@ -12,7 +12,6 @@
   import { Label } from '$lib/components/ui/label/index.js';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
-  import { router } from '$lib/router.svelte.js';
   import { session } from '$lib/session.svelte.js';
   import { toast } from '$lib/toast.svelte.js';
   import { registerUnsavedGuard } from '$lib/unsaved-guard.svelte.js';
@@ -121,14 +120,7 @@
     <p class="text-warning py-4 text-[0.8125rem]" role="status">
       Este modelo está sem chave da API ({missingKeys.join(' e ')}).
       {#if session.isAdmin}
-        <a
-          href="/admin"
-          class="font-medium underline underline-offset-2"
-          onclick={(event) => {
-            event.preventDefault();
-            void router.navigate('/admin');
-          }}>Adicionar chave</a
-        >
+        Defina a chave nas variáveis de ambiente do servidor ou escolha outro modelo.
       {:else}
         Escolha outro ou fale com quem administra o app.
       {/if}

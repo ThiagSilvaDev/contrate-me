@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Briefcase, Plus } from '@lucide/svelte';
-  import { appState } from '$lib/app-state.svelte.js';
   import { session } from '$lib/session.svelte.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Empty from '$lib/components/ui/empty/index.js';
@@ -31,7 +30,7 @@
     if (setupUnavailable) {
       onRetrySetup();
     } else {
-      onNavigate(needsProfile ? '/profile' : needsKey ? appState.apiKeyPath : '/applications/new');
+      onNavigate(needsProfile ? '/profile' : needsKey ? '/settings/ai' : '/applications/new');
     }
   }
 </script>
@@ -50,7 +49,7 @@
           Adicione seu nome e cadastre uma experiência ou projeto para começar.
         {:else if needsKey}
           {session.isAdmin
-            ? 'Adicione a chave da API do modelo escolhido para analisar vagas e adaptar o currículo.'
+            ? 'O modelo escolhido está sem chave da API no servidor. Defina a chave no ambiente ou escolha outro modelo.'
             : 'O modelo escolhido está sem chave da API. Escolha outro ou fale com quem administra o app.'}
         {:else}
           Cole a descrição de uma vaga para adaptar seu currículo.
@@ -66,7 +65,7 @@
         {:else if needsProfile}
           Completar perfil
         {:else if needsKey}
-          {session.isAdmin ? 'Configurar chave da API' : 'Escolher outro modelo'}
+          Escolher outro modelo
         {:else}
           <Plus aria-hidden="true" />
           Analisar primeira vaga

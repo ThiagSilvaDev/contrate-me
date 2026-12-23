@@ -62,7 +62,7 @@ export class AdminPanel {
     return true;
   }
 
-  /** The admin's own limit and the available models may depend on what changed. */
+  /** The admin's own limit may depend on what changed. */
   private refreshOwnSettings(): void {
     void api
       .getSettings()
@@ -107,7 +107,7 @@ export class AdminPanel {
     if (role === 'admin') {
       const confirmed = await confirmDialog.ask({
         title: 'Tornar admin?',
-        message: `${person.email} poderá convidar e remover pessoas, excluir os dados de quem saiu e mudar chaves, limites e orçamento.`,
+        message: `${person.email} poderá convidar e remover pessoas, excluir os dados de quem saiu e mudar limites e orçamento.`,
         confirmLabel: 'Tornar admin',
         variant: 'warning'
       });

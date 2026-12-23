@@ -1,6 +1,5 @@
 <script lang="ts">
   import { TriangleExclamationPoint, CircleCheck } from '@lucide/svelte';
-  import { appState } from '$lib/app-state.svelte.js';
   import { session } from '$lib/session.svelte.js';
   import type { ProfileReadiness } from '../../../lib/readiness.js';
 
@@ -55,7 +54,7 @@
     <!-- Step 2: AI provider key -->
     <button
       type="button"
-      onclick={() => onNavigate(appState.apiKeyPath)}
+      onclick={() => onNavigate('/settings/ai')}
       class={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
         apiKeyConfigured
           ? 'border-success/25 bg-success/10 hover:bg-success/15'
@@ -73,8 +72,8 @@
           {apiKeyConfigured
             ? 'Chave configurada e pronta'
             : session.isAdmin
-              ? 'Clique para adicionar a chave'
-              : 'Peça a quem administra o app'}
+              ? 'Defina a chave no servidor ou escolha outro modelo'
+              : 'Escolha outro modelo ou fale com quem administra o app'}
         </p>
       </div>
     </button>

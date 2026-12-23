@@ -151,7 +151,7 @@
         </Select.Root>
         {#if role === 'admin'}
           <p class="text-warning text-xs" role="status">
-            Admins convidam e removem pessoas, excluem dados e mudam chaves e orçamento.
+            Admins convidam e removem pessoas, excluem dados e mudam limites e orçamento.
           </p>
         {/if}
       </div>

@@ -1,4 +1,3 @@
-import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import {
   DEFAULT_TARGET_PAGES,
   AiModelSchema,
@@ -9,7 +8,6 @@ import {
   ResumeSectionKeySchema,
   type AdminSettings,
   type AiProvider,
-  type ApiKeyStatus,
   type ModelChoice,
   type ResumeSectionKey,
   type SettingsResponse,
@@ -24,19 +22,12 @@ import { findAccessByUserId } from './access-repository.js';
 
 /** App-wide settings. A user's own preferences live in `user_settings`. */
 export const SETTING_KEYS = {
-  deepseekApiKey: 'deepseekApiKey',
-  openaiApiKey: 'openaiApiKey',
   monthlyBudgetUsd: 'monthly_budget_usd',
   defaultUserLimitUsd: 'default_user_limit_usd'
 } as const;
 
 /** Monthly USD limit of each user until an admin sets another default. */
 export const INITIAL_USER_LIMIT_USD = 5;
-
-const API_KEY_SETTINGS = {
-  deepseek: SETTING_KEYS.deepseekApiKey,
-  openai: SETTING_KEYS.openaiApiKey
-} as const satisfies Record<AiProvider, string>;
 
 /** Stored for a choice of "no limit" or "no target", which differs from never choosing. */
 const NONE = 'none';
@@ -55,74 +46,13 @@ async function setSettingValue(db: AppDatabase, key: string, value: string): Pro
   });
 }
 
-async function deleteSettingValue(db: AppDatabase, key: string): Promise<void> {
-  await db.appSetting.deleteMany({ where: { key } });
-}
-
 async function getUserSettings(db: AppDatabase, userId: string) {
   return await db.userSettings.findUnique({ where: { userId } });
 }
 
-function maskKey(key: string): string {
-  if (key.length <= 8) return '••••••••';
-  return `${key.slice(0, 5)}••••••${key.slice(-4)}`;
-}
-
-/**
- * The key an admin stored. It is encrypted with `AUTH_SECRET`, so the database and its
- * backups do not give it away; after that secret changes it counts as not stored.
- */
-async function findStoredApiKey(
-  db: AppDatabase,
-  config: AppConfig,
-  provider: AiProvider
-): Promise<string> {
-  const encrypted = await getSettingValue(db, API_KEY_SETTINGS[provider]);
-  if (!encrypted) return '';
-  try {
-    return await symmetricDecrypt({ key: config.auth.secret, data: encrypted });
-  } catch {
-    return '';
-  }
-}
-
-async function storeApiKey(
-  db: AppDatabase,
-  config: AppConfig,
-  provider: AiProvider,
-  key: string
-): Promise<void> {
-  const encrypted = await symmetricEncrypt({ key: config.auth.secret, data: key });
-  await setSettingValue(db, API_KEY_SETTINGS[provider], encrypted);
-}
-
-async function findApiKey(
-  db: AppDatabase,
-  config: AppConfig,
-  provider: AiProvider
-): Promise<{ key: string; source: ApiKeyStatus['source'] }> {
-  const storedKey = await findStoredApiKey(db, config, provider);
-  if (storedKey) return { key: storedKey, source: 'database' };
-  const envKey = (provider === 'openai' ? config.openaiApiKey : config.deepseekApiKey).trim();
-  return { key: envKey, source: envKey ? 'env' : 'none' };
-}
-
-/** The provider's key: database, then the environment; empty when there is none. */
-export async function getEffectiveApiKey(
-  db: AppDatabase,
-  config: AppConfig,
-  provider: AiProvider
-): Promise<string> {
-  return (await findApiKey(db, config, provider)).key;
-}
-
-async function apiKeyStatus(
-  db: AppDatabase,
-  config: AppConfig,
-  provider: AiProvider
-): Promise<ApiKeyStatus> {
-  const { key, source } = await findApiKey(db, config, provider);
-  return { source, masked: key ? maskKey(key) : null };
+/** The provider's key from the environment; empty when there is none. */
+export function getConfiguredApiKey(config: AppConfig, provider: AiProvider): string {
+  return (provider === 'openai' ? config.openaiApiKey : config.deepseekApiKey).trim();
 }
 
 /** The model choice a user's new applications start with: their own, then the environment. */
@@ -217,8 +147,8 @@ export async function getSettingsResponse(
     targetPages: await getTargetPages(db, userId),
     monthlyLimitUsd: await getUserLimitUsd(db, userId),
     providers: {
-      deepseek: Boolean(await getEffectiveApiKey(db, config, 'deepseek')),
-      openai: Boolean(await getEffectiveApiKey(db, config, 'openai'))
+      deepseek: Boolean(getConfiguredApiKey(config, 'deepseek')),
+      openai: Boolean(getConfiguredApiKey(config, 'openai'))
     }
   };
 }
@@ -246,22 +176,16 @@ export async function updateSettings(
 
 /** The settings only an admin sees; the caller adds the month's spend. */
 export async function getAdminSettings(
-  db: AppDatabase,
-  config: AppConfig
+  db: AppDatabase
 ): Promise<Omit<AdminSettings, 'monthSpentUsd'>> {
   return {
     monthlyBudgetUsd: await getMonthlyBudgetUsd(db),
-    defaultUserLimitUsd: await getDefaultUserLimitUsd(db),
-    apiKeys: {
-      deepseek: await apiKeyStatus(db, config, 'deepseek'),
-      openai: await apiKeyStatus(db, config, 'openai')
-    }
+    defaultUserLimitUsd: await getDefaultUserLimitUsd(db)
   };
 }
 
 export async function updateAdminSettings(
   db: AppDatabase,
-  config: AppConfig,
   input: UpdateAdminSettingsInput
 ): Promise<void> {
   for (const key of ['monthlyBudgetUsd', 'defaultUserLimitUsd'] as const) {
@@ -269,11 +193,4 @@ export async function updateAdminSettings(
       await setSettingValue(db, SETTING_KEYS[key], String(input[key] ?? NONE));
     }
   }
-  if (input.clearStoredApiKey) {
-    await deleteSettingValue(db, API_KEY_SETTINGS[input.clearStoredApiKey]);
-  }
-  const deepseekKey = input.deepseekApiKey?.trim();
-  if (deepseekKey) await storeApiKey(db, config, 'deepseek', deepseekKey);
-  const openaiKey = input.openaiApiKey?.trim();
-  if (openaiKey) await storeApiKey(db, config, 'openai', openaiKey);
 }

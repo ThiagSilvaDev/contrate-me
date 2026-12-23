@@ -36,7 +36,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **User Limit**                 | Monthly AI spend cap in USD of one user: the default (`defaultUserLimitUsd`), an amount of their own, or none. Behaves like the Monthly AI Budget.                                                                            |
 | **User**                       | Someone who signed in at least once. Owns one Master Profile and everything made from it.                                                                                                                                     |
 | **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`. Cancelling a pending one deletes it.                                                      |
-| **Admin / Member**             | The two roles. An admin also manages invites, limits, provider keys and the app budget.                                                                                                                                       |
+| **Admin / Member**             | The two roles. An admin also manages invites, limits and the app budget.                                                                                                                                                      |
 
 ---
 
@@ -333,9 +333,9 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.7 Settings
 
-- Two levels: **preferences** belong to each user (`defaultModel`, `defaultReasoning`, `defaultSectionOrder`, `targetPages`; an unset one follows the app default) and **app settings** belong to the admins (provider keys, `monthlyBudgetUsd`, `defaultUserLimitUsd`).
+- Two levels: **preferences** belong to each user (`defaultModel`, `defaultReasoning`, `defaultSectionOrder`, `targetPages`; an unset one follows the app default) and **app settings** belong to the admins (`monthlyBudgetUsd`, `defaultUserLimitUsd`).
 - `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
-- Each provider (DeepSeek, OpenAI) has its own key, and a model only runs with its provider's key. Admins see each source as `database | env | none` and a masked value; other users see only whether a key is set. The key itself is never returned. One saved in the app is stored encrypted and wins over the server's own.
+- Each provider (DeepSeek, OpenAI) has its own environment key, and a model only runs when its provider's key is configured on the server. Users see only whether each provider is configured; keys are never returned or stored in the database.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
 - `monthlyBudgetUsd` (the whole app) and `defaultUserLimitUsd` (each user without a limit of their own) are positive USD caps up to `10 000`, or `null` for no limit. A change counts from the next AI request on.
 
@@ -365,7 +365,7 @@ The materialized content includes edits made for this application. A successful 
 - **Sessions** last 7 days and are renewed while in use. The invite is checked again on every request.
 - **Removing someone** ends their sessions and running chat turns at once and keeps their data. Inviting the same email again gives back the data and, unless the admin sets another, the limit they had.
 - **Deleting someone's data** is a separate step, only for people already removed. It deletes the account, profile, applications (with their chat, versions and files), skills and preferences for good. Their AI calls stay without an owner or an application, so the month's spend and the app budget remain right. Copies in database backups last as long as the backups: 14 days on the server.
-- **Admins** manage invites, roles, limits, provider keys and the app budget, and see each person's account name, last access and month spend. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
+- **Admins** manage invites, roles, limits and the app budget, and see each person's account name, last access and month spend. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
 - **Ownership**: profile, applications (with their chat, versions and files), instruction skills, preferences and AI usage belong to one user. For anyone else they do not exist: reads and changes answer 404.
 
 ---

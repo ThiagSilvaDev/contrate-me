@@ -6,7 +6,6 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
-  import ApiKeysCard from '../features/admin/ApiKeysCard.svelte';
   import BudgetCards from '../features/admin/BudgetCards.svelte';
   import InviteDialog from '../features/admin/InviteDialog.svelte';
   import LimitDialog from '../features/admin/LimitDialog.svelte';
@@ -105,8 +104,6 @@
             </Card.Content>
           </Card.Root>
         {/if}
-
-        <ApiKeysCard {panel} settings={panel.settings} />
       </div>
     {/if}
   </div>

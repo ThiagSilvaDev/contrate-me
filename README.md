@@ -7,7 +7,7 @@ A workbench for tailoring résumés with AI. Give it a job posting (pasted text)
 ## Features
 
 - **Sign-in without passwords**: Google, or a 6-digit code sent by email, for invited people only.
-- **People and limits**: an admin invites and removes people, holds the provider keys, sets a monthly AI limit in USD for each person and for the whole app, and can delete the data of someone who left.
+- **People and limits**: an admin invites and removes people, sets a monthly AI limit in USD for each person and for the whole app, and can delete the data of someone who left.
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
 - **Paste-only job input**: you paste the text of the posting. The app never opens job links or collects content from job sites.
 - **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
@@ -59,7 +59,7 @@ mise run dev             # shared build + shared watch + API + web
 
 Without `mise`, start Postgres with `docker compose up -d --wait postgres`, create the tables with `npm run db:migrate -w @contrate-me/api`, and run `npm run dev`.
 
-Open the web app, enter the `ADMIN_EMAIL` address and type the 6-digit code that appears in the terminal. Invite other people in **Administração**; the provider keys can also be set there.
+Open the web app, enter the `ADMIN_EMAIL` address and type the 6-digit code that appears in the terminal. Invite other people in **Administração**.
 
 | Service | URL                                            |
 | :------ | :--------------------------------------------- |
@@ -118,7 +118,7 @@ Run `npm run check` before sending changes.
 - The API never fetches third-party pages; a bare link sent as a job is rejected with a request to paste the text.
 - Every API route requires a session, except health and sign-in. Another person's record answers 404, as if it did not exist.
 - Only invited emails can sign in, with either method. Removing someone ends their sessions at once and keeps their data until an admin deletes it.
-- The provider keys are never returned by the API; admins see only their source and a masked value, and other people only whether each one is set.
+- The provider keys come only from environment variables and are never returned by the API; `/api/settings` reports only whether each one is configured.
 - `.env` and `data/` stay out of version control.
 
 ## Contributing

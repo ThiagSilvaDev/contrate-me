@@ -50,20 +50,20 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | `ARTIFACTS_DIR`                             | `./data/artifacts`          | Generated Word and PDF storage                                                                                    |
 | `ADMIN_EMAIL`                               | _(empty)_                   | First admin; always keeps access. Required until an admin exists                                                  |
 | `APP_URL`                                   | `http://localhost:5173`     | Address of the web app, without a path; the only origin accepted                                                  |
-| `AUTH_SECRET`                               | _(empty)_                   | Signs session cookies and encrypts saved provider keys, 32 characters or more. Required in production             |
+| `AUTH_SECRET`                               | _(empty)_                   | Signs session cookies, 32 characters or more. Required in production                                              |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | _(empty)_                   | Google sign-in; hidden while empty                                                                                |
 | `SMTP_URL` / `EMAIL_FROM`                   | _(empty)_                   | Email server and sender of the codes. Required in production                                                      |
 | `TRUSTED_PROXIES`                           | _(empty)_                   | Proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`. Required when `APP_URL` is HTTPS                 |
-| `DEEPSEEK_API_KEY`                          | _(empty)_                   | DeepSeek key; can also be set in-app                                                                              |
+| `DEEPSEEK_API_KEY`                          | _(empty)_                   | DeepSeek API key                                                                                                  |
 | `DEEPSEEK_BASE_URL`                         | `https://api.deepseek.com`  | OpenAI-compatible endpoint                                                                                        |
 | `DEEPSEEK_DEFAULT_MODEL`                    | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`                                                                         |
 | `DEEPSEEK_DEFAULT_REASONING`                | `off`                       | `off`, `low`, `high`, `max`; Sol: `medium`, `high`                                                                |
-| `OPENAI_API_KEY`                            | _(empty)_                   | OpenAI key; can also be set in-app                                                                                |
+| `OPENAI_API_KEY`                            | _(empty)_                   | OpenAI API key                                                                                                    |
 | `OPENAI_BASE_URL`                           | `https://api.openai.com/v1` | OpenAI endpoint                                                                                                   |
 
 The build (`npm start`) stops when `AUTH_SECRET` is shorter than 32 characters, email is not configured, `APP_URL` is not HTTPS (except on this computer), or it is HTTPS and `TRUSTED_PROXIES` is empty. `npm run dev` runs `src/dev/server.ts` instead, which prints sign-in codes in the terminal while `SMTP_URL` is empty; it is not part of the build and refuses `NODE_ENV=production`.
 
-The API never returns a provider key. Admins see where each one came from and a masked value; other people only whether it is set.
+The API never returns a provider key; `/api/settings` exposes only whether each provider is configured.
 
 ## Source layout
 
@@ -81,7 +81,7 @@ src/
 │   └── access-guard.ts         # Session, admin and same-origin checks for every route
 ├── services/
 │   ├── auth-service.ts         # Sign-in and sessions, over Better Auth
-│   ├── admin-service.ts        # Invites, limits, provider keys and budget
+│   ├── admin-service.ts        # Invites, limits and budget
 │   ├── email/                  # Email sender interface and its SMTP implementation
 │   ├── application-service.ts  # Workflow orchestration (analyze → propose → generate)
 │   ├── ai/                     # AI client and provider adapters, prompts, evidence guard, plan patcher, requirement scoring
@@ -111,7 +111,7 @@ All endpoints are under `/api`. Every one requires a session cookie, except `/ap
 | `POST`             | `/api/auth/sign-in/{email-otp,social}`                                | Sign in with a code, or start Google sign-in (public)              |
 | `GET`              | `/api/auth/callback/google`                                           | Return from Google (public)                                        |
 | `POST`             | `/api/auth/sign-out`                                                  | End the session                                                    |
-| `GET` / `PUT`      | `/api/admin/settings`                                                 | Provider keys (masked), app budget and default limit (admin)       |
+| `GET` / `PUT`      | `/api/admin/settings`                                                 | App budget and default user limit (admin)                          |
 | `GET` / `POST`     | `/api/admin/invites`                                                  | List people with their spend, or invite an email (admin)           |
 | `PATCH` / `DELETE` | `/api/admin/invites/:id`                                              | Change a role or limit, or remove access (admin)                   |
 | `POST`             | `/api/admin/invites/:id/email`                                        | Send the invite email again (admin)                                |

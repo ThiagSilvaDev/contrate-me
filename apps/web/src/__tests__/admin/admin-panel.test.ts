@@ -22,11 +22,7 @@ const person = (id: string, status: Invite['status']): Invite => ({
 const settings: AdminSettings = {
   monthlyBudgetUsd: null,
   defaultUserLimitUsd: 5,
-  monthSpentUsd: 0,
-  apiKeys: {
-    deepseek: { source: 'env', masked: null },
-    openai: { source: 'none', masked: null }
-  }
+  monthSpentUsd: 0
 };
 
 const ana = person('ana', 'active');

@@ -17,7 +17,7 @@ import { withAiContext } from '../../services/ai/ai-context.js';
 import { AiService } from '../../services/ai/index.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
 import { AiUsageRecorder } from '../../services/ai-usage-recorder.js';
-import { createTestDatabase, testConfig, type TestDatabaseHandle } from '../test-helpers.js';
+import { createTestDatabase, type TestDatabaseHandle } from '../test-helpers.js';
 import { completion, mockJobAnalysis } from './ai-fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
@@ -76,7 +76,7 @@ describe('AiBudgetGuard', () => {
   it('passes silently under 80%, warns at 80%, and throws 402 BUDGET_EXCEEDED at 100%', async () => {
     const now = () => new Date('2026-12-19T12:00:00.000Z');
     const onWarning = vi.fn();
-    await updateAdminSettings(dbHandle.db, testConfig(), { monthlyBudgetUsd: 1 });
+    await updateAdminSettings(dbHandle.db, { monthlyBudgetUsd: 1 });
     // Previous month spend must not count against December.
     await seedSpend(5_000_000, '2026-11-28T10:00:00.000Z');
     await seedSpend(500_000);
@@ -135,7 +135,7 @@ describe('AiBudgetGuard', () => {
     };
 
     it('counts each call before the next one, however close together they are', async () => {
-      await updateAdminSettings(dbHandle.db, testConfig(), { monthlyBudgetUsd: 1 });
+      await updateAdminSettings(dbHandle.db, { monthlyBudgetUsd: 1 });
       const create = vi.fn(answerAfter(0));
       // The answer does not wait for its cost to be stored.
       const { analyze } = limitedService(create, async (...row) => {
@@ -152,7 +152,7 @@ describe('AiBudgetGuard', () => {
     });
 
     it('lets calls made all at once pass the cap by no more than the ones already running', async () => {
-      await updateAdminSettings(dbHandle.db, testConfig(), { monthlyBudgetUsd: 1 });
+      await updateAdminSettings(dbHandle.db, { monthlyBudgetUsd: 1 });
       const create = vi.fn(answerAfter(20));
       const { analyze } = limitedService(create);
       const results = await Promise.allSettled(Array.from({ length: 30 }, () => analyze()));
@@ -232,7 +232,7 @@ describe('AiBudgetGuard', () => {
     });
 
     it('also blocks everyone at the app-wide budget, whatever their own limit', async () => {
-      await updateAdminSettings(dbHandle.db, testConfig(), { monthlyBudgetUsd: 2 });
+      await updateAdminSettings(dbHandle.db, { monthlyBudgetUsd: 2 });
       await seedSpend(1_700_000);
       const guard = new AiBudgetGuard({ db: dbHandle.db, now });
       expect(await guard.check(GUEST)).toMatchObject({ scope: 'app', warning: true });
