@@ -160,14 +160,14 @@
     <header class={compact ? 'space-y-0.5' : 'space-y-1'}>
       {#if data.basics.fullName.trim()}
         {#snippet nameBlock()}
-          <h3
+          <h2
             class={[
               'text-foreground font-bold tracking-tight',
               compact ? 'text-[17px] leading-snug' : 'text-[19px] leading-snug'
             ]}
           >
             {data.basics.fullName}
-          </h3>
+          </h2>
         {/snippet}
         {@render nameBlock()}
       {/if}
@@ -196,14 +196,14 @@
 
     {#each visibleSections as sectionKey (sectionKey)}
       <section class={compact ? 'mt-2.5' : 'mt-3.5'} data-preview-section={sectionKey}>
-        <h4
+        <h3
           class={[
             'border-border/80 text-foreground border-b pb-0.5 font-bold',
             compact ? 'mb-1 text-[12.5px]' : 'mb-1.5 text-[13.5px]'
           ]}
         >
           {RESUME_SECTION_LABELS[sectionKey]}
-        </h4>
+        </h3>
 
         {#if sectionKey === 'summary'}
           {#snippet summaryBlock()}

@@ -119,6 +119,10 @@ class AppStateStore {
     this.healthRequest = request;
     try {
       return await request;
+    } catch (err) {
+      // No answer says nothing about the database or the PDF export: the status is unknown.
+      if (revision === this.healthRevision) this.health = null;
+      throw err;
     } finally {
       if (this.healthRequest === request) this.healthRequest = null;
     }
@@ -126,20 +130,7 @@ class AppStateStore {
 
   async refresh(): Promise<void> {
     this.checkingSetup = true;
-    const healthRevision = this.healthRevision;
-    const [healthRes] = await Promise.allSettled([
-      this.loadHealth(),
-      this.loadSettings(),
-      this.loadProfile()
-    ]);
-
-    if (healthRes.status === 'rejected' && healthRevision === this.healthRevision) {
-      this.health = {
-        ok: false,
-        database: { ok: false },
-        pdfExport: { ok: false }
-      };
-    }
+    await Promise.allSettled([this.loadHealth(), this.loadSettings(), this.loadProfile()]);
     this.checkingSetup = false;
   }
 

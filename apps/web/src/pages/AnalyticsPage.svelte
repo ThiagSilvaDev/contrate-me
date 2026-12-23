@@ -7,7 +7,7 @@
     MessageSquareReply,
     ChartNoAxesCombined,
     CircleCheck,
-    FilePlusCorner
+    Plus
   } from '@lucide/svelte';
   import { applicationStage, type ApplicationAnalytics } from '@contrate-me/shared';
   import ApplicationFunnel from '../features/analytics/ApplicationFunnel.svelte';
@@ -15,16 +15,14 @@
   import ApplicationInsights from '../features/analytics/ApplicationInsights.svelte';
   import { computeAnalyticsMetrics } from '../features/analytics/analytics-metrics.js';
   import { getMatchBadgeClass } from '../features/applications/history/application-status.js';
-  import {
-    getMatchPresentation,
-    STAGE_PRESENTATION
-  } from '../features/applications/presentation.js';
+  import { STAGE_PRESENTATION } from '../features/applications/presentation.js';
   import { api } from '../lib/api/index.js';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
+  import * as Empty from '$lib/components/ui/empty/index.js';
   import { router } from '../lib/router.svelte.js';
 
   let data = $state<ApplicationAnalytics | null>(null);
@@ -42,8 +40,6 @@
     hint: string;
     detail?: string;
     icon: typeof ChartColumn;
-    color: string;
-    iconBg: string;
   };
 
   const kpis: Kpi[] = $derived([
@@ -54,9 +50,7 @@
         ? `${responses.responded} de ${responses.submitted} enviadas`
         : 'Registre o primeiro envio em Candidaturas',
       detail: responses.awaiting ? `${responses.awaiting} aguardando resposta` : undefined,
-      icon: MessageSquareReply,
-      color: 'text-info',
-      iconBg: 'bg-info/12 text-info ring-1 ring-info/25'
+      icon: MessageSquareReply
     },
     {
       label: 'Taxa de entrevista',
@@ -64,9 +58,7 @@
       hint: outcomes.submitted
         ? `${outcomes.interviews} de ${outcomes.submitted} enviadas`
         : 'Registre o primeiro envio em Candidaturas',
-      icon: CircleCheck,
-      color: 'text-success',
-      iconBg: 'bg-success/12 text-success ring-1 ring-success/25'
+      icon: CircleCheck
     },
     {
       label: 'Aderência média',
@@ -76,15 +68,7 @@
         .filter(({ count }) => count > 0)
         .map(({ label, count }) => `${count} ${label.toLocaleLowerCase('pt-BR')}`)
         .join(' · '),
-      icon: ChartNoAxesCombined,
-      color:
-        metrics.summary.avgMatch === null
-          ? 'text-muted-foreground'
-          : getMatchPresentation(metrics.summary.avgMatch).tone.text,
-      iconBg:
-        metrics.summary.avgMatch === null
-          ? 'bg-muted text-muted-foreground ring-1 ring-border'
-          : getMatchPresentation(metrics.summary.avgMatch).tone.iconBg
+      icon: ChartNoAxesCombined
     }
   ]);
 
@@ -108,14 +92,7 @@
     <PageHeader
       title="Desempenho"
       description="Compare a aderência das vagas, os requisitos e os resultados das suas candidaturas."
-    >
-      {#snippet actions()}
-        <Button onclick={() => router.navigate('/applications/new')} class="rounded-xl px-4 py-2.5">
-          <FilePlusCorner class="size-4" aria-hidden="true" />
-          Nova Candidatura
-        </Button>
-      {/snippet}
-    </PageHeader>
+    />
 
     <div class="@container">
       <div
@@ -146,49 +123,39 @@
             onRetry={load}
           />
         {:else if !data || data.applications.length === 0}
-          <Card.Root class="col-span-full rounded-2xl border-dashed py-14">
-            <Card.Content class="flex flex-col items-center justify-center px-6 text-center">
-              <div
-                class="bg-primary/10 text-primary mb-4 flex h-12 w-12 items-center justify-center rounded-2xl"
-              >
-                <ChartColumn class="h-6 w-6" aria-hidden="true" />
-              </div>
-              <h2 class="text-foreground text-base font-semibold">
-                Ainda não há dados para análise
-              </h2>
-              <p class="text-muted-foreground mt-1 max-w-md text-sm">
+          <Empty.Root class="border-border bg-card col-span-full border border-dashed py-14">
+            <Empty.Header>
+              <Empty.Media variant="icon"><ChartColumn aria-hidden="true" /></Empty.Media>
+              <Empty.Title><h2>Ainda não há dados para análise</h2></Empty.Title>
+              <Empty.Description>
                 Crie sua primeira candidatura para acompanhar requisitos, aderência e atividade.
-              </p>
-              <Button
-                onclick={() => router.navigate('/applications/new')}
-                class="mt-5 rounded-xl px-4 py-2.5"
-              >
-                <FilePlusCorner class="size-4" aria-hidden="true" />
+              </Empty.Description>
+            </Empty.Header>
+            <Empty.Content>
+              <Button onclick={() => router.navigate('/applications/new')} size="lg" class="px-4">
+                <Plus aria-hidden="true" />
                 Criar primeira candidatura
               </Button>
-            </Card.Content>
-          </Card.Root>
+            </Empty.Content>
+          </Empty.Root>
         {:else}
           <ApplicationFunnel items={data.applications} />
 
           <dl aria-label="Resumo de métricas" class="col-span-full grid grid-cols-subgrid gap-4">
             {#each kpis as kpi (kpi.label)}
               {@const Icon = kpi.icon}
-              <Card.Root
-                class="min-w-0 gap-2 px-(--card-spacing) shadow-xs @2xl:col-span-2 @5xl:col-span-4"
-              >
+              <Card.Root class="min-w-0 gap-2 px-(--card-spacing) @2xl:col-span-2 @5xl:col-span-4">
                 <dt class="text-muted-foreground flex items-center gap-2.5 text-xs font-medium">
-                  <span class={['grid size-8 shrink-0 place-items-center rounded-lg', kpi.iconBg]}>
+                  <span
+                    class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"
+                  >
                     <Icon class="size-4" aria-hidden="true" />
                   </span>
                   {kpi.label}
                 </dt>
                 <dd>
                   <span
-                    class={[
-                      'font-display block text-3xl font-bold tracking-tight tabular-nums',
-                      kpi.color
-                    ]}
+                    class="font-display text-foreground block text-3xl font-bold tracking-tight"
                   >
                     {kpi.value}
                   </span>
@@ -203,13 +170,11 @@
 
           <ApplicationInsights {data} />
 
-          <Card.Root class="min-w-0 shadow-xs @2xl:col-span-3 @5xl:col-span-6">
+          <Card.Root class="min-w-0 @2xl:col-span-3 @5xl:col-span-6">
             <Card.Header>
-              <h2 class="font-display text-base font-bold tracking-[-0.015em]">
-                Maiores aderências
-              </h2>
+              <h2 class="section-title">Maiores aderências</h2>
               <p class="text-muted-foreground text-xs">
-                Top candidaturas avaliadas pela IA com maior pontuação de aderência.
+                As vagas que mais combinam com o seu perfil.
               </p>
             </Card.Header>
             <Card.Content>

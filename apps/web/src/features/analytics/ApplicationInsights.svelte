@@ -81,7 +81,7 @@
 
 <Card.Root class="min-w-0 @2xl:col-span-3 @5xl:col-span-6">
   <Card.Header>
-    <h2 class="text-base font-semibold">Requisitos sem evidência suficiente</h2>
+    <h2 class="section-title">Requisitos sem evidência suficiente</h2>
     <p class="text-muted-foreground text-xs">
       {showOneOffRequirements
         ? 'Inclui lacunas em requisitos avaliados em uma única vaga.'
@@ -98,7 +98,7 @@
     <Tabs.Root bind:value={requirementTab}>
       <Tabs.List aria-label="Evidência dos requisitos">
         {#each requirementGroups as group (group.id)}
-          <Tabs.Trigger value={group.id}>
+          <Tabs.Trigger value={group.id} class="text-muted-foreground">
             {group.title}
             {#if group.rows.length}
               <span class="text-muted-foreground text-xs tabular-nums">{group.rows.length}</span>
@@ -149,7 +149,7 @@
 
 <Card.Root class="min-w-0 @2xl:col-span-3 @5xl:col-span-6">
   <Card.Header>
-    <h2 class="text-base font-semibold">Aderência por senioridade</h2>
+    <h2 class="section-title">Aderência por senioridade</h2>
     <p class="text-muted-foreground text-xs">Média das vagas avaliadas em cada nível</p>
   </Card.Header>
   <Card.Content>
@@ -161,7 +161,7 @@
             <div class="mb-1 flex items-baseline justify-between gap-2 text-sm">
               <span class="wrap-break-word">{group.label}</span>
               <span class="text-muted-foreground shrink-0 text-xs tabular-nums">
-                <strong class={['font-semibold', tone.text]}>{group.average}%</strong>
+                <strong class="text-foreground font-semibold">{group.average}%</strong>
                 · {group.scored}
                 {group.scored === 1 ? 'vaga' : 'vagas'}
               </span>
@@ -183,7 +183,7 @@
 
 <Card.Root class="min-w-0 @2xl:col-span-3 @5xl:col-span-6">
   <Card.Header>
-    <h2 class="text-base font-semibold">Atividade semanal</h2>
+    <h2 class="section-title">Atividade semanal</h2>
     <p class="text-muted-foreground text-xs">Vagas adicionadas e enviadas nas últimas 8 semanas</p>
   </Card.Header>
   <Card.Content class="flex flex-1 flex-col gap-4">

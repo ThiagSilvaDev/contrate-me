@@ -39,44 +39,44 @@
     }
   > = {
     experience: {
-      title: 'Nova Experiência Profissional',
-      editTitle: 'Editar Experiência Profissional',
-      submitLabel: 'Adicionar Experiência',
+      title: 'Nova experiência profissional',
+      editTitle: 'Editar experiência profissional',
+      submitLabel: 'Adicionar experiência',
       maxWidthClass: 'max-w-2xl',
       scrollable: true
     },
     project: {
-      title: 'Novo Projeto',
-      editTitle: 'Editar Projeto',
-      submitLabel: 'Adicionar Projeto',
+      title: 'Novo projeto',
+      editTitle: 'Editar projeto',
+      submitLabel: 'Adicionar projeto',
       maxWidthClass: 'max-w-2xl',
       scrollable: true
     },
     education: {
-      title: 'Nova Formação Acadêmica',
-      editTitle: 'Editar Formação Acadêmica',
-      submitLabel: 'Adicionar Formação',
+      title: 'Nova formação acadêmica',
+      editTitle: 'Editar formação acadêmica',
+      submitLabel: 'Adicionar formação',
       maxWidthClass: 'max-w-2xl',
       scrollable: false
     },
     skillCategory: {
-      title: 'Nova Categoria de Habilidades',
-      editTitle: 'Editar Categoria de Habilidades',
-      submitLabel: 'Adicionar Categoria',
+      title: 'Nova categoria de habilidades',
+      editTitle: 'Editar categoria de habilidades',
+      submitLabel: 'Adicionar categoria',
       maxWidthClass: 'max-w-2xl',
       scrollable: false
     },
     language: {
-      title: 'Novo Idioma',
-      editTitle: 'Editar Idioma',
-      submitLabel: 'Adicionar Idioma',
+      title: 'Novo idioma',
+      editTitle: 'Editar idioma',
+      submitLabel: 'Adicionar idioma',
       maxWidthClass: 'max-w-lg',
       scrollable: false
     },
     certification: {
-      title: 'Nova Certificação',
-      editTitle: 'Editar Certificação',
-      submitLabel: 'Adicionar Certificação',
+      title: 'Nova certificação',
+      editTitle: 'Editar certificação',
+      submitLabel: 'Adicionar certificação',
       maxWidthClass: 'max-w-lg',
       scrollable: false
     }
@@ -140,10 +140,10 @@
       <Button size="sm" onclick={onSubmit} disabled={submitting}>
         {#if mode === 'edit'}
           <Save class="size-4" />
-          {submitting ? 'Salvando...' : 'Salvar Alterações'}
+          {submitting ? 'Salvando…' : 'Salvar alterações'}
         {:else}
           <Plus class="size-4" />
-          {submitting ? 'Adicionando...' : config.submitLabel}
+          {submitting ? 'Adicionando…' : config.submitLabel}
         {/if}
       </Button>
     </div>

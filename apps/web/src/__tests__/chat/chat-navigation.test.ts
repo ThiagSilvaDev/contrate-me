@@ -66,7 +66,7 @@ describe('Overview next actions', () => {
     await settle();
 
     [...document.querySelectorAll('button')]
-      .find((item) => item.textContent?.trim() === 'Gerar currículo')!
+      .find((item) => item.textContent?.trim().startsWith('Gerar currículo'))!
       .click();
     await settle();
     expect(navigate).toHaveBeenCalledWith('/applications/app');

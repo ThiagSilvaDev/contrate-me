@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Search, X } from '@lucide/svelte';
+  import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
   import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import SetupChecklist from './SetupChecklist.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
+  import * as Empty from '$lib/components/ui/empty/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
+  import * as Tabs from '$lib/components/ui/tabs/index.js';
   import {
     computeHistoryStats,
     defaultHistoryTab,
@@ -39,27 +40,51 @@
   const tableVariant = $derived(
     statusFilter === 'tracking' || statusFilter === 'closed' ? 'sent' : 'preparation'
   );
-  const EMPTY_TAB_MESSAGES: Record<ApplicationFilterTab, string> = {
-    preparation: 'Nenhum currículo para finalizar.',
-    tracking: 'Nenhuma candidatura enviada em andamento.',
-    closed: 'Nenhuma candidatura encerrada ainda.',
-    attention: 'Nenhuma pendência.'
+  const EMPTY_TABS: Record<ApplicationFilterTab, { title: string; description: string }> = {
+    preparation: {
+      title: 'Nenhum currículo em preparação',
+      description: 'Cole uma vaga para adaptar seu currículo a ela.'
+    },
+    tracking: {
+      title: 'Nenhuma candidatura em acompanhamento',
+      description: 'Ao marcar uma candidatura como enviada, ela passa para esta lista.'
+    },
+    closed: {
+      title: 'Nenhuma candidatura encerrada',
+      description: 'Recusas, desistências e vagas sem retorno ficam guardadas aqui.'
+    },
+    attention: { title: 'Nenhuma pendência', description: 'Nada precisa da sua atenção agora.' }
   };
 
-  const activeClass = 'border-primary bg-primary text-primary-foreground';
-  const idleClass = 'border-border bg-card text-muted-foreground hover:bg-muted';
-  const filterButtons = $derived([
-    { id: 'preparation' as const, label: `Preparação (${stats.preparation})`, visible: true },
-    { id: 'tracking' as const, label: `Em acompanhamento (${stats.tracking})`, visible: true },
-    { id: 'closed' as const, label: `Encerradas (${stats.closed})`, visible: true },
-    {
-      id: 'attention' as const,
-      label: `Pendências (${stats.attention})`,
-      activeClass: 'border-warning bg-warning text-warning-foreground',
-      idleClass: 'border-warning/25 bg-warning/10 text-warning hover:bg-warning/15',
-      visible: stats.attention > 0
-    }
-  ]);
+  const tabs = $derived(
+    [
+      { id: 'preparation' as const, label: 'Preparação', count: stats.preparation },
+      { id: 'tracking' as const, label: 'Em acompanhamento', count: stats.tracking },
+      { id: 'closed' as const, label: 'Encerradas', count: stats.closed },
+      { id: 'attention' as const, label: 'Pendências', count: stats.attention }
+    ].filter(({ id, count }) => id !== 'attention' || count > 0 || statusFilter === 'attention')
+  );
+  /** Other lists where the search has results, so an empty tab is not a dead end. */
+  const matchesElsewhere = $derived(
+    searchQuery.trim() && !filteredItems.length
+      ? tabs
+          .filter(({ id }) => id !== statusFilter && id !== 'attention')
+          .map((other) => ({
+            ...other,
+            count: filterApplications(items, other.id, searchQuery).length
+          }))
+          .filter(({ count }) => count > 0)
+      : []
+  );
+
+  let tabList = $state<HTMLElement | null>(null);
+
+  // Keep the active tab visible when the list scrolls sideways on narrow screens.
+  $effect(() => {
+    tabList
+      ?.querySelector<HTMLElement>(`[data-value="${statusFilter}"]`)
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
 
   async function load() {
     loading = true;
@@ -114,11 +139,28 @@
     />
   {/if}
 
-  {#if loading}
-    <div class="space-y-3" aria-busy="true" aria-label="Carregando candidaturas">
-      {#each [1, 2, 3] as skeleton (skeleton)}
-        <Skeleton class="h-24 rounded-2xl" />
-      {/each}
+  {#if loading && !items.length}
+    <div aria-busy="true">
+      <p role="status" class="sr-only">Carregando candidaturas…</p>
+      <div aria-hidden="true">
+        <div class="mb-4 flex flex-wrap justify-between gap-3">
+          <Skeleton class="h-9 w-full rounded-lg sm:max-w-sm" />
+          <Skeleton class="h-9 w-full rounded-lg sm:w-96" />
+        </div>
+        <div class="panel divide-border divide-y">
+          {#each [1, 2, 3, 4] as row (row)}
+            <div class="flex items-center gap-6 px-5 py-3.5">
+              <div class="flex-1 space-y-2">
+                <Skeleton class="h-4 w-2/3 max-w-60" />
+                <Skeleton class="h-3 w-1/3 max-w-32" />
+              </div>
+              <Skeleton class="hidden h-4 w-28 md:block" />
+              <Skeleton class="hidden h-4 w-24 md:block" />
+              <Skeleton class="h-7 w-24" />
+            </div>
+          {/each}
+        </div>
+      </div>
     </div>
   {:else if loadError}
     <ErrorAlert
@@ -136,83 +178,122 @@
       onNavigate={(path) => void router.navigate(path)}
     />
   {:else}
-    <!-- Search & Status Filter Bar -->
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div class="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
-        <Search
-          class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-          aria-hidden="true"
-        />
-        <Input
-          type="search"
-          bind:value={searchQuery}
-          placeholder="Buscar por vaga ou empresa..."
-          aria-label="Buscar candidaturas por cargo ou empresa"
-          class="bg-card h-9 rounded-xl pr-8 pl-9 text-xs"
-        />
-        {#if searchQuery}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            onclick={() => (searchQuery = '')}
-            aria-label="Limpar busca"
-            class="text-muted-foreground absolute top-1/2 right-1.5 -translate-y-1/2"
-          >
-            <X class="size-3.5" aria-hidden="true" />
-          </Button>
-        {/if}
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por status">
-        {#each filterButtons as filter (filter.id)}
-          {#if filter.visible}
-            <button
-              type="button"
-              onclick={() => router.navigate(historyPath(filter.id))}
-              aria-pressed={statusFilter === filter.id}
-              class={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-                statusFilter === filter.id
-                  ? (filter.activeClass ?? activeClass)
-                  : (filter.idleClass ?? idleClass)
-              }`}
-            >
-              {filter.label}
-            </button>
-          {/if}
-        {/each}
-      </div>
-    </div>
-
-    {#if filteredItems.length === 0}
-      <Card.Root class="rounded-2xl border-dashed py-10">
-        <Card.Content class="px-6 text-center">
-          {#if searchQuery.trim()}
-            <p class="text-foreground text-sm font-medium">
-              Nenhuma candidatura corresponde à busca nesta aba.
-            </p>
+    <Tabs.Root
+      value={statusFilter}
+      activationMode="manual"
+      onValueChange={(value) => void router.navigate(historyPath(value as HistoryTab))}
+      class="gap-4"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="relative w-full min-w-0 sm:max-w-sm sm:flex-1">
+          <Search
+            class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+            aria-hidden="true"
+          />
+          <!-- Escape and the button clear it; the browser's own "x" would be a second one. -->
+          <Input
+            type="search"
+            bind:value={searchQuery}
+            placeholder="Buscar por vaga ou empresa"
+            aria-label="Buscar candidaturas por vaga ou empresa"
+            class="bg-card h-9 pr-10 pl-9 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {#if searchQuery}
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
               onclick={() => (searchQuery = '')}
-              class="mt-3 rounded-xl"
+              aria-label="Limpar busca"
+              class="text-muted-foreground absolute top-1/2 right-1 -translate-y-1/2 active:-translate-y-1/2!"
             >
-              Limpar busca
+              <X class="size-3.5" aria-hidden="true" />
             </Button>
-          {:else}
-            <p class="text-foreground text-sm font-medium">{EMPTY_TAB_MESSAGES[statusFilter]}</p>
           {/if}
-        </Card.Content>
-      </Card.Root>
-    {:else}
-      <ApplicationsTable
-        variant={tableVariant}
-        caption="Lista de candidaturas"
-        items={filteredItems}
-        onOpen={(id) => router.navigate(`/applications/${id}`)}
-        onDelete={removeItem}
-        onTrack={updateTracking}
-      />
-    {/if}
+        </div>
+
+        <Tabs.List
+          bind:ref={tabList}
+          aria-label="Listas de candidaturas"
+          class="max-w-full [scrollbar-width:none] justify-start overflow-x-auto group-data-horizontal/tabs:h-9 max-sm:w-full [&::-webkit-scrollbar]:hidden"
+        >
+          {#each tabs as item (item.id)}
+            <Tabs.Trigger
+              value={item.id}
+              class={[
+                'px-2.5 max-sm:px-2 max-sm:text-[0.8125rem]',
+                item.id === 'attention'
+                  ? 'text-warning data-active:text-warning'
+                  : 'text-muted-foreground'
+              ]}
+            >
+              {#if item.id === 'attention'}
+                <TriangleAlert class="size-3.5" aria-hidden="true" />
+              {/if}
+              {item.label}
+              <span class="text-xs font-semibold tabular-nums">{item.count}</span>
+            </Tabs.Trigger>
+          {/each}
+        </Tabs.List>
+      </div>
+
+      <p class="sr-only" role="status">
+        {#if searchQuery.trim()}
+          {filteredItems.length === 1
+            ? '1 candidatura encontrada'
+            : `${filteredItems.length} candidaturas encontradas`}
+        {/if}
+      </p>
+
+      <Tabs.Content value={statusFilter}>
+        {#if filteredItems.length === 0}
+          <Empty.Root class="border-border bg-card border border-dashed py-12">
+            <Empty.Header>
+              {#if searchQuery.trim()}
+                <Empty.Media variant="icon"><SearchX aria-hidden="true" /></Empty.Media>
+                <Empty.Title>Nada encontrado nesta lista</Empty.Title>
+                <Empty.Description>
+                  {matchesElsewhere.length
+                    ? `“${searchQuery.trim()}” aparece em outra lista.`
+                    : `Nenhuma candidatura corresponde a “${searchQuery.trim()}”.`}
+                </Empty.Description>
+              {:else}
+                <Empty.Title>{EMPTY_TABS[statusFilter].title}</Empty.Title>
+                <Empty.Description>{EMPTY_TABS[statusFilter].description}</Empty.Description>
+              {/if}
+            </Empty.Header>
+            <Empty.Content class="flex-row flex-wrap justify-center">
+              {#if searchQuery.trim()}
+                {#each matchesElsewhere as other (other.id)}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={() => router.navigate(historyPath(other.id))}
+                  >
+                    Ver em {other.label} ({other.count})
+                  </Button>
+                {/each}
+                <Button variant="ghost" size="sm" onclick={() => (searchQuery = '')}>
+                  Limpar busca
+                </Button>
+              {:else if statusFilter === 'preparation'}
+                <Button size="sm" onclick={() => router.navigate('/applications/new')}>
+                  <Plus aria-hidden="true" />
+                  Nova candidatura
+                </Button>
+              {/if}
+            </Empty.Content>
+          </Empty.Root>
+        {:else}
+          <ApplicationsTable
+            variant={tableVariant}
+            caption="Lista de candidaturas"
+            items={filteredItems}
+            onOpen={(id) => router.navigate(`/applications/${id}`)}
+            onDelete={removeItem}
+            onTrack={updateTracking}
+          />
+        {/if}
+      </Tabs.Content>
+    </Tabs.Root>
   {/if}
 </section>

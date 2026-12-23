@@ -35,7 +35,7 @@
         bind:value={draft.degree}
         class="border-input bg-card text-card-foreground h-9 w-full rounded-xl border px-2.5 text-sm"
       >
-        <option value="" disabled>Selecione o tipo de diploma...</option>
+        <option value="" disabled>Selecione o tipo de diploma</option>
         {#if hasLegacyDegree}
           <option value={draft.degree}>{draft.degree}</option>
         {/if}

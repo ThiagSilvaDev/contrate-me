@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import {
     Briefcase,
     ChartColumn,
@@ -68,7 +69,7 @@
     },
     {
       id: 'profile' as const,
-      label: 'Meu currículo base',
+      label: 'Perfil mestre',
       path: '/profile',
       icon: UserRound,
       active: router.current.name === 'profile'
@@ -119,7 +120,13 @@
 
   async function goTo(path: string) {
     const navigated = await (onNavigate ? onNavigate(path) : router.navigate(path));
-    if (navigated) sidebar.setOpenMobile(false);
+    if (!navigated || !sidebar.openMobile) return;
+    sidebar.setOpenMobile(false);
+    // The closing menu gives the focus back to its button: take it to the page that opened.
+    await tick();
+    if (!document.activeElement?.closest('[role="dialog"]')) {
+      document.querySelector('main')?.focus({ preventScroll: true });
+    }
   }
 
   function toggleTheme() {
@@ -131,7 +138,7 @@
   {@const Icon = item.icon}
   {@const subItems =
     item.id === 'history' ? historySubItems : item.id === 'profile' ? profileSubItems : null}
-  {@const subLabel = item.id === 'history' ? 'Listas de candidaturas' : 'Seções do currículo base'}
+  {@const subLabel = item.id === 'history' ? 'Listas de candidaturas' : 'Seções do Perfil mestre'}
   {@const trailingIndicator =
     item.id === 'history' && pendingCount > 0
       ? {
@@ -176,7 +183,6 @@
     <button
       type="button"
       onclick={() => goTo('/')}
-      aria-label="Contrate-me, ir para o Início"
       class="hover:bg-sidebar-accent/70 -ml-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors duration-150 ease-out"
     >
       <img
@@ -195,6 +201,7 @@
         >
           Currículos sob medida
         </span>
+        <span class="sr-only">Ir para o Início</span>
       </span>
     </button>
 

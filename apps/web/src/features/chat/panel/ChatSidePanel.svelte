@@ -181,6 +181,7 @@
     <div class="flex items-center gap-0.5">
       {#if application.hasDocx}
         <a
+          data-slot="button"
           class={buttonVariants({
             size: 'sm',
             variant: 'ghost',
@@ -196,6 +197,7 @@
       {/if}
       {#if application.hasPdf}
         <a
+          data-slot="button"
           class={buttonVariants({
             size: 'sm',
             variant: 'ghost',
@@ -229,7 +231,7 @@
       size="sm"
       variant="ghost"
       class="h-7 gap-1 px-1.5 text-xs @xl:px-2"
-      aria-label="Escolher o que aparece no currículo"
+      aria-label="Itens: escolher o que aparece no currículo"
       title="Escolher o que aparece no currículo"
       disabled={running}
       onclick={() => (itemsOpen = true)}
@@ -250,9 +252,9 @@
 >
   <div class={cn('border-border shrink-0 border-b px-3 py-2', inSheet && 'pr-11')}>
     <Tabs.List class="w-full">
-      <Tabs.Trigger value="resume">Currículo</Tabs.Trigger>
-      <Tabs.Trigger value="job">Vaga</Tabs.Trigger>
-      <Tabs.Trigger value="history">
+      <Tabs.Trigger value="resume" class="text-muted-foreground">Currículo</Tabs.Trigger>
+      <Tabs.Trigger value="job" class="text-muted-foreground">Vaga</Tabs.Trigger>
+      <Tabs.Trigger value="history" class="text-muted-foreground">
         Histórico
         {#if checkpoints.length}
           <span class="text-muted-foreground ml-1 text-xs tabular-nums">{checkpoints.length}</span>

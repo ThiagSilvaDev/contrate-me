@@ -36,12 +36,13 @@
   --muted-foreground: #52525b;
   --accent: #e3f3f0;
   --accent-foreground: #115e59;
-  --highlight: #c2410c;
+  --highlight: #b43c0b;
   --highlight-foreground: #ffffff;
   --destructive: var(--danger);
   --destructive-foreground: var(--danger-foreground);
   --border: #e4e4e7;
-  --input: #d4d4d8;
+  /* 3:1 on cards and on the page, so a field's edge is visible (WCAG 1.4.11). */
+  --input: #8a8a93;
   --ring: var(--primary);
   --sidebar: #18181b;
   --sidebar-foreground: #f4f4f5;
@@ -51,8 +52,9 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #2e2e33;
   --sidebar-ring: var(--sidebar-primary);
-  --success: #15803d;
-  --warning: #b45309;
+  /* Dark enough to read (4.5:1) as text on their own 12% tint, as the badges use them. */
+  --success: #137336;
+  --warning: #a34a07;
   --danger: #be123c;
   --info: #0369a1;
   --success-foreground: #ffffff;
@@ -81,7 +83,7 @@
   --destructive: var(--danger);
   --destructive-foreground: var(--danger-foreground);
   --border: #2e2e33;
-  --input: #3a3a40;
+  --input: #6b6b75;
   --ring: var(--primary);
   --sidebar: #111113;
   --sidebar-foreground: #e4e4e7;
@@ -150,6 +152,11 @@
   @apply border-border bg-card text-card-foreground rounded-xl border;
 }
 
+/* The one heading style for a section or card inside a page. */
+@utility section-title {
+  @apply font-display text-foreground text-base font-bold tracking-[-0.015em];
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -182,6 +189,42 @@
   :where(button, a, input, textarea, select, [tabindex]):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+
+  /* Dark buttons and tabs borrow the field's border; their text already marks them, so it stays quiet. */
+  .dark :is([data-slot='button'], [data-slot='tabs-trigger']) {
+    --input: #3a3a40;
+  }
+
+  /*
+   * Fingers need more room than a mouse: controls grow to 40px on touch screens. In the base
+   * layer, so a component can still set its own `min-h-*` or `min-w-*`.
+   */
+  @media (pointer: coarse) {
+    [data-slot='button'],
+    [data-slot='dialog-close'],
+    [data-slot='sheet-close'],
+    :is(button, a)[data-slot='tooltip-trigger'],
+    [data-slot='dropdown-menu-trigger'] {
+      min-width: 2.5rem;
+      min-height: 2.5rem;
+    }
+
+    [data-slot='input'],
+    [data-slot='select-trigger'],
+    [data-slot='select-item'],
+    [data-slot='toggle-group-item'],
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='sidebar-menu-button'],
+    [data-slot='sidebar-menu-sub-button'],
+    [data-slot='tabs-trigger'] {
+      min-height: 2.5rem;
+    }
+
+    [data-slot='tabs-list'] {
+      min-height: 2.875rem;
+    }
   }
 }
 

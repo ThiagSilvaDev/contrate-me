@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
-  import type { Snippet } from 'svelte';
-  import { CodeXml, GripVertical, Plus, X } from '@lucide/svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { ArrowLeft, ArrowRight, CodeXml, GripVertical, Plus, X } from '@lucide/svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { MAX_SKILL_LENGTH, normalizeLookupKey, type SkillCategory } from '@contrate-me/shared';
 
@@ -23,6 +24,10 @@
   let error = $state('');
   let draggedIndex = $state<number | null>(null);
   let dragOverIndex = $state<number | null>(null);
+  /** The skill whose arrows are showing: moving without dragging, by click or keyboard. */
+  let movingIndex = $state<number | null>(null);
+  let moveNotice = $state('');
+  let list = $state<HTMLUListElement | null>(null);
   const inputId = $props.id();
 
   const selectedKeys = $derived(new Set(skills.map(normalizeLookupKey)));
@@ -62,6 +67,7 @@
       }
     }
     skills = [...skills, ...additions];
+    movingIndex = null;
     pastedConflicts = conflicts;
     draft = '';
     input?.focus();
@@ -76,6 +82,7 @@
 
   function removeSkill(index: number) {
     skills = skills.filter((_, itemIndex) => itemIndex !== index);
+    movingIndex = null;
   }
 
   function moveSkill(fromIndex: number, toIndex: number) {
@@ -94,7 +101,28 @@
     skills = next;
   }
 
+  function toggleMoving(index: number) {
+    movingIndex = movingIndex === index ? null : index;
+  }
+
+  async function moveChosen(step: -1 | 1) {
+    if (movingIndex === null) return;
+    const target = movingIndex + step;
+    if (target < 0 || target >= skills.length) return;
+    moveSkill(movingIndex, target);
+    movingIndex = target;
+    moveNotice = `${skills[target]}: posição ${target + 1} de ${skills.length}`;
+    // The chip is drawn again in its new place: keep the keyboard on the same arrow.
+    await tick();
+    const arrows = list?.children[target]?.querySelectorAll<HTMLButtonElement>('[data-move]') ?? [];
+    const same = [...arrows].find(
+      (arrow) => arrow.dataset.move === (step < 0 ? 'before' : 'after') && !arrow.disabled
+    );
+    (same ?? [...arrows].find((arrow) => !arrow.disabled))?.focus();
+  }
+
   function handleDragStart(event: DragEvent, index: number) {
+    movingIndex = null;
     draggedIndex = index;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
@@ -158,15 +186,14 @@
           }}
           class="min-w-0 flex-1"
         />
-        <button
-          type="button"
+        <Button
+          variant="outline"
           onclick={() => addSkills([draft])}
           disabled={!draftKey || Boolean(draftConflict)}
-          class="border-primary/25 bg-primary/10 text-primary hover:bg-primary/15 inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-40"
         >
-          <Plus class="size-3.5" aria-hidden="true" />
+          <Plus aria-hidden="true" />
           Adicionar
-        </button>
+        </Button>
       </div>
     </div>
   </div>
@@ -181,7 +208,7 @@
 
   {#if skills.length}
     <div class="space-y-1.5">
-      <ul class="flex flex-wrap gap-1.5" aria-label="Habilidades da categoria">
+      <ul bind:this={list} class="flex flex-wrap gap-1.5" aria-label="Habilidades da categoria">
         {#each skills as skill, index (`${skill}-${index}`)}
           <li
             draggable={skills.length > 1}
@@ -189,33 +216,72 @@
             ondragover={(event) => handleDragOver(event, index)}
             ondrop={(event) => handleDrop(event, index)}
             ondragend={handleDragEnd}
-            class={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-xs transition ${
+            class={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-xs transition ${
               draggedIndex === index
                 ? 'border-primary/25 bg-primary/10 text-primary opacity-50'
-                : dragOverIndex === index
+                : dragOverIndex === index || movingIndex === index
                   ? 'border-primary bg-primary/10 text-primary ring-primary ring-1'
                   : 'border-border bg-muted text-muted-foreground'
             } ${skills.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
           >
             {#if skills.length > 1}
-              <GripVertical class="text-muted-foreground size-3 shrink-0" aria-hidden="true" />
+              <!-- Not a real button: Firefox does not start a drag from one. -->
+              <span
+                role="button"
+                tabindex="0"
+                onclick={() => toggleMoving(index)}
+                onkeydown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  toggleMoving(index);
+                }}
+                aria-pressed={movingIndex === index}
+                aria-label={`Mover habilidade ${skill}`}
+                title="Arraste ou clique para mover"
+                class="hover:bg-foreground/10 -ml-1 grid size-6 shrink-0 place-items-center rounded"
+              >
+                <GripVertical class="size-3.5" aria-hidden="true" />
+              </span>
             {/if}
-            <span class="break-all">{skill}</span>
+            <span class="text-foreground break-all">{skill}</span>
+            {#if movingIndex === index}
+              <button
+                type="button"
+                data-move="before"
+                onclick={() => void moveChosen(-1)}
+                disabled={index === 0}
+                aria-label={`Mover ${skill} para antes`}
+                class="hover:bg-primary/15 text-primary grid size-6 shrink-0 place-items-center rounded disabled:opacity-40"
+              >
+                <ArrowLeft class="size-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-move="after"
+                onclick={() => void moveChosen(1)}
+                disabled={index === skills.length - 1}
+                aria-label={`Mover ${skill} para depois`}
+                class="hover:bg-primary/15 text-primary grid size-6 shrink-0 place-items-center rounded disabled:opacity-40"
+              >
+                <ArrowRight class="size-3.5" aria-hidden="true" />
+              </button>
+            {/if}
             <button
               type="button"
               onclick={() => removeSkill(index)}
               aria-label={`Remover habilidade ${skill}`}
-              class="hover:bg-danger/15 hover:text-danger rounded p-0.5"
+              class="hover:bg-danger/15 hover:text-danger -mr-1 grid size-6 shrink-0 place-items-center rounded"
             >
-              <X class="size-3" aria-hidden="true" />
+              <X class="size-3.5" aria-hidden="true" />
             </button>
           </li>
         {/each}
       </ul>
       {#if skills.length > 1}
-        <p class="text-muted-foreground text-[11px]">
-          Arraste as habilidades para definir a ordem de exibição.
+        <p class="text-muted-foreground text-xs">
+          Para mudar a ordem, arraste ou clique na alça de uma habilidade e use as setas.
         </p>
+        <p class="sr-only" role="status">{moveNotice}</p>
       {/if}
     </div>
   {/if}

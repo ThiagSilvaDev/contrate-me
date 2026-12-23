@@ -20,7 +20,7 @@
 <li class="flex min-w-0 flex-col gap-3 py-5 first:pt-0 last:pb-0">
   <div class="flex items-start justify-between gap-2">
     <div class="min-w-0 space-y-0.5">
-      <h4 class="text-foreground text-sm font-semibold wrap-break-word">{title}</h4>
+      <h3 class="text-foreground text-sm font-semibold wrap-break-word">{title}</h3>
       {#if subtitle}
         <p class="text-muted-foreground text-xs wrap-break-word">{subtitle}</p>
       {/if}

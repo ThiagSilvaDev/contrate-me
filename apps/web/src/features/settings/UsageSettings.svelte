@@ -160,8 +160,9 @@
               <Table.Row>
                 <Table.Head>Modelo</Table.Head>
                 <Table.Head class="text-right">Chamadas</Table.Head>
-                <Table.Head class="text-right">Falhas</Table.Head>
-                <Table.Head class="text-right">Tokens</Table.Head>
+                <!-- Phones keep what fits: the totals above already show failures and tokens. -->
+                <Table.Head class="text-right max-sm:hidden">Falhas</Table.Head>
+                <Table.Head class="text-right max-sm:hidden">Tokens</Table.Head>
                 <Table.Head class="text-right">Custo est.</Table.Head>
               </Table.Row>
             </Table.Header>
@@ -170,10 +171,10 @@
                 <Table.Row>
                   <Table.Cell class="font-medium">{modelDisplayName(row.key)}</Table.Cell>
                   <Table.Cell class="text-right tabular-nums">{formatNumber(row.calls)}</Table.Cell>
-                  <Table.Cell class="text-right tabular-nums">
+                  <Table.Cell class="text-right tabular-nums max-sm:hidden">
                     {formatNumber(row.failedCalls)}
                   </Table.Cell>
-                  <Table.Cell class="text-muted-foreground text-right tabular-nums">
+                  <Table.Cell class="text-muted-foreground text-right tabular-nums max-sm:hidden">
                     {formatNumber(row.promptTokens + row.completionTokens)}
                   </Table.Cell>
                   <Table.Cell class="text-right font-medium tabular-nums">

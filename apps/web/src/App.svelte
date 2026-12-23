@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import MobileHeader from './layout/MobileHeader.svelte';
   import Sidebar from './layout/Sidebar.svelte';
   import ConfirmDialog from '$lib/components/composed/ConfirmDialog.svelte';
@@ -10,6 +10,7 @@
   import { session } from './lib/session.svelte.js';
   import { router, type RouteMatch } from './lib/router.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
+  import { pageTitle } from './lib/page-title.js';
   import PageLoading from './layout/PageLoading.svelte';
 
   // Each page is its own chunk, fetched the first time its route opens.
@@ -93,6 +94,23 @@
     }
   });
 
+  // The chat sets its own title, and keeps it while the settings are open over it.
+  $effect(() => {
+    const title = pageTitle(shownRoute) && pageTitle(isSettingsOpen ? router.current : shownRoute);
+    if (title) document.title = title;
+  });
+
+  /** The page the keyboard was last taken to. */
+  let focusedPage = untrack(() => backgroundPage);
+
+  // Opening another page puts the keyboard and the screen reader at its start, unless the
+  // page has already placed the focus itself. The first page keeps the browser's own start.
+  $effect(() => {
+    if (backgroundPage === focusedPage) return;
+    focusedPage = backgroundPage;
+    if (!main?.contains(document.activeElement)) main?.focus({ preventScroll: true });
+  });
+
   const showSidebar = $derived(
     shownRoute.name !== 'new-application' && shownRoute.name !== 'application'
   );
@@ -105,6 +123,16 @@
 
 <SidebarUi.Provider class="bg-background text-foreground h-full min-h-0 overflow-hidden">
   {#if showSidebar}
+    <a
+      href="#conteudo"
+      class="bg-primary text-primary-foreground sr-only z-50 rounded-lg text-sm font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-4 focus:py-2"
+      onclick={(event) => {
+        event.preventDefault();
+        main?.focus();
+      }}
+    >
+      Pular para o conteúdo
+    </a>
     <Sidebar onNavigate={navigate} />
   {/if}
 
@@ -113,7 +141,12 @@
       <MobileHeader onNavigate={navigate} />
     {/if}
 
-    <main bind:this={main} class="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <main
+      bind:this={main}
+      id="conteudo"
+      tabindex="-1"
+      class="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:outline-none"
+    >
       {#if backgroundPage && !backgroundPage.component}
         <PageLoading failed={backgroundPage.failed} />
       {:else if shownRoute.name === 'overview' && pages.overview.component}

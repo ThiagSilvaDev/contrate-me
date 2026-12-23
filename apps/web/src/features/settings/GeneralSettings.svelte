@@ -15,6 +15,7 @@
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { router } from '$lib/router.svelte.js';
+  import { session } from '$lib/session.svelte.js';
   import { themeStore, type ThemePreference } from '$lib/theme.svelte.js';
   import { toast } from '$lib/toast.svelte.js';
 
@@ -67,6 +68,30 @@
       TARGET_PAGE_OPTIONS[0]
   );
 
+  /** `ok` is null while the server has not answered. */
+  const systemParts = $derived([
+    {
+      label: 'Banco de dados',
+      ok: health?.database.ok ?? null,
+      detail:
+        health?.database.ok === false
+          ? 'Não respondeu. Suas alterações podem não ser salvas.'
+          : 'Seu perfil e suas candidaturas.'
+    },
+    {
+      label: 'Exportação em PDF',
+      ok: health?.pdfExport.ok ?? null,
+      detail:
+        health?.pdfExport.ok === false
+          ? session.isAdmin
+            ? 'Instale o LibreOffice Writer no servidor. O Word continua disponível.'
+            : 'O download em Word continua disponível.'
+          : session.isAdmin && health?.pdfExport.version
+            ? health.pdfExport.version
+            : 'Prévia e download dos currículos em PDF.'
+    }
+  ]);
+
   const activeModelSummary = $derived.by(() => {
     if (!settings) return 'Carregando…';
     return settings.defaultModel === 'auto'
@@ -96,13 +121,10 @@
     checkingHealth = true;
     try {
       const h = await appState.loadHealth();
-      toast.success(
-        h.pdfExport.ok
-          ? 'LibreOffice Writer detectado.'
-          : 'Word disponível. O PDF precisa do LibreOffice Writer.'
-      );
+      if (h.ok && h.pdfExport.ok) toast.success('Tudo funcionando.');
+      else toast.error('Há um problema. Veja os detalhes na lista.');
     } catch {
-      toast.error('Não foi possível verificar o ambiente.');
+      toast.error('Não foi possível verificar o sistema.');
     } finally {
       checkingHealth = false;
     }
@@ -206,70 +228,43 @@
     </Button>
   </div>
 
-  <!-- Local infrastructure section -->
+  <!-- What the app depends on, as the server last reported it -->
   <div class="pt-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="text-foreground text-sm font-medium">Infraestrutura local</h3>
+        <h3 class="text-foreground text-sm font-medium">Status do sistema</h3>
         <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
-          Armazenamento e exportação de arquivos neste computador.
+          O que o app usa para guardar seus dados e gerar os arquivos.
         </p>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="rounded-lg"
-        onclick={refreshHealth}
-        disabled={checkingHealth}
-      >
+      <Button variant="outline" size="sm" onclick={refreshHealth} disabled={checkingHealth}>
         <RefreshCw class={`size-3.5 ${checkingHealth ? 'animate-spin' : ''}`} aria-hidden="true" />
-        Verificar agora
+        {checkingHealth ? 'Verificando…' : 'Verificar agora'}
       </Button>
     </div>
 
-    <dl class="divide-border/60 border-border/60 mt-4 divide-y border-t">
-      <div class="flex items-center justify-between gap-4 py-3">
-        <div class="min-w-0">
-          <dt class="text-foreground text-sm font-medium">Banco SQLite</dt>
-          <dd class="text-muted-foreground mt-0.5 font-mono text-xs">WAL Mode + Foreign Keys</dd>
-        </div>
-        <dd
-          class="text-success inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium"
-        >
-          <CircleCheck class="size-4" aria-hidden="true" />
-          Conectado
-        </dd>
-      </div>
-
-      <div class="flex items-center justify-between gap-4 py-3">
-        <div class="min-w-0">
-          <dt class="text-foreground text-sm font-medium">LibreOffice Writer</dt>
-          {#if health?.pdfExport.ok}
-            <dd class="text-muted-foreground mt-0.5 truncate font-mono text-xs">
-              {health.pdfExport.version}
-            </dd>
-          {:else}
-            <dd class="text-warning mt-0.5 text-[0.8125rem]">
-              Instale o LibreOffice Writer para gerar a prévia e baixar em PDF.
-            </dd>
-          {/if}
-        </div>
-        {#if health?.pdfExport.ok}
-          <dd
-            class="text-success inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium"
+    <ul class="divide-border/60 border-border/60 mt-4 divide-y border-t">
+      {#each systemParts as part (part.label)}
+        <li class="flex items-center justify-between gap-4 py-3">
+          <div class="min-w-0">
+            <p class="text-foreground text-sm font-medium">{part.label}</p>
+            <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">{part.detail}</p>
+          </div>
+          <span
+            class={[
+              'inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium',
+              part.ok === null ? 'text-muted-foreground' : part.ok ? 'text-success' : 'text-warning'
+            ]}
           >
-            <CircleCheck class="size-4" aria-hidden="true" />
-            Detectado
-          </dd>
-        {:else}
-          <dd
-            class="text-warning inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium"
-          >
-            <TriangleExclamationPoint class="size-4" aria-hidden="true" />
-            Indisponível
-          </dd>
-        {/if}
-      </div>
-    </dl>
+            {#if part.ok}
+              <CircleCheck class="size-4" aria-hidden="true" />
+            {:else if part.ok === false}
+              <TriangleExclamationPoint class="size-4" aria-hidden="true" />
+            {/if}
+            {part.ok === null ? 'Não verificado' : part.ok ? 'Funcionando' : 'Indisponível'}
+          </span>
+        </li>
+      {/each}
+    </ul>
   </div>
 </div>

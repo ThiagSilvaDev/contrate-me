@@ -46,7 +46,7 @@
   bind:bullets={draft.bullets}
   label="Tópicos da descrição"
   addLabel="Adicionar outro tópico"
-  contentPlaceholder="Descrição do impacto técnico..."
+  contentPlaceholder="Descrição do impacto técnico"
   minBullets={1}
   onAdd={() => {
     draft.bullets = [...draft.bullets, { content: '' }];

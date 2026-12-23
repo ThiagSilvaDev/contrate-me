@@ -19,7 +19,7 @@
 
 <ProfileSectionShell
   id="section-experiences"
-  title="Experiências Profissionais"
+  title="Experiências profissionais"
   subtitle="Cargos, empresas e tópicos de impacto que compõem sua trajetória."
   count={experiences.length}
   addLabel="Adicionar experiência"

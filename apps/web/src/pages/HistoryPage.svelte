@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FilePlusCorner } from '@lucide/svelte';
+  import { Plus } from '@lucide/svelte';
   import PageHeader from '../layout/PageHeader.svelte';
   import HistorySection from '../features/applications/history/HistorySection.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -9,15 +9,15 @@
 </script>
 
 <div class="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
-  <div class="space-y-8">
+  <div class="space-y-6">
     <PageHeader
       title="Candidaturas"
       description="Gerencie suas candidaturas, acompanhe revisões e gere currículos em Word e PDF."
     >
       {#snippet actions()}
-        <Button onclick={() => router.navigate('/applications/new')} class="rounded-xl px-4 py-2.5">
-          <FilePlusCorner class="size-4" aria-hidden="true" />
-          Nova Candidatura
+        <Button onclick={() => router.navigate('/applications/new')} size="lg" class="px-4">
+          <Plus aria-hidden="true" />
+          Nova candidatura
         </Button>
       {/snippet}
     </PageHeader>

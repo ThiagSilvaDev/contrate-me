@@ -19,9 +19,18 @@
   let { tab, onClose }: Props = $props();
 
   let contentPane = $state<HTMLElement>();
+  let tabStrip = $state<HTMLElement>();
 
-  const ready = $derived(appState.health?.ok && appState.apiKeyConfigured === true);
   const missingApiKey = $derived(appState.apiKeyConfigured === false);
+  /** The first problem to solve, or null when everything answered and works. */
+  const systemProblem = $derived.by(() => {
+    const { health } = appState;
+    if (health?.ok === false) return 'Sistema com problemas';
+    if (missingApiKey) return 'Chave de API pendente';
+    if (!health || appState.apiKeyConfigured === null) return 'Não foi possível verificar';
+    if (!health.pdfExport.ok) return 'Exportação em PDF indisponível';
+    return null;
+  });
   const confirmOpen = $derived(Boolean(confirmDialog.current));
 
   const tabs = [
@@ -47,6 +56,13 @@
   $effect.pre(() => {
     void tab;
     contentPane?.scrollTo({ top: 0, behavior: 'instant' });
+  });
+
+  // On a phone the sections scroll sideways: bring the open one into view.
+  $effect(() => {
+    tabStrip
+      ?.querySelector<HTMLElement>(`[href="${activeTab.path}"]`)
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   });
 
   function handleOpenChange(nextOpen: boolean) {
@@ -93,6 +109,7 @@
     </div>
 
     <nav
+      bind:this={tabStrip}
       aria-label="Seções de configurações"
       class="border-border/80 bg-muted/35 flex shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto border-b px-3 py-2 md:hidden"
     >
@@ -104,7 +121,7 @@
           aria-current={isActive ? 'page' : undefined}
           onclick={(event) => handleTabClick(event, item.path)}
           class={[
-            'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium whitespace-nowrap transition-[background-color,color] duration-150 ease-out',
+            'inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8125rem] font-medium whitespace-nowrap transition-[background-color,color] duration-150 ease-out',
             isActive
               ? 'bg-card text-foreground ring-border/70 shadow-2xs ring-1'
               : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
@@ -123,7 +140,7 @@
     <aside
       class="border-border/80 bg-muted/45 dark:bg-muted/25 hidden w-[228px] shrink-0 flex-col border-r md:flex"
     >
-      <div class="px-4 pt-5 pb-3">
+      <div class="px-4 pt-5 pb-2">
         <span
           class="font-display text-foreground text-[0.9375rem] font-semibold tracking-[-0.02em]"
         >
@@ -131,7 +148,7 @@
         </span>
       </div>
 
-      <nav aria-label="Seções de configurações" class="flex-1 overflow-y-auto px-2.5 pb-3">
+      <nav aria-label="Seções de configurações" class="flex-1 overflow-y-auto px-2.5 pt-1 pb-3">
         <ul class="space-y-0.5">
           {#each tabs as item (item.id)}
             {@const Icon = item.icon}
@@ -170,17 +187,17 @@
       </nav>
 
       <div class="border-border/70 border-t px-4 py-3">
-        <div class="flex items-center gap-2 text-[0.8125rem]">
+        <div class="flex items-center gap-2 text-[0.8125rem]" role="status">
           {#if appState.checkingSetup}
             <span class="bg-muted-foreground/50 size-1.5 shrink-0 rounded-full" aria-hidden="true"
             ></span>
-            <span class="text-muted-foreground truncate">Verificando ambiente…</span>
-          {:else if ready}
+            <span class="text-muted-foreground truncate">Verificando o sistema…</span>
+          {:else if !systemProblem}
             <span class="bg-success size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
-            <span class="text-muted-foreground truncate">Ambiente pronto</span>
+            <span class="text-muted-foreground truncate">Tudo funcionando</span>
           {:else}
             <span class="bg-warning size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
-            <span class="text-muted-foreground truncate">Requer configuração</span>
+            <span class="text-muted-foreground truncate">{systemProblem}</span>
           {/if}
         </div>
       </div>

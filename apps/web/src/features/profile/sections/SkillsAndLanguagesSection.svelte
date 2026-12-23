@@ -158,7 +158,7 @@
                 aria-hidden="true"
               />
             {/if}
-            <h4 class="text-foreground truncate text-sm font-semibold" title={name}>{name}</h4>
+            <h3 class="text-foreground truncate text-sm font-semibold" title={name}>{name}</h3>
             <Badge variant="secondary" class="tabular-nums">{cat.skills.length}</Badge>
           </div>
 
@@ -174,14 +174,15 @@
                 {/each}
               </ul>
             {:else}
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onclick={() => onEditSkillCategory(cat)}
-                class="text-muted-foreground hover:text-primary inline-flex items-center gap-1.5 text-xs transition"
+                class="text-muted-foreground -ml-2.5"
               >
-                <Plus class="size-3.5" aria-hidden="true" />
+                <Plus aria-hidden="true" />
                 Adicionar habilidades
-              </button>
+              </Button>
             {/if}
           </div>
 
@@ -242,14 +243,14 @@
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <Languages class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-          <h4 id="skills-languages-title" class="text-foreground text-sm font-semibold">Idiomas</h4>
+          <h3 id="skills-languages-title" class="text-foreground text-sm font-semibold">Idiomas</h3>
           <Badge variant="secondary" class="tabular-nums">{languages.length}</Badge>
         </div>
         <p class="text-muted-foreground mt-0.5 text-xs">
           Exibidos junto às habilidades no currículo.
         </p>
       </div>
-      <Button variant="outline" size="sm" onclick={onAddLanguage} class="text-xs font-semibold">
+      <Button variant="outline" size="sm" onclick={onAddLanguage}>
         <Plus aria-hidden="true" />
         Adicionar idioma
       </Button>

@@ -18,7 +18,7 @@
 
 <ProfileSectionShell
   id="section-educations"
-  title="Formação Acadêmica"
+  title="Formação acadêmica"
   subtitle="Graduações, pós-graduações e diplomas relevantes."
   count={educations.length}
   addLabel="Adicionar formação"

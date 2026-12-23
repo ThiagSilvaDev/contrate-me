@@ -43,7 +43,6 @@
 <Sidebar.Footer class="border-sidebar-border/90 border-t p-2.5">
   <DropdownMenu.Root>
     <DropdownMenu.Trigger
-      aria-label={`Menu da conta: ${profileName}`}
       class="hover:bg-sidebar-accent/80 data-open:bg-sidebar-accent group/profile flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 ease-out"
     >
       <span
@@ -54,6 +53,7 @@
       </span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
         <span class="text-sidebar-accent-foreground truncate text-sm leading-tight font-semibold">
+          <span class="sr-only">Menu da conta:</span>
           {profileName}
         </span>
         {#if profileIncomplete}
@@ -63,7 +63,7 @@
             <Progress
               value={appState.profileReadiness.percent}
               class="bg-sidebar-foreground/15 h-1.5 flex-1 [&>[data-slot=progress-indicator]]:bg-amber-400"
-              aria-label="Currículo base completo"
+              aria-label="Perfil mestre preenchido"
             />
             <span class="font-medium text-amber-300 tabular-nums"
               >{appState.profileReadiness.percent}%</span

@@ -17,7 +17,7 @@
       {title}
     </h1>
     {#if description}
-      <p class="text-muted-foreground mt-1.5 max-w-2xl text-sm leading-relaxed">
+      <p class="text-muted-foreground mt-1.5 max-w-2xl text-sm leading-relaxed text-pretty">
         {description}
       </p>
     {/if}

@@ -91,6 +91,12 @@
   );
 
   const interactive = $derived(mode === 'review' && Boolean(marks && onSelectItem));
+  let viewport = $state<HTMLElement | null>(null);
+
+  // With nothing to focus inside, the page itself takes the keyboard, so it can be scrolled.
+  $effect(() => {
+    if (viewport) viewport.tabIndex = interactive ? -1 : 0;
+  });
   let hintDismissed = $state(previewHintDismissed());
   const hasChanges = $derived(
     Boolean(
@@ -203,7 +209,7 @@
         class="min-h-0 w-full flex-1"
       ></iframe>
     {:else}
-      <ScrollArea class="bg-muted/35 min-h-0 flex-1 overflow-hidden">
+      <ScrollArea bind:viewportRef={viewport} class="bg-muted/35 min-h-0 flex-1 overflow-hidden">
         <div class="p-3 sm:p-4">
           {#if interactive && (!hintDismissed || hasChanges)}
             <!-- Scrolls away with the page, so it takes no fixed space. -->

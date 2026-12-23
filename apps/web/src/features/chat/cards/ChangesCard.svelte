@@ -26,7 +26,9 @@
   const canUndo = $derived(card.draft || Boolean(card.beforeCheckpointId));
 </script>
 
-<section
+<!-- A group, not a landmark: a long chat has many of these cards. -->
+<div
+  role="group"
   class="border-border bg-card rounded-xl border"
   data-chat-card="changes"
   aria-label={card.draft ? 'Primeiro rascunho' : 'Alterações no currículo'}
@@ -124,4 +126,4 @@
       {/each}
     </ul>
   {/if}
-</section>
+</div>

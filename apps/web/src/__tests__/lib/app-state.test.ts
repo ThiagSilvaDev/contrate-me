@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SettingsResponse } from '@contrate-me/shared';
 
 vi.mock('../../lib/api/index.js', () => ({
-  api: { getSettings: vi.fn() }
+  api: { getSettings: vi.fn(), getHealth: vi.fn() }
 }));
 
 import { api } from '../../lib/api/index.js';
@@ -27,5 +27,21 @@ describe('shared snapshots', () => {
     expect(await first).toEqual(saved);
     expect(await second).toEqual(saved);
     expect(appState.settings).toEqual(saved);
+  });
+
+  it('forgets the system status when the server does not answer', async () => {
+    vi.stubGlobal('$state', (value: unknown) => value);
+    vi.stubGlobal('$derived', (value: unknown) => value);
+    const { appState } = await import('../../lib/app-state.svelte.js');
+    const healthy = { ok: true, database: { ok: true }, pdfExport: { ok: true } };
+    vi.mocked(api.getHealth).mockResolvedValueOnce(healthy);
+    await appState.loadHealth();
+    expect(appState.health).toEqual(healthy);
+
+    vi.mocked(api.getHealth).mockRejectedValueOnce(new Error('offline'));
+    await expect(appState.loadHealth()).rejects.toThrow('offline');
+
+    // Unknown is not the same as broken: the settings must not report a database failure.
+    expect(appState.health).toBeNull();
   });
 });

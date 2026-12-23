@@ -20,8 +20,7 @@ const TONES = {
     surface: 'bg-success/[0.06] border-success/25',
     accentBorder: 'border-l-success',
     bar: 'bg-success',
-    text: 'text-success',
-    onFill: 'text-success-foreground'
+    text: 'text-success'
   },
   primary: {
     badge: 'bg-primary/12 text-primary border-primary/30',
@@ -29,8 +28,7 @@ const TONES = {
     surface: 'bg-primary/[0.06] border-primary/25',
     accentBorder: 'border-l-primary',
     bar: 'bg-primary',
-    text: 'text-primary',
-    onFill: 'text-primary-foreground'
+    text: 'text-primary'
   },
   info: {
     badge: 'bg-info/12 text-info border-info/30',
@@ -38,8 +36,7 @@ const TONES = {
     surface: 'bg-info/[0.06] border-info/25',
     accentBorder: 'border-l-info',
     bar: 'bg-info',
-    text: 'text-info',
-    onFill: 'text-info-foreground'
+    text: 'text-info'
   },
   danger: {
     badge: 'bg-danger/12 text-danger border-danger/30',
@@ -47,8 +44,7 @@ const TONES = {
     surface: 'bg-danger/[0.06] border-danger/25',
     accentBorder: 'border-l-danger',
     bar: 'bg-danger',
-    text: 'text-danger',
-    onFill: 'text-danger-foreground'
+    text: 'text-danger'
   },
   warning: {
     badge: 'bg-warning/12 text-warning border-warning/30',
@@ -56,8 +52,7 @@ const TONES = {
     surface: 'bg-warning/[0.06] border-warning/25',
     accentBorder: 'border-l-warning',
     bar: 'bg-warning',
-    text: 'text-warning',
-    onFill: 'text-warning-foreground'
+    text: 'text-warning'
   },
   neutral: {
     badge: 'bg-muted text-muted-foreground border-border',
@@ -65,8 +60,7 @@ const TONES = {
     surface: 'bg-muted/40 border-border',
     accentBorder: 'border-l-border',
     bar: 'bg-muted-foreground/60',
-    text: 'text-muted-foreground',
-    onFill: 'text-foreground'
+    text: 'text-muted-foreground'
   }
 } as const;
 

@@ -162,6 +162,7 @@
       </p>
       {#if application && card.hasDocx}
         <a
+          data-slot="button"
           class={buttonVariants({ size: 'sm', variant: 'outline' })}
           href={api.getDocxDownloadUrl(application.id)}
           download
@@ -171,6 +172,7 @@
       {/if}
       {#if application && card.hasPdf}
         <a
+          data-slot="button"
           class={buttonVariants({ size: 'sm', variant: 'outline' })}
           href={api.getPdfDownloadUrl(application.id)}
           download

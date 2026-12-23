@@ -30,8 +30,8 @@
 
   <div class="p-6">
     <p class="text-muted-foreground text-sm">
-      Você possui alterações pendentes no currículo base. Se sair agora sem salvar, essas
-      informações serão perdidas.
+      Você possui alterações pendentes no Perfil mestre. Se sair agora sem salvar, essas informações
+      serão perdidas.
     </p>
 
     {#if unsavedItems.length > 0}
@@ -63,7 +63,7 @@
       {#if canSaveAndLeave}
         <Button size="sm" onclick={onSaveAndLeave} disabled={saving}>
           <Save class="size-3.5" />
-          {saving ? 'Salvando...' : 'Salvar e sair'}
+          {saving ? 'Salvando…' : 'Salvar e sair'}
         </Button>
       {/if}
     </div>

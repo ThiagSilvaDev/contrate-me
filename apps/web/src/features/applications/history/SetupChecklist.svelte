@@ -13,15 +13,10 @@
   let { profileReadiness, apiKeyConfigured, onNavigate }: Props = $props();
 </script>
 
-<section
-  aria-label="Checklist de preparação"
-  class="border-primary/25 from-accent to-card mb-6 rounded-2xl border bg-linear-to-br p-5"
->
+<section aria-label="Checklist de preparação" class="panel mb-6 p-5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h3 class="text-foreground text-sm font-semibold">
-        Configure o ambiente para começar com precisão
-      </h3>
+      <h2 class="section-title">Falta pouco para usar a IA</h2>
       <p class="text-muted-foreground mt-0.5 text-xs">
         Complete os itens abaixo para analisar vagas e gerar currículos.
       </p>
@@ -48,8 +43,8 @@
         >
       {/if}
       <div class="min-w-0">
-        <p class="text-foreground text-xs font-semibold">Perfil mestre</p>
-        <p class="text-muted-foreground mt-0.5 text-[11px]">
+        <p class="text-foreground text-sm font-semibold">Perfil mestre</p>
+        <p class="text-muted-foreground mt-0.5 text-xs">
           {profileReadiness.isReadyForApplications
             ? `Pronto (${profileReadiness.percent}% preenchido)`
             : `Falta: ${profileReadiness.missingLabels.slice(0, 2).join(', ')}`}
@@ -73,8 +68,8 @@
         <TriangleExclamationPoint class="text-warning mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       {/if}
       <div class="min-w-0">
-        <p class="text-foreground text-xs font-semibold">Chave da API de IA</p>
-        <p class="text-muted-foreground mt-0.5 text-[11px]">
+        <p class="text-foreground text-sm font-semibold">Chave da API de IA</p>
+        <p class="text-muted-foreground mt-0.5 text-xs">
           {apiKeyConfigured
             ? 'Chave configurada e pronta'
             : session.isAdmin

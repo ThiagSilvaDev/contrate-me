@@ -51,10 +51,10 @@
           {#if count !== null}
             <span
               class={[
-                'min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold tabular-nums',
+                'min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold tabular-nums',
                 'group-data-[state=active]/trigger:bg-primary/15 group-data-[state=active]/trigger:text-primary',
                 count === 0
-                  ? 'text-muted-foreground/70 bg-transparent'
+                  ? 'text-muted-foreground bg-transparent'
                   : 'bg-muted text-muted-foreground'
               ]}
             >

@@ -1,5 +1,7 @@
 <script lang="ts">
   import PageHeader from '../layout/PageHeader.svelte';
+  import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { onMount } from 'svelte';
   import { normalizeLookupKey, type FullProfile } from '@contrate-me/shared';
   import AddProfileItemModal from '../features/profile/modals/AddProfileItemModal.svelte';
@@ -44,6 +46,7 @@
 
   let data = $derived(appState.profile);
   let loading = $state(true);
+  let loadError = $state('');
   // The section lives in the URL so the sidebar shortcuts and the tabs stay in sync.
   const activeSection = $derived<ProfileSectionId>(
     router.current.name === 'profile'
@@ -79,10 +82,13 @@
 
   async function loadProfile() {
     loading = true;
+    loadError = '';
     try {
       await appState.loadProfile();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao carregar perfil');
+      loadError = err instanceof Error ? err.message : 'Confira a conexão e tente de novo.';
+      // The page still shows the profile it had: say that it may be out of date.
+      if (appState.profile) toast.error('Não foi possível atualizar o Perfil mestre.');
     } finally {
       loading = false;
     }
@@ -193,11 +199,14 @@
 <div class="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
   <div class="mb-6">
     <PageHeader
-      title="Meu currículo base"
-      description="Seu Perfil mestre: cadastre todas as suas experiências, projetos e habilidades. A IA selecionará e moldará apenas o que existe aqui."
-    />
-    <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
-    <ProfileBackupControls />
+      title="Perfil mestre"
+      description="Cadastre todas as suas experiências, projetos e habilidades. A IA escolhe e adapta apenas o que está aqui."
+    >
+      {#snippet actions()}
+        <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
+        <ProfileBackupControls />
+      {/snippet}
+    </PageHeader>
   </div>
 
   {#if requirement}
@@ -211,9 +220,36 @@
     </aside>
   {/if}
 
-  {#if loading || !data}
-    <div class="border-border bg-card text-muted-foreground border p-12 text-center text-sm">
-      Carregando banco de perfil...
+  {#if !data && loadError}
+    <ErrorAlert
+      title="Não foi possível carregar o Perfil mestre."
+      message={loadError}
+      onRetry={loadProfile}
+    />
+  {:else if !data}
+    <div aria-busy={loading}>
+      <p role="status" class="sr-only">Carregando o Perfil mestre…</p>
+      <div aria-hidden="true">
+        <div class="border-border mb-6 flex gap-6 overflow-hidden border-b pb-3">
+          {#each [1, 2, 3, 4, 5, 6] as tab (tab)}
+            <Skeleton class="h-5 w-28 shrink-0" />
+          {/each}
+        </div>
+        <div class="panel">
+          <div class="border-border space-y-2 border-b px-6 py-4">
+            <Skeleton class="h-5 w-48" />
+            <Skeleton class="h-3 w-72 max-w-full" />
+          </div>
+          <div class="grid gap-6 p-6 sm:grid-cols-2 lg:grid-cols-3">
+            {#each [1, 2, 3, 4, 5, 6] as field (field)}
+              <div class="space-y-2">
+                <Skeleton class="h-3 w-24" />
+                <Skeleton class="h-4 w-44 max-w-full" />
+              </div>
+            {/each}
+          </div>
+        </div>
+      </div>
     </div>
   {:else}
     <ProfileSectionNav profile={data} {activeSection} onSelectSection={selectSection} />

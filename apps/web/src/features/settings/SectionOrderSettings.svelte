@@ -66,8 +66,7 @@
 
 <div class="space-y-5">
   <p class="text-muted-foreground text-sm leading-relaxed">
-    Defina a ordem padrão das seções para novos currículos. Você ainda pode ajustar a ordem por
-    candidatura na Revisão Interativa.
+    Defina a ordem padrão das seções para novos currículos.
   </p>
 
   {#if loading}

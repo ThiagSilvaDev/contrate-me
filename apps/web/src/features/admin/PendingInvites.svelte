@@ -35,12 +35,12 @@
           Convite de {formatShortDate(person.createdAt)} ·
           <button
             type="button"
-            class="hover:text-foreground underline underline-offset-2"
-            aria-label={`Mudar o limite de ${person.email}: ${limitLabel(person.limit, defaultUsd)}`}
+            class="hover:text-foreground min-h-6 underline underline-offset-2"
             disabled={panel.saving}
             onclick={() => onEditLimit(person)}
           >
             Limite: {limitLabel(person.limit, defaultUsd)}
+            <span class="sr-only">Mudar o limite de {person.email}</span>
           </button>
         </p>
       </div>

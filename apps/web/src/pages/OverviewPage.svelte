@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowRight, CircleCheck } from '@lucide/svelte';
-  import type { ApplicationSummary } from '@contrate-me/shared';
+  import {
+    ArrowRight,
+    Check,
+    ChevronDown,
+    Eye,
+    MessageCircle,
+    PencilLine,
+    Send
+  } from '@lucide/svelte';
+  import { MIN_JOB_TEXT_LENGTH, type ApplicationSummary } from '@contrate-me/shared';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { setPendingChatStart } from '../features/chat/state/chat-launch.js';
@@ -10,6 +18,7 @@
   import { appState } from '$lib/app-state.svelte.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import { router } from '$lib/router.svelte.js';
   import { session } from '$lib/session.svelte.js';
@@ -20,11 +29,25 @@
   let busyIds = $state<string[]>([]);
   let followUpOpen = $state(false);
   let quickStart = $state('');
+  let quickStartError = $state('');
+  let quickStartField = $state<HTMLTextAreaElement | null>(null);
+  let queueExpanded = $state(false);
   let followUpMessage = $state('');
   let followUpPath = $state('');
   let followUpJobUrl = $state<string | null>(null);
 
-  const queue = $derived(nextActions(appState.applications).filter(({ items }) => items.length));
+  type NextAction = ReturnType<typeof nextActions>[number]['action'];
+
+  /** How many actions show before "Mostrar mais", so the month's summary stays in sight. */
+  const QUEUE_PREVIEW = 5;
+
+  const queue = $derived(
+    nextActions(appState.applications).flatMap(({ action, label, items }) =>
+      items.map((item) => ({ action, label, item }))
+    )
+  );
+  const visibleQueue = $derived(queueExpanded ? queue : queue.slice(0, QUEUE_PREVIEW));
+  const hiddenCount = $derived(queue.length - visibleQueue.length);
   const results = $derived(monthlyOutcomes(appState.applications));
   const onboarding = $derived([
     {
@@ -39,6 +62,9 @@
     },
     { label: 'Crie a primeira candidatura', path: '/applications/new', done: false }
   ]);
+  const onboardingDone = $derived(onboarding.filter(({ done }) => done).length);
+  const nextStep = $derived(onboarding.findIndex(({ done }) => !done));
+  const isNewcomer = $derived(!loading && !loadFailed && appState.applications.length === 0);
 
   async function load() {
     loading = true;
@@ -52,11 +78,25 @@
     }
   }
 
-  async function runAction(
-    item: ApplicationSummary,
-    action: ReturnType<typeof nextActions>[number]['action']
-  ) {
-    const path = `/applications/${encodeURIComponent(item.id)}`;
+  const applicationPath = (item: ApplicationSummary) =>
+    `/applications/${encodeURIComponent(item.id)}`;
+
+  function startChat(event: SubmitEvent) {
+    event.preventDefault();
+    const length = quickStart.trim().length;
+    if (length < MIN_JOB_TEXT_LENGTH) {
+      quickStartError = length
+        ? `Cole pelo menos ${MIN_JOB_TEXT_LENGTH} caracteres da descrição da vaga.`
+        : 'Cole o texto da vaga para começar.';
+      quickStartField?.focus();
+      return;
+    }
+    setPendingChatStart(quickStart);
+    void router.navigate('/applications/new');
+  }
+
+  async function runAction(item: ApplicationSummary, action: NextAction) {
+    const path = applicationPath(item);
     // The chat writes the draft, so the change card and its undo exist from the first version.
     if (action === 'review' || action === 'generate') {
       await router.navigate(path);
@@ -90,26 +130,11 @@
     }
   }
 
-  const ACTION_TONE: Record<
-    ReturnType<typeof nextActions>[number]['action'],
-    { bar: string; button: string }
-  > = {
-    review: {
-      bar: 'bg-primary',
-      button: 'border-primary/35 text-primary hover:bg-primary/10 hover:text-primary'
-    },
-    generate: {
-      bar: 'bg-info',
-      button: 'border-info/35 text-info hover:bg-info/10 hover:text-info'
-    },
-    submit: {
-      bar: 'bg-success',
-      button: 'border-success/35 bg-success/10 text-success hover:bg-success/18 hover:text-success'
-    },
-    'follow-up': {
-      bar: 'bg-highlight',
-      button: 'border-highlight/35 text-highlight hover:bg-highlight/10 hover:text-highlight'
-    }
+  const ACTION_ICON: Record<NextAction, typeof Eye> = {
+    review: Eye,
+    generate: PencilLine,
+    submit: Send,
+    'follow-up': MessageCircle
   };
 
   onMount(() => {
@@ -117,193 +142,241 @@
   });
 </script>
 
+{#snippet firstSteps()}
+  <section aria-labelledby="first-steps" class="panel p-5">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id="first-steps" class="section-title">Primeiros passos</h2>
+      <p class="text-muted-foreground text-xs tabular-nums">
+        {onboardingDone} de {onboarding.length} concluídos
+      </p>
+    </div>
+    <ol class="divide-border mt-3 divide-y">
+      {#each onboarding as step, index (step.path)}
+        {@const current = index === nextStep}
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 last:pb-0">
+          <span
+            class={[
+              'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums',
+              step.done
+                ? 'bg-success/12 text-success'
+                : current
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'
+            ]}
+            aria-hidden="true"
+          >
+            {#if step.done}<Check class="size-4" />{:else}{index + 1}{/if}
+          </span>
+          <div class="min-w-0 flex-1 basis-40">
+            <p
+              class={[
+                'text-sm',
+                current ? 'text-foreground font-semibold' : 'text-muted-foreground font-medium'
+              ]}
+            >
+              {step.label}
+              {#if step.done}<span class="sr-only">(concluído)</span>{/if}
+            </p>
+            {#if index === 0 && !step.done && appState.profileReadiness.missingLabels.length}
+              <p class="text-muted-foreground mt-0.5 text-xs">
+                Falta: {appState.profileReadiness.missingLabels.join(', ')}
+              </p>
+            {/if}
+          </div>
+          {#if !step.done}
+            <Button
+              variant={current ? 'default' : 'ghost'}
+              size="sm"
+              aria-label={`${current ? 'Começar' : 'Abrir'}: ${step.label}`}
+              onclick={() => router.navigate(step.path)}
+            >
+              {current ? 'Começar' : 'Abrir'}
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  </section>
+{/snippet}
+
 <div class="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
   <PageHeader
     title="Início"
-    description="Cole uma vaga para adaptar seu currículo ou avance nas candidaturas em andamento."
+    description={isNewcomer
+      ? 'Conte sua experiência uma vez e adapte o currículo a cada vaga.'
+      : 'Cole uma vaga para adaptar seu currículo ou avance nas candidaturas em andamento.'}
   />
 
-  <form
-    class="panel space-y-3 p-4"
-    aria-label="Nova candidatura"
-    onsubmit={(event) => {
-      event.preventDefault();
-      if (!quickStart.trim()) return;
-      setPendingChatStart(quickStart);
-      void router.navigate('/applications/new');
-    }}
-  >
-    <label for="quick-start" class="text-foreground text-sm font-semibold">Nova candidatura</label>
+  <!-- The AI has nothing to work with until the profile exists, so its steps come first. -->
+  {#if isNewcomer}
+    {@render firstSteps()}
+  {/if}
+
+  <form class="panel space-y-3 p-5" aria-label="Nova candidatura" novalidate onsubmit={startChat}>
+    <label for="quick-start" class="section-title block">Nova candidatura</label>
     <Textarea
       id="quick-start"
+      bind:ref={quickStartField}
       bind:value={quickStart}
       rows={3}
       autosize
-      placeholder="Cole o texto da vaga. A conversa com a IA começa a partir daqui."
-      class="max-h-60"
+      placeholder="Cole o texto da vaga"
+      class="bg-card max-h-60 text-base md:text-sm"
+      aria-invalid={quickStartError ? true : undefined}
+      aria-describedby={quickStartError ? 'quick-start-error' : 'quick-start-hint'}
+      oninput={() => (quickStartError = '')}
     />
-    <div class="flex justify-end">
-      <Button type="submit" disabled={!quickStart.trim()}>Começar conversa</Button>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      {#if quickStartError}
+        <p id="quick-start-error" role="alert" class="text-danger min-w-0 flex-1 text-sm">
+          {quickStartError}
+        </p>
+      {:else}
+        <p id="quick-start-hint" class="text-muted-foreground min-w-0 flex-1 basis-56 text-xs">
+          A IA compara a vaga com o seu Perfil mestre e prepara um rascunho para você revisar.
+        </p>
+      {/if}
+      <Button type="submit" variant={isNewcomer ? 'outline' : 'default'} size="lg" class="px-4">
+        Começar conversa
+      </Button>
     </div>
   </form>
 
-  {#if loading}
-    <p role="status" class="text-muted-foreground text-sm">Carregando candidaturas…</p>
+  {#if loading && !appState.applications.length}
+    <div aria-busy="true">
+      <p role="status" class="sr-only">Carregando candidaturas…</p>
+      <div class="panel divide-border divide-y" aria-hidden="true">
+        <div class="px-5 py-4"><Skeleton class="h-5 w-32" /></div>
+        {#each [1, 2, 3] as row (row)}
+          <div class="flex items-center gap-3 px-5 py-3.5">
+            <Skeleton class="size-9 rounded-lg" />
+            <div class="flex-1 space-y-2">
+              <Skeleton class="h-4 w-1/2 max-w-64" />
+              <Skeleton class="h-3 w-1/3 max-w-40" />
+            </div>
+            <Skeleton class="hidden h-7 w-32 sm:block" />
+          </div>
+        {/each}
+      </div>
+    </div>
   {:else if loadFailed}
     <ErrorAlert title="Não foi possível carregar as candidaturas." onRetry={load} />
   {:else if appState.applications.length}
-    <section
-      aria-labelledby="next-actions"
-      class="border-border bg-card overflow-hidden rounded-2xl border shadow-xs"
-    >
-      <div class="flex items-center justify-between px-5 py-3.5">
-        <h2
-          id="next-actions"
-          class="font-display text-foreground text-base font-bold tracking-[-0.015em]"
-        >
-          Próximas ações
-        </h2>
+    <section aria-labelledby="next-actions" class="panel overflow-hidden">
+      <div class="flex items-center gap-2 px-5 py-4">
+        <h2 id="next-actions" class="section-title">Próximas ações</h2>
+        {#if queue.length}
+          <span class="text-muted-foreground text-sm font-medium tabular-nums">
+            {queue.length}<span class="sr-only">{queue.length === 1 ? ' ação' : ' ações'}</span>
+          </span>
+        {/if}
       </div>
       {#if queue.length}
         <ul class="divide-border border-border divide-y border-t">
-          {#each queue as group (group.action)}
-            {@const tone = ACTION_TONE[group.action]}
-            {#each group.items as item (item.id)}
-              <li
-                class="hover:bg-muted/45 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5 transition-[background-color] duration-150 ease-out"
-              >
-                <div class="flex min-w-0 flex-1 basis-40 items-center gap-3">
-                  <span class={['h-7 w-1 shrink-0 rounded-full', tone.bar]} aria-hidden="true"
-                  ></span>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-foreground truncate text-sm font-semibold">{item.jobTitle}</p>
-                    <p class="text-muted-foreground truncate text-xs">
-                      {#if item.companyName}{item.companyName} ·
-                      {/if}
-                      {#if group.action === 'follow-up' && item.tracking.submittedAt}
-                        Enviada {formatRelativeTime(item.tracking.submittedAt)}
-                      {:else}
-                        Atualizada {formatRelativeTime(item.updatedAt)}
-                      {/if}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class={['font-semibold', tone.button]}
-                  disabled={busyIds.includes(item.id)}
-                  onclick={() => runAction(item, group.action)}
+          {#each visibleQueue as { action, label, item } (item.id)}
+            {@const Icon = ACTION_ICON[action]}
+            <li class="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <span
+                  class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg"
+                  aria-hidden="true"
                 >
-                  {busyIds.includes(item.id) ? 'Processando…' : group.label}
-                </Button>
-              </li>
-            {/each}
+                  <Icon class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <a
+                    href={applicationPath(item)}
+                    class="text-foreground hover:text-primary line-clamp-2 text-sm font-semibold wrap-break-word underline-offset-2 hover:underline"
+                    onclick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      void router.navigate(applicationPath(item));
+                    }}
+                  >
+                    {item.jobTitle}
+                  </a>
+                  <p class="text-muted-foreground mt-0.5 truncate text-xs">
+                    {#if item.companyName}{item.companyName} ·
+                    {/if}
+                    {#if action === 'follow-up' && item.tracking.submittedAt}
+                      Enviada {formatRelativeTime(item.tracking.submittedAt)}
+                    {:else}
+                      Atualizada {formatRelativeTime(item.updatedAt)}
+                    {/if}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                class="sm:min-w-40"
+                disabled={busyIds.includes(item.id)}
+                onclick={() => runAction(item, action)}
+              >
+                {busyIds.includes(item.id) ? 'Processando…' : label}
+                <span class="sr-only">: {item.jobTitle}</span>
+              </Button>
+            </li>
           {/each}
         </ul>
+        {#if hiddenCount > 0}
+          <div class="border-border border-t p-2 text-center">
+            <Button variant="ghost" size="sm" onclick={() => (queueExpanded = true)}>
+              Mostrar mais {hiddenCount}
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </div>
+        {/if}
       {:else}
         <p class="text-muted-foreground border-border border-t px-5 py-4 text-sm">
-          Nenhuma ação pendente.
+          Tudo em dia. Quando uma candidatura precisar de você, ela aparece aqui.
         </p>
       {/if}
     </section>
 
-    <section
-      aria-label="Resultados das candidaturas enviadas neste mês"
-      class="border-border bg-card rounded-2xl border p-5 shadow-xs"
-    >
+    <section aria-labelledby="month-summary" class="panel p-5">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
-        <h2 class="font-display text-foreground text-base font-bold tracking-[-0.015em]">
-          Resumo do mês
-        </h2>
+        <h2 id="month-summary" class="section-title">Resumo do mês</h2>
         <Button
           variant="link"
           size="sm"
-          class="text-primary h-auto p-0 font-semibold"
+          class="-mr-2.5 font-semibold"
           onclick={() => router.navigate('/analytics')}
         >
           Ver desempenho
           <ArrowRight class="size-4" aria-hidden="true" />
         </Button>
       </div>
-      <dl class="divide-border grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-0 sm:divide-x">
-        <div class="sm:pr-5">
-          <dt class="text-muted-foreground text-xs font-medium">Enviadas no mês</dt>
-          <dd
-            class="font-display text-info mt-1 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl"
-          >
-            {results.submitted}
-          </dd>
-        </div>
-        <div class="sm:px-5">
-          <dt class="text-muted-foreground text-xs font-medium">Entrevistas</dt>
-          <dd
-            class="font-display text-success mt-1 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl"
-          >
-            {results.interviews}
-          </dd>
-        </div>
-        <div class="sm:pl-5">
-          <dt class="text-muted-foreground text-xs font-medium">Conversão em entrevista</dt>
-          <dd
-            class="font-display text-primary mt-1 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl"
-          >
-            {results.interviewRate === null ? '—' : `${results.interviewRate}%`}
-          </dd>
-        </div>
-      </dl>
-    </section>
-  {:else}
-    <section
-      aria-labelledby="first-steps"
-      class="border-border bg-card space-y-3 rounded-2xl border p-5 shadow-xs"
-    >
-      <h2
-        id="first-steps"
-        class="font-display text-foreground text-base font-bold tracking-[-0.015em]"
-      >
-        Primeiros passos
-      </h2>
-      <ol class="space-y-1">
-        {#each onboarding as step, index (step.path)}
-          <li>
-            <Button
-              variant="ghost"
-              class="justify-start"
-              onclick={() => router.navigate(step.path)}
+      <dl class="divide-border grid grid-cols-3 divide-x">
+        {#each [{ label: 'Enviadas', value: results.submitted }, { label: 'Entrevistas', value: results.interviews }, { label: 'Conversão em entrevista', value: results.interviewRate === null ? '—' : `${results.interviewRate}%` }] as metric (metric.label)}
+          <div class="flex flex-col justify-between px-3 first:pl-0 last:pr-0 sm:px-5">
+            <dt class="text-muted-foreground text-xs font-medium">{metric.label}</dt>
+            <dd
+              class="font-display text-foreground mt-1 text-2xl font-bold tracking-tight sm:text-3xl"
             >
-              {#if step.done}
-                <CircleCheck class="text-success size-4" aria-label="Concluído" />
-              {:else}
-                <span
-                  class="bg-primary/12 text-primary flex size-5 items-center justify-center rounded-full text-xs font-bold"
-                  aria-hidden="true">{index + 1}</span
-                >
-              {/if}
-              {step.label}
-            </Button>
-          </li>
+              {metric.value}
+            </dd>
+          </div>
         {/each}
-      </ol>
+      </dl>
     </section>
   {/if}
 
-  {#if appState.profileLoaded && appState.profileReadiness.percent < 100}
+  {#if !isNewcomer && appState.profileLoaded && appState.profileReadiness.percent < 100}
     <section
-      class="border-border border-l-highlight bg-highlight/[0.04] flex flex-wrap items-center justify-between gap-3 rounded-xl border border-l-4 px-5 py-4 shadow-xs"
+      aria-labelledby="complete-profile"
+      class="panel flex flex-wrap items-center justify-between gap-3 px-5 py-4"
     >
-      <div>
-        <h2 class="text-foreground text-sm font-semibold">Complete seu perfil</h2>
-        <p class="text-muted-foreground text-sm">
+      <div class="min-w-0 flex-1 basis-56">
+        <h2 id="complete-profile" class="section-title">Complete seu perfil</h2>
+        <p class="text-muted-foreground mt-0.5 text-sm">
           O que falta: {appState.profileReadiness.missingLabels.join(', ')}
         </p>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="border-highlight/40 text-highlight hover:bg-highlight/10 hover:text-highlight font-semibold"
-        onclick={() => router.navigate('/profile')}>Editar perfil</Button
-      >
+      <Button variant="outline" size="sm" onclick={() => router.navigate('/profile')}>
+        Editar perfil
+      </Button>
     </section>
   {/if}
 </div>

@@ -42,7 +42,7 @@
     class="bg-primary text-primary-foreground flex shrink-0 items-center justify-between gap-3 rounded-t-2xl px-6 py-4"
   >
     <h3 id="edit-basic-profile-modal-title" class="text-base font-semibold">
-      Editar Dados Pessoais & Resumo
+      Editar dados pessoais e resumo
     </h3>
     <button
       type="button"
@@ -111,7 +111,7 @@
             <FileText class="size-3.5" aria-hidden="true" />
             Resumo Profissional Base
           </Label>
-          <span class="text-muted-foreground text-[11px]">
+          <span class="text-muted-foreground text-xs">
             {draft.summary.length} / {MAX_PROFILE_SUMMARY_LENGTH}
           </span>
         </div>
@@ -134,7 +134,7 @@
     <Button variant="outline" size="sm" onclick={onClose} disabled={submitting}>Cancelar</Button>
     <Button size="sm" onclick={onSubmit} disabled={submitting}>
       <Save class="size-4" />
-      {submitting ? 'Salvando...' : 'Salvar Alterações'}
+      {submitting ? 'Salvando…' : 'Salvar alterações'}
     </Button>
   </div>
 </Modal>

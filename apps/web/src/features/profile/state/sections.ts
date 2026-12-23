@@ -25,7 +25,7 @@ export interface ProfileSectionMeta {
 }
 
 export const PROFILE_SECTIONS: readonly ProfileSectionMeta[] = [
-  { id: 'section-basic', label: 'Dados & Resumo', icon: UserRound },
+  { id: 'section-basic', label: 'Dados e resumo', icon: UserRound },
   {
     id: 'section-experiences',
     label: 'Experiências',

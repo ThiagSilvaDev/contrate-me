@@ -44,7 +44,7 @@
                 class="ms-auto shrink-0 text-[0.8125rem] font-medium tabular-nums {sub.active
                   ? 'text-sidebar-primary'
                   : sub.count === 0
-                    ? 'text-sidebar-foreground/35'
+                    ? 'text-sidebar-foreground/60'
                     : 'text-sidebar-foreground/70'}"
               >
                 {sub.count}

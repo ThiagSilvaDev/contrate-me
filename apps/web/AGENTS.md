@@ -27,7 +27,19 @@ The web app uses Svelte 5, Vite, Tailwind CSS v4 and `shadcn-svelte` (`bits-ui` 
 - Always use the `shadcn-svelte` component when one exists for the UI you need (table, dropdown menu, sidebar, dialog, tabs, and so on). If it is not installed yet, add it from `apps/web` with `mise exec -- npx shadcn-svelte@latest add <component>` and import it from `$lib/components/ui/...`. Do not hand-roll an equivalent or use raw `bits-ui` primitives for something shadcn already wraps. Fall back to `bits-ui` or custom markup only when shadcn has no matching component, and say so in the change description.
 - Use Svelte 5 runes (`$state`, `$derived`, `$effect`, `$props`, and `$bindable` as needed). Keep local state in the component that owns it and reuse existing `.svelte.ts` modules for shared reactive state.
 - Use the History API router in `src/lib/router.svelte.ts`. When adding or changing an editable screen, preserve navigation protection through `src/lib/unsaved-guard.svelte.ts`.
-- Write interface copy, including labels, toasts, and user-visible errors, in Brazilian Portuguese (pt-BR).
+- Write interface copy, including labels, toasts, and user-visible errors, in Brazilian Portuguese (pt-BR). Use sentence case and the `…` character.
+
+## Interface rules
+
+- Give each view one primary button. Other actions use the `outline` or `ghost` variant.
+- Design four states for everything that loads: a `Skeleton` shaped like the content, an `ErrorAlert` with a retry, an `Empty` state that says what to do next, and the content.
+- Do not disable a submit button because a field is empty or invalid. Validate on submit, show the error next to the field and move the focus to it.
+- Card surfaces use the `panel` utility and their headings use `section-title` (both in `src/app.css`). Keep heading levels in order.
+- `success`, `warning` and `danger` mean a state. Do not use them as decoration or to tell chart series apart, and always pair them with text or an icon.
+- `src/app.css` enlarges buttons and fields to 40px on touch screens through their `data-slot`. Use the `ui/` components so that new controls get it.
+- An `aria-label` must contain the visible text. To add context for screen readers, prefer an `sr-only` suffix.
+- Dragging always needs an alternative with buttons.
+- When you add a route, give it a title in `src/lib/page-title.ts`.
 
 ## Verification
 
