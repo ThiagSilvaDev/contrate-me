@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage, ChatThread, ChatTurnEvent } from '@contrate-me/shared';
+import type { ChatMessage } from '@contrate-me/shared';
 import { listMessages } from '../../repositories/chat-repository.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getAiContext } from '../../services/ai/ai-context.js';
 import { BUDGET_EXCEEDED_CODE, BUDGET_EXCEEDED_MESSAGE } from '../../services/ai/budget-guard.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
+import { createApplication, JOB_TEXT, messagesOf, parseEvents, threadOf } from '../chat-helpers.js';
 import {
   createTestApp,
   populateTestProfile,
@@ -12,8 +13,6 @@ import {
   type TestAppContext
 } from '../test-helpers.js';
 
-const JOB_TEXT =
-  'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
 const TURN_ID = '3f2a1c9e-8d4b-4e6f-a1b2-c3d4e5f6a7b8';
 const OTHER_TURN_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 /** How long a finished turn stays readable, and how long an early stop waits. */
@@ -26,12 +25,7 @@ let id: string;
 beforeEach(async () => {
   ctx = await createTestApp();
   await populateTestProfile(ctx.app);
-  const created = await ctx.app.inject({
-    method: 'POST',
-    url: '/api/applications',
-    payload: { rawJobText: JOB_TEXT }
-  });
-  id = created.json().id;
+  id = await createApplication(ctx.app);
 });
 
 afterEach(async () => {
@@ -39,19 +33,7 @@ afterEach(async () => {
   await ctx.cleanup();
 });
 
-function parseEvents(body: string): ChatTurnEvent[] {
-  return body
-    .split('\n\n')
-    .filter((chunk) => chunk.startsWith('data: '))
-    .map((chunk) => JSON.parse(chunk.slice('data: '.length)) as ChatTurnEvent);
-}
-
-const messagesOf = (events: ChatTurnEvent[]): ChatMessage[] =>
-  events.flatMap((event) => (event.type === 'message' ? [event.message] : []));
-
-async function thread(): Promise<ChatThread> {
-  return (await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}/chat` })).json();
-}
+const thread = () => threadOf(ctx.app, id);
 
 const post = (path: string, payload: object = {}) =>
   ctx.app.inject({ method: 'POST', url: path, payload });

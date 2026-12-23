@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
 import { withPlanHeadline } from '@contrate-me/shared';
-import type {
-  ChatCard,
-  ChatMessage,
-  ChatThread,
-  ChatTurnEvent,
-  TailoringPlan
-} from '@contrate-me/shared';
+import type { ChatTurnEvent, TailoringPlan } from '@contrate-me/shared';
 import { ApplicationService } from '../../services/application-service.js';
 import { AiService } from '../../services/ai/index.js';
 import type { AiClient } from '../../services/ai/index.js';
@@ -16,32 +10,20 @@ import { ChatService } from '../../services/chat/chat-service.js';
 import { updateById } from '../../repositories/application-repository.js';
 import { insertMessage } from '../../repositories/chat-repository.js';
 import {
+  cardsOf,
+  createApplication,
+  JOB_TEXT,
+  messagesOf,
+  runTurn,
+  startApplication as startApplicationIn,
+  threadOf
+} from '../chat-helpers.js';
+import {
   createTestApp,
   populateTestProfile,
   propose,
   type TestAppContext
 } from '../test-helpers.js';
-
-const JOB_TEXT =
-  'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
-
-function parseEvents(body: string): ChatTurnEvent[] {
-  return body
-    .split('\n\n')
-    .map((chunk) => chunk.trim())
-    .filter((chunk) => chunk.startsWith('data: '))
-    .map((chunk) => JSON.parse(chunk.slice('data: '.length)) as ChatTurnEvent);
-}
-
-function messagesOf(events: ChatTurnEvent[]): ChatMessage[] {
-  return events.flatMap((event) => (event.type === 'message' ? [event.message] : []));
-}
-
-function cardsOf<K extends ChatCard['kind']>(messages: ChatMessage[], kind: K) {
-  return messages.flatMap(({ cards }) =>
-    cards.filter((card): card is Extract<ChatCard, { kind: K }> => card.kind === kind)
-  );
-}
 
 describe('Chat routes', () => {
   let ctx: TestAppContext;
@@ -55,24 +37,9 @@ describe('Chat routes', () => {
     await ctx.cleanup();
   });
 
-  async function send(url: string, payload: object) {
-    const res = await ctx.app.inject({ method: 'POST', url, payload });
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['content-type']).toContain('text/event-stream');
-    return parseEvents(res.body);
-  }
-
-  async function startApplication() {
-    const events = await send('/api/applications/chat', { text: JOB_TEXT });
-    const id = messagesOf(events)[0]!.applicationId;
-    return { id, events };
-  }
-
-  async function thread(id: string): Promise<ChatThread> {
-    const res = await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}/chat` });
-    expect(res.statusCode).toBe(200);
-    return res.json();
-  }
+  const send = (url: string, payload: object) => runTurn(ctx.app, url, payload);
+  const startApplication = () => startApplicationIn(ctx.app);
+  const thread = (id: string) => threadOf(ctx.app, id);
 
   it('runs a new application from the job text to the evidence questions', async () => {
     const { id, events } = await startApplication();
@@ -342,12 +309,7 @@ describe('Chat routes', () => {
   });
 
   it('gives applications drafted before the chat their plan as the first checkpoint', async () => {
-    const created = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications',
-      payload: { rawJobText: JOB_TEXT }
-    });
-    const id = created.json().id as string;
+    const id = await createApplication(ctx.app);
     await propose(ctx.applications, id);
 
     const first = await thread(id);
@@ -357,12 +319,7 @@ describe('Chat routes', () => {
   });
 
   it('edits the headline of a plan saved before the headline item existed', async () => {
-    const created = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications',
-      payload: { rawJobText: JOB_TEXT }
-    });
-    const id = created.json().id as string;
+    const id = await createApplication(ctx.app);
     const proposed = await propose(ctx.applications, id);
     expect(proposed.tailoringPlan!.headline).toBeUndefined();
 
@@ -717,12 +674,7 @@ describe('Chat service', () => {
     const ctx = await createTestApp();
     try {
       await populateTestProfile(ctx.app);
-      const created = await ctx.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: { rawJobText: JOB_TEXT }
-      });
-      const id = created.json().id as string;
+      const id = await createApplication(ctx.app);
       await propose(ctx.applications, id);
 
       let release!: () => void;
@@ -773,12 +725,7 @@ describe('Chat service', () => {
     const ctx = await createTestApp();
     try {
       await populateTestProfile(ctx.app);
-      const created = await ctx.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: { rawJobText: JOB_TEXT }
-      });
-      const id = created.json().id as string;
+      const id = await createApplication(ctx.app);
       await propose(ctx.applications, id);
 
       // A provider that never answers: only the stop signal ends the request.
@@ -830,12 +777,7 @@ describe('Chat service', () => {
     const ctx = await createTestApp();
     try {
       await populateTestProfile(ctx.app);
-      const created = await ctx.app.inject({
-        method: 'POST',
-        url: '/api/applications',
-        payload: { rawJobText: JOB_TEXT }
-      });
-      const id = created.json().id as string;
+      const id = await createApplication(ctx.app);
       await ctx.applications.assessFit(id, {});
       const questions = await ctx.applications.generateEvidenceQuestions(id, {});
       const questionId = questions.evidenceQuestions!.questions[0].id;

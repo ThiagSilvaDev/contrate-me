@@ -5,8 +5,8 @@ import {
   estimateResumePages,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
-import { buildPlan, buildProfile } from '../fixtures.js';
+} from '../index.js';
+import { buildPlan, buildProfile } from './fixtures.js';
 
 function createFullProfile(): FullProfile {
   return buildProfile({

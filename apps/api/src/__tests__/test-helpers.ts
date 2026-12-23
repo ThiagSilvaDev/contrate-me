@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -14,6 +15,7 @@ import type {
 import { buildApp, type BuildAppOptions } from '../app.js';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
+import { withTransaction } from '../db/transaction.js';
 import { CodeInbox, signIn, type ApiClient } from '../dev/sign-in.js';
 import { grantAccess, updateAccess } from '../repositories/access-repository.js';
 import { ApplicationService } from '../services/application-service.js';
@@ -438,6 +440,36 @@ export function routesOf(server: FastifyInstance): string[] {
         .filter((method) => method !== 'HEAD')
         .map((method) => `${method} ${route}`);
     });
+}
+
+/**
+ * Runs requests that all need one row at the same moment. `lock` takes the row in another
+ * transaction, which lets go only when every request is waiting for it, so they always
+ * collide instead of happening to finish one after the other.
+ */
+export async function collide<T>(
+  db: AppDatabase,
+  lock: () => Promise<unknown>,
+  requests: Array<() => Promise<T>>
+): Promise<T[]> {
+  // Taken before the transaction starts, so neither the requests nor the check join it.
+  const outside = AsyncLocalStorage.snapshot();
+  let running!: Promise<T[]>;
+  await withTransaction(db, async () => {
+    await lock();
+    running = outside(() => Promise.all(requests.map((request) => request())));
+    running.catch(() => {});
+    await vi.waitFor(async () => {
+      const [waiting] = await outside(
+        () => db.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+        `
+      );
+      if (waiting!.count < requests.length) throw new Error('Not every request is waiting yet');
+    }, 5_000);
+  });
+  return await running;
 }
 
 /** The id at the end of an `/api/applications/:id` path. */

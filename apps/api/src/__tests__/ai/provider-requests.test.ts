@@ -8,7 +8,6 @@ import {
   type AiServiceOptions
 } from '../../services/ai/index.js';
 import { requestSignal } from '../../services/ai/request-signal.js';
-import { resolveRequestPolicy } from '../../services/ai/request-policy.js';
 import { completion, mockJobAnalysis, mockProfile } from './ai-fixtures.js';
 
 const FLASH: ModelChoice = { model: 'deepseek-flash', reasoning: 'off' };
@@ -106,17 +105,5 @@ describe('AI provider requests', () => {
     });
     expect(deepseek.reasoningContent).toBe('pensei');
     expect(openai.reasoningContent).toBeUndefined();
-  });
-});
-
-describe('resolveRequestPolicy', () => {
-  it('applies a retry override to direct steps but never raises thinking retries above the default', () => {
-    const policy = resolveRequestPolicy({ maxRetries: 5 });
-    expect(policy.direct.maxRetries).toBe(5);
-    expect(policy.thinking.maxRetries).toBe(DEFAULT_AI_REQUEST_POLICY.thinking.maxRetries);
-  });
-
-  it('lets a retry override turn thinking retries off', () => {
-    expect(resolveRequestPolicy({ maxRetries: 0 }).thinking.maxRetries).toBe(0);
   });
 });

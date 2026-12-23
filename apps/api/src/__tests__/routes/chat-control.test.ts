@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage, ChatThread, ChatTurnEvent, TailoringPlan } from '@contrate-me/shared';
+import type { TailoringPlan } from '@contrate-me/shared';
+import { createApplication, messagesOf, parseEvents, threadOf } from '../chat-helpers.js';
 import {
   createTestApp,
   populateTestProfile,
@@ -7,8 +8,6 @@ import {
   type TestAppContext
 } from '../test-helpers.js';
 
-const JOB_TEXT =
-  'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
 const TURN_ID = '7b0c2f0e-5a0f-4d59-9b1e-0d3f5f1f7a11';
 
 let ctx: TestAppContext;
@@ -17,31 +16,14 @@ let id: string;
 beforeEach(async () => {
   ctx = await createTestApp();
   await populateTestProfile(ctx.app);
-  const created = await ctx.app.inject({
-    method: 'POST',
-    url: '/api/applications',
-    payload: { rawJobText: JOB_TEXT }
-  });
-  id = created.json().id;
+  id = await createApplication(ctx.app);
 });
 
 afterEach(async () => {
   await ctx.cleanup();
 });
 
-function parseEvents(body: string): ChatTurnEvent[] {
-  return body
-    .split('\n\n')
-    .filter((chunk) => chunk.startsWith('data: '))
-    .map((chunk) => JSON.parse(chunk.slice('data: '.length)) as ChatTurnEvent);
-}
-
-const messagesOf = (events: ChatTurnEvent[]): ChatMessage[] =>
-  events.flatMap((event) => (event.type === 'message' ? [event.message] : []));
-
-async function thread(): Promise<ChatThread> {
-  return (await ctx.app.inject({ method: 'GET', url: `/api/applications/${id}/chat` })).json();
-}
+const thread = () => threadOf(ctx.app, id);
 
 const post = (path: string, payload: object = {}) =>
   ctx.app.inject({ method: 'POST', url: path, payload });

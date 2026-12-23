@@ -230,6 +230,24 @@ describe('plan profile drift', () => {
     expect(planProfileDrift(plan, profile)).toEqual({ changed: 1, added: 2, removed: 2 });
   });
 
+  it('counts a changed headline, changed skills and a category that left the profile', () => {
+    const drifted = {
+      ...plan,
+      headline: planText('Desenvolvedora'),
+      experiences: [],
+      skillCategories: [
+        { id: 'sk-1', originalSkills: ['Node.js'] },
+        { id: 'sk-gone', originalSkills: ['Go'] }
+      ]
+    } as unknown as TailoringPlan;
+    const current = {
+      ...profile,
+      basics: { summary: 'Resumo', headline: 'Arquiteta' },
+      experiences: []
+    } as unknown as FullProfile;
+    expect(planProfileDrift(drifted, current)).toEqual({ changed: 2, added: 0, removed: 1 });
+  });
+
   it('reports no drift for the profile the plan was built from', () => {
     expect(
       planProfileDrift(plan, {
@@ -339,6 +357,18 @@ describe('SKILL.md parser', () => {
     expect(skill.name).toBe("it's mine");
     expect(skill.description).toBe('Linha um linha dois');
     expect(skill.body).toBe('Corpo');
+  });
+
+  it('keeps the line breaks of a literal block, and reads escaped quotes', () => {
+    const skill = parsed(
+      '---\nname: "Tom \\"direto\\""\ndescription: |\n  Linha um.\n  Linha dois.\n---\nCorpo.'
+    );
+    expect(skill.name).toBe('Tom "direto"');
+    expect(skill.description).toBe('Linha um.\nLinha dois.');
+  });
+
+  it('skips frontmatter lines it cannot read', () => {
+    expect(parsed('---\n- solto\nname: escrita\n---\nCorpo.').name).toBe('escrita');
   });
 
   it('derives the name from the file name, then the first heading, without frontmatter', () => {

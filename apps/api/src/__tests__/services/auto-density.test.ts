@@ -1,14 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GenerateApplicationInput } from '../../services/application-service.js';
+import { createApplication } from '../chat-helpers.js';
 import {
   createTestApp,
   populateTestProfile,
   propose,
   type TestAppContext
 } from '../test-helpers.js';
-
-const JOB_TEXT =
-  'Vaga para Engenheiro Full-Stack Sênior em TypeScript, Node.js e Docker com foco em APIs confiáveis e escaláveis.';
 
 describe('Automatic résumé layout', () => {
   let ctx: TestAppContext;
@@ -17,12 +15,7 @@ describe('Automatic résumé layout', () => {
   beforeEach(async () => {
     ctx = await createTestApp();
     await populateTestProfile(ctx.app);
-    const created = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/applications',
-      payload: { rawJobText: JOB_TEXT }
-    });
-    id = created.json().id;
+    id = await createApplication(ctx.app);
     await propose(ctx.applications, id);
   });
 

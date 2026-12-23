@@ -6,7 +6,7 @@ import {
   type BulletProposal,
   type TailoringPlan,
   type WritingLintKind
-} from '@contrate-me/shared';
+} from '../index.js';
 
 const codes = (text: string, kind: WritingLintKind = 'bullet') =>
   lintResumeText(text, { itemId: 'x', kind }).map(({ code }) => code);
