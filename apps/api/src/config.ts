@@ -28,8 +28,8 @@ export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
 /** Where the web app is served, and the origin its requests come from. */
 export const DEFAULT_APP_URL = 'http://localhost:5173';
 
-/** Shortest secret that may sign session cookies. */
-const MIN_AUTH_SECRET_LENGTH = 32;
+/** Shortest secret that may sign session cookies or identify the web app's host. */
+const MIN_SECRET_LENGTH = 32;
 
 export interface GoogleConfig {
   clientId: string;
@@ -57,6 +57,8 @@ export interface AuthConfig {
   smtp: SmtpConfig | null;
   /** Proxy addresses or CIDR ranges allowed to report the client's IP. */
   trustedProxies: string[];
+  /** Shared with the web app's host, which must send it. Empty lets anyone call the API. */
+  proxySecret: string;
 }
 
 export interface AppConfig {
@@ -100,7 +102,8 @@ function loadAuthConfig(): AuthConfig {
     trustedProxies: env('TRUSTED_PROXIES')
       .split(',')
       .map((item) => item.trim())
-      .filter(Boolean)
+      .filter(Boolean),
+    proxySecret: env('API_PROXY_SECRET')
   };
 }
 
@@ -123,10 +126,13 @@ export function assertProductionConfig({ auth }: AppConfig): void {
       problems.push('APP_URL must use https.');
     }
   }
-  if (auth.secret.length < MIN_AUTH_SECRET_LENGTH) {
+  if (auth.secret.length < MIN_SECRET_LENGTH) {
     problems.push(
-      `AUTH_SECRET must have at least ${MIN_AUTH_SECRET_LENGTH} characters (try \`openssl rand -base64 32\`).`
+      `AUTH_SECRET must have at least ${MIN_SECRET_LENGTH} characters (try \`openssl rand -base64 32\`).`
     );
+  }
+  if (auth.proxySecret && auth.proxySecret.length < MIN_SECRET_LENGTH) {
+    problems.push(`API_PROXY_SECRET must have at least ${MIN_SECRET_LENGTH} characters.`);
   }
   if (!auth.smtp) problems.push('SMTP_URL and EMAIL_FROM are required to send sign-in codes.');
   if (problems.length > 0) {

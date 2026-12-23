@@ -19,7 +19,7 @@ import { SIGN_IN_CODE_MINUTES } from './email/smtp-email-sender.js';
 export const AUTH_BASE_PATH = '/api/auth';
 const NOT_INVITED_MESSAGE = 'Este e-mail não tem convite. Fale com quem administra o app.';
 
-/** Carries the IP Fastify resolved to Better Auth; a value sent by a client is overwritten. */
+/** Carries the visitor's IP to Better Auth; a value sent by a client is overwritten. */
 const CLIENT_IP_HEADER = 'x-contrate-me-client-ip';
 
 /** Codes one address may receive, whatever IPs ask for them: guessing and flooding both stop. */

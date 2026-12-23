@@ -59,7 +59,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       adminEmail: TEST_ADMIN_EMAIL,
       google: null,
       smtp: null,
-      trustedProxies: []
+      trustedProxies: [],
+      proxySecret: ''
     },
     deepseekApiKey: 'sk-env-test',
     deepseekBaseUrl: 'https://api.deepseek.com',

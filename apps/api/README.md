@@ -54,6 +54,7 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | _(empty)_                   | Google sign-in; hidden while empty                                                                                |
 | `SMTP_URL` / `EMAIL_FROM`                   | _(empty)_                   | Email server and sender of the codes. Required in production                                                      |
 | `TRUSTED_PROXIES`                           | _(empty)_                   | Proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`                                                   |
+| `API_PROXY_SECRET`                          | _(empty)_                   | Shared with the web app's host; once set, requests without it are refused, except health                          |
 | `DEEPSEEK_API_KEY`                          | _(empty)_                   | DeepSeek key; can also be set in-app                                                                              |
 | `DEEPSEEK_BASE_URL`                         | `https://api.deepseek.com`  | OpenAI-compatible endpoint                                                                                        |
 | `DEEPSEEK_DEFAULT_MODEL`                    | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`                                                                         |
@@ -78,7 +79,8 @@ src/
 ├── config.ts           # Environment loading
 ├── logging.ts          # Production logger, which keeps personal content out
 ├── routes/             # Thin HTTP/SSE handlers: validate with shared Zod schemas, call services
-│   └── access-guard.ts         # Session, admin and same-origin checks for every route
+│   ├── access-guard.ts         # Session, admin and same-origin checks for every route
+│   └── proxy-guard.ts          # Web app host check and the visitor's IP
 ├── services/
 │   ├── auth-service.ts         # Sign-in and sessions, over Better Auth
 │   ├── admin-service.ts        # Invites, limits, provider keys and budget

@@ -22,6 +22,7 @@ describe('assertProductionConfig', () => {
     expect(check({ smtp: null })).toThrow('SMTP_URL');
     expect(check({ secret: '' })).toThrow('AUTH_SECRET');
     expect(check({ secret: 'short' })).toThrow('AUTH_SECRET');
+    expect(check({ proxySecret: 'short' })).toThrow('API_PROXY_SECRET');
     expect(check({ appUrl: 'http://app.example.com' })).toThrow('https');
     expect(check({ appUrl: 'https://app.example.com/base' })).toThrow('path');
     expect(check({ appUrl: 'app.example.com' })).toThrow('APP_URL');
@@ -33,6 +34,7 @@ describe('loadConfig', () => {
     vi.stubEnv('APP_URL', 'https://app.example.com/');
     vi.stubEnv('ADMIN_EMAIL', ' Dona@Exemplo.com ');
     vi.stubEnv('TRUSTED_PROXIES', '10.0.0.1, 10.1.0.0/16');
+    vi.stubEnv('API_PROXY_SECRET', 'shared');
     vi.stubEnv('GOOGLE_CLIENT_ID', 'id');
     vi.stubEnv('GOOGLE_CLIENT_SECRET', '');
     vi.stubEnv('SMTP_URL', smtp.url);
@@ -42,7 +44,8 @@ describe('loadConfig', () => {
       adminEmail: 'dona@exemplo.com',
       google: null,
       smtp,
-      trustedProxies: ['10.0.0.1', '10.1.0.0/16']
+      trustedProxies: ['10.0.0.1', '10.1.0.0/16'],
+      proxySecret: 'shared'
     });
   });
 });

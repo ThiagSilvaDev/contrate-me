@@ -18,7 +18,7 @@ export function registerAuthRoutes(app: FastifyInstance, auth: AuthService): voi
         url: request.url,
         headers: toFetchHeaders(request.headers),
         body: request.body,
-        clientIp: request.ip
+        clientIp: request.visitorIp
       });
       if (!response) throw new HttpError(404, 'Página não encontrada.');
       reply.code(response.status);

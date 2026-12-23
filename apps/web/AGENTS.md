@@ -12,6 +12,7 @@ The web app uses Svelte 5, Vite, Tailwind CSS v4 and `shadcn-svelte` (`bits-ui` 
 - `src/lib/components/ui/` holds generated `shadcn-svelte` primitives (`components.json`, imported via `$lib/components/ui/...`). Do not hand-edit them beyond what shadcn generates.
 - `src/lib/components/composed/` holds app-specific shared components built from those primitives (`ConfirmDialog`, `ErrorAlert`, `IconButton`, `Modal`, `ModelSelector`). Import them via `$lib/components/composed/...`.
 - `src/lib/` holds shared client state and utilities. `$lib/utils.js` provides `cn()`. `$lib/format.js` holds the pt-BR number and date formatters: use it instead of calling `toLocaleString`, `toLocaleDateString` or `toLocaleTimeString`, or creating `Intl` formatters (ESLint enforces this).
+- `functions/` runs on Cloudflare Pages, not in the browser: it forwards `/api` to the server in production (`docs/DEPLOY.md`). Development uses the Vite proxy instead.
 - `src/lib/api/` is the typed API client. `request`, `postJson`, `putJson` and `patchJson` take an optional Zod response schema from `@contrate-me/shared`. In development and tests, the client validates the body against the schema and throws on a mismatch. In production, it casts the body without parsing. Pass a schema whenever one exists for the response. Error bodies are read through `ApiErrorBodySchema` into an `ApiError`. Use `openStream` for server-sent events, so that streams fail the same way as JSON requests.
 
 ## Session and private data

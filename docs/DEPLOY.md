@@ -1,14 +1,14 @@
 # Deploy
 
-The server runs in Docker Compose from `deploy/`: Postgres, the API with LibreOffice, and a Cloudflare Tunnel. You deploy by hand, with one command on the server. The web app is hosted separately, on Cloudflare Pages.
+The server runs in Docker Compose from `deploy/`: Postgres, the API with LibreOffice, and a Cloudflare Tunnel. You deploy by hand, with one command on the server. The web app is on Cloudflare Pages, and is sent there from your computer, also with one command.
 
 ```text
 Browser ──▶ Cloudflare Pages (web app) ──/api──▶ Cloudflare Tunnel ──▶ API ──▶ Postgres
 ```
 
-**Not built yet:** the step that forwards `/api` from Pages to the tunnel, and that passes on each visitor's address. Until then nobody can use the app through Pages, but everything below can be set up and checked on the server.
+People only ever open the web app's address. A small function on Pages (`apps/web/functions`) forwards `/api` to the tunnel, with the visitor's address and a secret both sides share. The API refuses requests without that secret, except the health check, so the tunnel's address cannot be used to go around Pages.
 
-## First deploy
+## First deploy: the server
 
 You need a Linux server, a domain on Cloudflare and an SMTP account.
 
@@ -29,20 +29,54 @@ The last line it prints is the health check: `"ok":true` means the API and the d
 
 To bring the data of an existing installation, start only the database (`sudo deploy/compose.sh up -d --wait postgres`) before step 5 and restore its dump as in [Restore a backup](#restore-a-backup), without the lines about the API. If the dump is from before migrations existed, deploy with `sudo deploy/deploy.sh --adopt`. Word and PDF files are not in the dump; the app can generate them again.
 
+## First deploy: the web app
+
+Run these on your computer, from the repository. Wrangler, Cloudflare's command line tool, opens the browser to sign in the first time.
+
+1. **Project.** Its name is up to you; replace `<project>` with it in every command.
+
+   ```bash
+   mise exec -- npx wrangler@4 pages project create <project> --production-branch main
+   ```
+
+2. **Settings.** Each command asks for a value: the tunnel's address, such as `https://api.<your domain>`, and then the same `API_PROXY_SECRET` the server has.
+
+   ```bash
+   mise exec -- npx wrangler@4 pages secret put API_ORIGIN --project-name <project>
+   mise exec -- npx wrangler@4 pages secret put API_PROXY_SECRET --project-name <project>
+   ```
+
+3. **Send the app.**
+
+   ```bash
+   mise run build
+   cd apps/web && mise exec -- npx wrangler@4 pages deploy dist --project-name <project> --branch main
+   ```
+
+4. **Address.** In the Cloudflare dashboard, open the project and add your domain under **Custom domains**. It must be the same as `APP_URL` on the server. Sign-in does not work on the project's `pages.dev` address.
+
+Then open the app and sign in with `ADMIN_EMAIL`.
+
+A project created this way cannot be connected to GitHub later; for automatic deploys, Cloudflare asks for a new project. The free plan allows 100,000 requests to `/api` a day, and none of the app's own files count.
+
 ## Update
+
+On the server first, so the new web app never talks to an old API:
 
 ```bash
 git pull
 sudo deploy/deploy.sh
 ```
 
-The script builds the new version while the old one runs. Then the app goes offline for a few seconds, which also stops AI replies in progress, while the script:
+Then repeat step 3 of [the web app](#first-deploy-the-web-app) on your computer, from the same version.
+
+The script on the server builds the new version while the old one runs. Then the app goes offline for a few seconds, which also stops AI replies in progress, while the script:
 
 1. Saves the database to `/var/backups/contrate-me` (the last 10 are kept).
 2. Applies pending migrations.
 3. Starts the new version and waits until it is healthy.
 
-If a step fails, the script starts the previous version again. The exception is a failure after a migration was applied: the old version may not work with the new structure, so the app stays offline and the script says which backup to restore.
+If a step fails, the script starts the previous version again. The exception is a failure after a migration was applied: the old version may not work with the new structure, so the app stays offline, answering that the server did not respond, and the script says which backup to restore.
 
 **These backups are on the same server.** They undo a bad update, but losing the server loses them too. Copies elsewhere are not set up yet.
 

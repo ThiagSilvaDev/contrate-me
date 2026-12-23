@@ -38,6 +38,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
+import { registerProxyGuard } from './routes/proxy-guard.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
@@ -229,6 +230,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
     }
   });
 
+  registerProxyGuard(app, config.auth.proxySecret, config.auth.appUrl);
   registerAccessGuard(app, authService, new URL(config.auth.appUrl).origin);
   registerAuthRoutes(app, authService);
   registerAdminRoutes(app, adminService);

@@ -44,7 +44,8 @@ function fakeConfig(aiUrl: string, fakeDatabaseUrl: string): AppConfig {
       adminEmail: ADMIN_EMAIL,
       google: null,
       smtp: null,
-      trustedProxies: []
+      trustedProxies: [],
+      proxySecret: ''
     },
     host: HOST,
     port: PORT,

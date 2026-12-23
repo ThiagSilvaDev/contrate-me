@@ -63,7 +63,7 @@ Defined in `deploy/observability/alerts.mjs`, sent by email, and repeated every 
 
    Run it again after changing `alerts.mjs` or `dashboard.mjs`: it replaces what is there. Delete the token when done. The "Site fora do ar" alert fires until step 6 is done.
 
-8. **Browser errors.** Under **Observability > Frontend**, create an app that allows only the site's address, and set its collector URL as `VITE_FARO_URL` when building the web app (in Cloudflare Pages, an environment variable). The URL is public by design. Without it, the reporting code is not even downloaded.
+8. **Browser errors.** Under **Observability > Frontend**, create an app that allows only the site's address, and set its collector URL as `VITE_FARO_URL` in the `.env` of the computer that builds the web app. The URL is public by design. Without it, the reporting code is not even downloaded.
 
 ## Known limits
 
