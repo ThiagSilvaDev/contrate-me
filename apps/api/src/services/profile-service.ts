@@ -8,8 +8,8 @@ import type {
   ProfileInput,
   ProjectInput,
   SkillCategoryInput
-} from '@contrate-me/shared';
-import { PROFILE_BACKUP_FORMAT_VERSION } from '@contrate-me/shared';
+} from '@vitfolio/shared';
+import { PROFILE_BACKUP_FORMAT_VERSION } from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
 import { HttpError } from '../lib/http-error.js';

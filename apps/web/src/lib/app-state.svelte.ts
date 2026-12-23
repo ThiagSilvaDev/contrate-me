@@ -8,7 +8,7 @@ import {
   type HealthResponse,
   type ModelOption,
   type SettingsResponse
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { api } from './api/index.js';
 import { evaluateProfileReadiness } from './readiness.js';
 

@@ -184,7 +184,7 @@
       class="hover:bg-sidebar-accent/70 -ml-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors duration-150 ease-out"
     >
       <img
-        src="/contrate-me-logo.png"
+        src="/vitfolio-logo.png"
         alt=""
         class="ring-sidebar-primary/30 size-8 shrink-0 rounded-lg ring-1"
       />
@@ -192,7 +192,7 @@
         <span
           class="font-display text-sidebar-accent-foreground text-[1.0625rem] leading-tight font-bold tracking-[-0.03em]"
         >
-          Contrate-me
+          Vitfolio
         </span>
         <span
           class="text-sidebar-foreground/65 truncate text-[0.8125rem] leading-snug tracking-[-0.01em]"

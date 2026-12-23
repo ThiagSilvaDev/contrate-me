@@ -9,7 +9,7 @@ import {
   type ChatMessage,
   type ChatTurnEvent,
   type FullProfile
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { setPendingChatStart } from '../../features/chat/state/chat-launch.js';
 import { api, ApiError } from '../../lib/api/index.js';
 import { appState } from '../../lib/app-state.svelte.js';

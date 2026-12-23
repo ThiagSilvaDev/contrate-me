@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { Download, Upload } from '@lucide/svelte';
-  import { ProfileBackupSchema } from '@contrate-me/shared';
+  import { ProfileBackupSchema } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';

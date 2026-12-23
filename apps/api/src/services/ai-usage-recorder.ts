@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { estimateCostMicros } from '@contrate-me/shared';
+import { estimateCostMicros } from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import * as aiUsageRepo from '../repositories/ai-usage-repository.js';
 import { getAiContext } from './ai/ai-context.js';

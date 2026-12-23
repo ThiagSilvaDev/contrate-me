@@ -5,7 +5,7 @@
     RESUME_SECTION_LABELS,
     RESUME_SECTION_PRESETS,
     type ResumeSectionKey
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
 
   interface Props {

@@ -19,7 +19,7 @@
     type ApplicationStage,
     type ApplicationSummary,
     type ApplicationTrackingStatus
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { confirmDialog } from '../../lib/confirm.svelte.js';
   import { statusMenuModel, trackingChangeLoss } from './history/application-status.js';

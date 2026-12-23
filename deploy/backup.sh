@@ -7,7 +7,7 @@ set -eu
 umask 077
 cd /backups
 
-DATABASE=contrate_me
+DATABASE=vitfolio
 KEEP_DAYS=14
 
 # The same format as the API's log, which Grafana reads (docs/OBSERVABILITY.md).

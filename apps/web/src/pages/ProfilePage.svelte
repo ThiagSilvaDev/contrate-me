@@ -3,7 +3,7 @@
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { onMount } from 'svelte';
-  import { normalizeLookupKey, type FullProfile } from '@contrate-me/shared';
+  import { normalizeLookupKey, type FullProfile } from '@vitfolio/shared';
   import AddProfileItemModal from '../features/profile/modals/AddProfileItemModal.svelte';
   import EditBasicProfileModal from '../features/profile/modals/EditBasicProfileModal.svelte';
   // TEMPORARY scaffolding for the SQLite -> Postgres migration (profile backup).

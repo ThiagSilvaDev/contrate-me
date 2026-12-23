@@ -3,7 +3,7 @@
  * person reads the email, and they would have to ask for another code when they return.
  */
 
-const KEY = 'contrate-me:sign-in-code';
+const KEY = 'vitfolio:sign-in-code';
 /** How long a code works. */
 const VALID_MS = 5 * 60_000;
 

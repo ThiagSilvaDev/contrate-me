@@ -1,4 +1,4 @@
-import { MICROS_PER_USD } from '@contrate-me/shared';
+import { MICROS_PER_USD } from '@vitfolio/shared';
 import type { AppDatabase } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { KeyedLimiter } from '../../lib/keyed-limiter.js';

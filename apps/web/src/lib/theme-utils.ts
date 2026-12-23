@@ -1,7 +1,7 @@
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
-export const THEME_STORAGE_KEY = 'contrate-me:theme';
+export const THEME_STORAGE_KEY = 'vitfolio:theme';
 
 export function parseThemePreference(raw: string | null | undefined): ThemePreference {
   if (raw === 'light' || raw === 'dark' || raw === 'system') {

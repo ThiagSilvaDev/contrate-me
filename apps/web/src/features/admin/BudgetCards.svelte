@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MICROS_PER_USD, type AdminSettings } from '@contrate-me/shared';
+  import { MICROS_PER_USD, type AdminSettings } from '@vitfolio/shared';
   import * as Card from '$lib/components/ui/card/index.js';
   import SpendProgress from '../settings/general/SpendProgress.svelte';
   import AmountField from './AmountField.svelte';

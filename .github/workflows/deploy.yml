@@ -127,14 +127,14 @@ jobs:
       - name: Send the release
         run: |
           tar -cz -C release . |
-            ssh vps 'umask 077 && mkdir -p contrate-me && cd contrate-me && flock -n .lock sh -c "rm -rf next && mkdir next && tar -xz -C next"'
+            ssh vps 'umask 077 && mkdir -p vitfolio && cd vitfolio && flock -n .lock sh -c "rm -rf next && mkdir next && tar -xz -C next"'
 
       - name: Deploy
         env:
           TOKEN: ${{ github.token }}
         run: |
           # shellcheck disable=SC2029
-          printf '%s' "$TOKEN" | ssh vps "contrate-me/next/deploy.sh $GITHUB_ACTOR"
+          printf '%s' "$TOKEN" | ssh vps "vitfolio/next/deploy.sh $GITHUB_ACTOR"
 
       - name: Check the site
         env:

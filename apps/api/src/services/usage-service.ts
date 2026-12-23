@@ -1,4 +1,4 @@
-import type { ApplicationUsageSummary, UsageQuery, UsageSummary } from '@contrate-me/shared';
+import type { ApplicationUsageSummary, UsageQuery, UsageSummary } from '@vitfolio/shared';
 import { DEFAULT_AI_USAGE_RETENTION_MONTHS } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import * as aiUsageRepo from '../repositories/ai-usage-repository.js';

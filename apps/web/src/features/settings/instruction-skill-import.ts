@@ -1,7 +1,7 @@
 import {
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
   type ImportInstructionSkillInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { ApiError } from '$lib/api/index.js';
 import { formatNumber } from '$lib/format.js';
 

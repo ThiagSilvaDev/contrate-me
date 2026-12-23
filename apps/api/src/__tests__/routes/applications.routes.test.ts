@@ -4,7 +4,7 @@ import {
   ApplicationAnalyticsSchema,
   type ResumeSectionKey,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   createTestApp,
   idOf,

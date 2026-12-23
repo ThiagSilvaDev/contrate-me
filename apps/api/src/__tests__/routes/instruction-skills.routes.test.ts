@@ -3,7 +3,7 @@ import {
   MAX_INSTRUCTION_SKILL_CONTENT_LENGTH,
   MAX_SAVED_INSTRUCTION_SKILLS,
   type InstructionSkill
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
 const INSTRUCTION_SKILL_WITH_TOOLS = [

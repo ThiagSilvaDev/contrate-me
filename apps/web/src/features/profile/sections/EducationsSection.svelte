@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Calendar } from '@lucide/svelte';
-  import { formatPeriod, type FullProfile } from '@contrate-me/shared';
+  import { formatPeriod, type FullProfile } from '@vitfolio/shared';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';
 

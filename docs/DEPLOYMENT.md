@@ -22,12 +22,12 @@ Only `web` is reachable from outside. The files are in `deploy/`: `Dockerfile`, 
 Create the VPS with an Ubuntu 24.04 template that includes Docker, and add your own SSH key. Then create the account the deploys use, with a key of its own. On your computer:
 
 ```bash
-ssh-keygen -t ed25519 -N '' -C contrate-me-deploy -f ~/.ssh/contrate-me-deploy
+ssh-keygen -t ed25519 -N '' -C vitfolio-deploy -f ~/.ssh/vitfolio-deploy
 ssh root@SERVER_IP 'adduser --disabled-password --gecos "" deploy && usermod -aG docker deploy &&
   install -d -m 700 -o deploy -g deploy /home/deploy/.ssh &&
-  install -m 600 -o deploy -g deploy /dev/stdin /home/deploy/.ssh/authorized_keys' < ~/.ssh/contrate-me-deploy.pub
-printf 'Host contrate-me\n  HostName SERVER_IP\n  User deploy\n  IdentityFile ~/.ssh/contrate-me-deploy\n' >> ~/.ssh/config
-ssh contrate-me docker version
+  install -m 600 -o deploy -g deploy /dev/stdin /home/deploy/.ssh/authorized_keys' < ~/.ssh/vitfolio-deploy.pub
+printf 'Host vitfolio\n  HostName SERVER_IP\n  User deploy\n  IdentityFile ~/.ssh/vitfolio-deploy\n' >> ~/.ssh/config
+ssh vitfolio docker version
 ```
 
 Whoever controls Docker controls the server, so treat this key like root's.
@@ -60,7 +60,7 @@ In the repository's **Settings > Environments**, create `production`, allow only
 | `AUTH_SECRET`                                 | `openssl rand -base64 32`. Changing it signs everyone out                                                         |
 | `POSTGRES_PASSWORD`                           | `openssl rand -hex 32`. Used when the database is created: do not change it afterwards                            |
 | `SMTP_URL`                                    | `smtps://user:password@smtp.example.com:465`, with special characters of the password encoded (`@` becomes `%40`) |
-| `EMAIL_FROM`                                  | `Contrate-me <login@example.com>`, an address that server may send from                                           |
+| `EMAIL_FROM`                                  | `Vitfolio <login@example.com>`, an address that server may send from                                              |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`    | Optional: [Google sign-in](../README.md#running-in-production)                                                    |
 | `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`          | Set both for automatic mode, or one of them to use a single model                                                 |
 | `GRAFANA_LOGS_URL`, `GRAFANA_LOGS_USER`       | Optional, and the next three with them: [monitoring](./OBSERVABILITY.md#setup)                                    |
@@ -70,7 +70,7 @@ In the repository's **Settings > Environments**, create `production`, allow only
 With [`gh`](https://cli.github.com), from the repository:
 
 ```bash
-gh secret set VPS_SSH_KEY --env production < ~/.ssh/contrate-me-deploy
+gh secret set VPS_SSH_KEY --env production < ~/.ssh/vitfolio-deploy
 ssh-keyscan -t ed25519 SERVER_IP | gh secret set VPS_KNOWN_HOSTS --env production
 openssl rand -base64 32 | gh secret set AUTH_SECRET --env production
 openssl rand -hex 32 | gh secret set POSTGRES_PASSWORD --env production
@@ -95,7 +95,7 @@ GitHub never shows a secret again.
 3. starts the new version. The site is away for a few seconds. Answers being written are interrupted, and the chat offers to send the message again;
 4. returns to the previous version if the new one does not start.
 
-The workflow's log is public, so it shows only the name of each step and why the API refused to start. The rest is on the server, in `contrate-me/deploy.log`.
+The workflow's log is public, so it shows only the name of each step and why the API refused to start. The rest is on the server, in `vitfolio/deploy.log`.
 
 **To go back**, open the run of the version you want and choose **Re-run all jobs** (GitHub allows it for 30 days). Migrations are not undone, so each one must also suit the version before it: add columns in one release and remove the old ones in a later one.
 
@@ -105,37 +105,37 @@ The workflow's log is public, so it shows only the name of each step and why the
 
 ## Backups
 
-The `backup` service saves the database once a day in `contrate-me/backups/`, and each deploy saves one before touching it. They are kept for 14 days, which is also how long the data of someone deleted from the app survives there. Word and PDF files are left out: the app can generate them again.
+The `backup` service saves the database once a day in `vitfolio/backups/`, and each deploy saves one before touching it. They are kept for 14 days, which is also how long the data of someone deleted from the app survives there. Word and PDF files are left out: the app can generate them again.
 
 They are on the same disk as the database, so losing the server loses both. Copy them to another place, encrypted, because they hold everyone's personal data:
 
 ```bash
-rsync -a contrate-me:contrate-me/backups/ ~/contrate-me-backups/
+rsync -a vitfolio:vitfolio/backups/ ~/vitfolio-backups/
 ```
 
 To put one back:
 
 ```bash
-ssh contrate-me
-cd contrate-me/current
+ssh vitfolio
+cd vitfolio/current
 docker compose stop api
 docker compose run --rm backup restore daily-20261224-030000.dump
 docker compose run --rm api node apps/api/dist/db/migrate.js   # if it is older than the last deploy
 docker compose start api
 ```
 
-The database from before is kept under another name, which the command prints. When you no longer need it: `docker compose exec postgres dropdb -U contrate_me NAME`.
+The database from before is kept under another name, which the command prints. When you no longer need it: `docker compose exec postgres dropdb -U vitfolio NAME`.
 
 ## On the server
 
 ```bash
-ssh contrate-me
-cd contrate-me/current
+ssh vitfolio
+cd vitfolio/current
 docker compose ps                                  # what is running
 docker compose logs --tail 100 api
-docker compose exec postgres psql -U contrate_me   # the database
+docker compose exec postgres psql -U vitfolio   # the database
 ```
 
-If a migration fails, the current version keeps running and `contrate-me/deploy.log` says why. Prisma then refuses every later deploy until the failure is marked as solved: `docker compose run --rm -w /app/apps/api api node /app/node_modules/prisma/build/index.js migrate resolve --rolled-back MIGRATION_NAME`.
+If a migration fails, the current version keeps running and `vitfolio/deploy.log` says why. Prisma then refuses every later deploy until the failure is marked as solved: `docker compose run --rm -w /app/apps/api api node /app/node_modules/prisma/build/index.js migrate resolve --rolled-back MIGRATION_NAME`.
 
 `docker compose down --volumes` deletes the database, the generated files and the certificate. There is no reason to run it here.

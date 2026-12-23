@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { applicationStage } from '@contrate-me/shared';
+import { applicationStage } from '@vitfolio/shared';
 import type {
   ApplicationSummary,
   ChatCard,
@@ -11,7 +11,7 @@ import type {
   ChatTurnEvent,
   FullProfile,
   ModelChoice
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { buildApp } from '../../app.js';
 import type { DatabaseHandle } from '../../db/client.js';
 import { createFakeAi } from '../../dev/fake-ai.js';
@@ -47,7 +47,7 @@ describe('Fake AI server', () => {
 
   beforeEach(async () => {
     calls = [];
-    artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+    artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-test-'));
     provisionedDb = await provisionTestDatabaseUrl();
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
     slowDown = async () => {};

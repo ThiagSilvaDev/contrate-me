@@ -4,7 +4,7 @@ import type {
   FitAssessment,
   FitRequirement,
   JobAnalysis
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 export const FIT_STATUS: Record<
   FitRequirement['status'],

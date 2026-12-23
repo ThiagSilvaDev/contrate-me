@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends { content: string }">
   import { Plus, Trash } from '@lucide/svelte';
-  import { MAX_BULLET_CONTENT_LENGTH } from '@contrate-me/shared';
+  import { MAX_BULLET_CONTENT_LENGTH } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';

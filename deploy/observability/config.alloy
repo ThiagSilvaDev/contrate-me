@@ -6,21 +6,21 @@ logging {
 	level = "warn"
 }
 
-// ---- Logs: containers with the label `contrate-me.logs=api` ----
+// ---- Logs: containers with the label `vitfolio.logs=api` ----
 
 discovery.docker "api" {
 	host = "unix:///var/run/docker.sock"
 
 	filter {
 		name   = "label"
-		values = ["contrate-me.logs=api"]
+		values = ["vitfolio.logs=api"]
 	}
 }
 
 loki.source.docker "api" {
 	host       = "unix:///var/run/docker.sock"
 	targets    = discovery.docker.api.targets
-	labels     = {service_name = "contrate-me-api"}
+	labels     = {service_name = "vitfolio-api"}
 	forward_to = [loki.process.api.receiver]
 }
 
@@ -133,7 +133,7 @@ prometheus.relabel "kept" {
 	// The exporters name themselves after their container or their connection address.
 	rule {
 		target_label = "instance"
-		replacement  = "contrate-me"
+		replacement  = "vitfolio"
 	}
 }
 

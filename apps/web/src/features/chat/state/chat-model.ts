@@ -4,7 +4,7 @@ import {
   normalizeLookupKey,
   stagePhase,
   undoneChanges
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type {
   ApplicationDetail,
   ChatCheckpoint,
@@ -13,7 +13,7 @@ import type {
   ChatMessage,
   ChatStage,
   PlanChange
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { formatDayLongMonth, formatTime } from '$lib/format.js';
 
 /** Adds a streamed message, or replaces it when the same id arrives again. */

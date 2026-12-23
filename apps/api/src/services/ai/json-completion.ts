@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import type { z } from 'zod';
-import { stepModel, type AiProvider, type AiStep, type ModelChoice } from '@contrate-me/shared';
+import { stepModel, type AiProvider, type AiStep, type ModelChoice } from '@vitfolio/shared';
 import {
   AiProviderError,
   classifyProviderError,

@@ -5,7 +5,7 @@ import type {
   EvidenceQuestion,
   ModelChoice,
   TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../../db/client.js';
 import type { ApplicationRow } from '../../repositories/application-repository.js';
 import * as chatRepo from '../../repositories/chat-repository.js';

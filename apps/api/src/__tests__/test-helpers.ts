@@ -6,12 +6,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { inject, vi } from 'vitest';
-import type {
-  ApplicationDetail,
-  FullProfile,
-  ModelChoice,
-  TailoringPlan
-} from '@contrate-me/shared';
+import type { ApplicationDetail, FullProfile, ModelChoice, TailoringPlan } from '@vitfolio/shared';
 import { buildApp, type BuildAppOptions } from '../app.js';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
@@ -54,7 +49,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     port: 0,
     host: '127.0.0.1',
     databaseUrl: '',
-    artifactsDir: path.join(os.tmpdir(), 'contrate-me-test'),
+    artifactsDir: path.join(os.tmpdir(), 'vitfolio-test'),
     auth: {
       appUrl: TEST_APP_URL,
       secret: 'a-secret-used-only-by-the-tests-of-the-api',
@@ -172,7 +167,7 @@ export interface TestAppContext {
 export async function createTestApp(
   options: { auth?: Partial<AuthConfig>; logger?: BuildAppOptions['logger'] } = {}
 ): Promise<TestAppContext> {
-  const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-test-'));
+  const tempArtifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-test-'));
   let provisioned: ProvisionedTestDatabase | undefined;
   let dbHandle: DatabaseHandle | undefined;
   let app: FastifyInstance | undefined;
@@ -519,10 +514,10 @@ export async function populateTestProfile(app: ApiClient): Promise<FullProfile> 
     method: 'POST',
     url: '/api/profile/projects',
     payload: {
-      name: 'Contrate-me',
+      name: 'Vitfolio',
       roleOrContext: 'Autora',
-      url: 'https://contrate.me',
-      repoUrl: 'https://github.com/marinaoliveira/contrate-me',
+      url: 'https://vitfolio.example.com',
+      repoUrl: 'https://github.com/marinaoliveira/vitfolio',
       techStack: ['TypeScript', 'Node.js', 'Docker'],
       startDate: 'Jan 2024',
       endDate: '',

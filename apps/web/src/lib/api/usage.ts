@@ -4,7 +4,7 @@ import {
   type ApplicationUsageSummary,
   type UsageQuery,
   type UsageSummary
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { request } from './http.js';
 
 export const usageApi = {

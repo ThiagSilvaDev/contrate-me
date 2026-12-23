@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Invite, UserLimit } from '@contrate-me/shared';
+  import type { Invite, UserLimit } from '@vitfolio/shared';
   import Modal from '$lib/components/composed/Modal.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import LimitFields from './LimitFields.svelte';

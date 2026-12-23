@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FullProfile } from '@contrate-me/shared';
+import type { FullProfile } from '@vitfolio/shared';
 import { parseResumeMonth, profileTimeline, timelineEvidence } from '../../services/ai/timeline.js';
 
 function experience(

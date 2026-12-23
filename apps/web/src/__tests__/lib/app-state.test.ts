@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SettingsResponse } from '@contrate-me/shared';
+import type { SettingsResponse } from '@vitfolio/shared';
 
 vi.mock('../../lib/api/index.js', () => ({
   api: { getSettings: vi.fn(), getHealth: vi.fn() }

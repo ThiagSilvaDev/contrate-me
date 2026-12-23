@@ -60,10 +60,10 @@ describe('Profile routes', () => {
       method: 'POST',
       url: '/api/profile/projects',
       payload: {
-        name: 'Contrate-me',
+        name: 'Vitfolio',
         roleOrContext: 'Autor',
-        url: 'https://contrate.me',
-        repoUrl: 'https://github.com/user/contrate-me',
+        url: 'https://vitfolio.example.com',
+        repoUrl: 'https://github.com/user/vitfolio',
         techStack: ['TypeScript', 'Svelte'],
         startDate: 'Jan 2025',
         endDate: 'Dez 2025',
@@ -73,7 +73,7 @@ describe('Profile routes', () => {
     });
     expect(createRes.statusCode).toBe(201);
     const createdProj = createRes.json().projects[0];
-    expect(createdProj.name).toBe('Contrate-me');
+    expect(createdProj.name).toBe('Vitfolio');
     expect(createdProj.isCurrent).toBe(true);
     expect(createdProj.endDate).toBe('');
 
@@ -81,10 +81,10 @@ describe('Profile routes', () => {
       method: 'PUT',
       url: `/api/profile/projects/${createdProj.id}`,
       payload: {
-        name: 'Contrate-me',
+        name: 'Vitfolio',
         roleOrContext: 'Autor',
-        url: 'https://contrate.me',
-        repoUrl: 'https://github.com/user/contrate-me',
+        url: 'https://vitfolio.example.com',
+        repoUrl: 'https://github.com/user/vitfolio',
         techStack: ['TypeScript', 'Svelte'],
         startDate: 'Jan 2025',
         endDate: 'Out 2025',

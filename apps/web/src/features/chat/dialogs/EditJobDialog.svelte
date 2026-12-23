@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatNumber } from '$lib/format.js';
   import { untrack } from 'svelte';
-  import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH } from '@contrate-me/shared';
+  import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';

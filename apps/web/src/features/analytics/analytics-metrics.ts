@@ -1,4 +1,4 @@
-import { matchTier, type ApplicationSummary, type MatchTier } from '@contrate-me/shared';
+import { matchTier, type ApplicationSummary, type MatchTier } from '@vitfolio/shared';
 import { getMatchTierPresentation } from '../applications/presentation.js';
 import { computeHistoryStats } from '../applications/history/application-status.js';
 

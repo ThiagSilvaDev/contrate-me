@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Calendar, Link2 } from '@lucide/svelte';
-  import type { FullProfile } from '@contrate-me/shared';
+  import type { FullProfile } from '@vitfolio/shared';
   import ExternalLink from '../editors/ExternalLink.svelte';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';

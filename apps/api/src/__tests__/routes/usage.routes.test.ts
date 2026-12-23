@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ApplicationUsageSummarySchema, UsageSummarySchema } from '@contrate-me/shared';
+import { ApplicationUsageSummarySchema, UsageSummarySchema } from '@vitfolio/shared';
 import { buildApp } from '../../app.js';
 import { CodeInbox, signIn } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';

@@ -7,7 +7,7 @@ import {
   type ApplicationSummary,
   type ApplicationTracking,
   type ApplicationTrackingStatus
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { getMatchPresentation, STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
 import { formatRelative } from '$lib/format.js';
 

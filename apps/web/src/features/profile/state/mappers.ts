@@ -13,8 +13,8 @@ import type {
   ProjectInput,
   SkillCategory,
   SkillCategoryInput
-} from '@contrate-me/shared';
-import { normalizeLookupKey } from '@contrate-me/shared';
+} from '@vitfolio/shared';
+import { normalizeLookupKey } from '@vitfolio/shared';
 
 export interface DraftBullet {
   id?: string;

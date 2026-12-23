@@ -12,7 +12,7 @@ import { privateReport } from './private-report.js';
 export function startFaro(url: string, environment: string): void {
   initializeFaro({
     url,
-    app: { name: 'contrate-me-web', environment },
+    app: { name: 'vitfolio-web', environment },
     instrumentations: [new ErrorsInstrumentation(), new SessionInstrumentation()],
     trackGeolocation: false,
     preventGlobalExposure: true,

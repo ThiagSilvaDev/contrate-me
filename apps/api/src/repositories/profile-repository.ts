@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { normalizeLookupKey } from '@contrate-me/shared';
+import { normalizeLookupKey } from '@vitfolio/shared';
 import type {
   CertificationInput,
   EducationInput,
@@ -9,7 +9,7 @@ import type {
   ProfileInput,
   ProjectInput,
   SkillCategoryInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
 import { safeParseStringArray } from '../lib/json.js';

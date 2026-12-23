@@ -5,7 +5,7 @@ import {
   type ChatReference,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 /**
  * A résumé item the preview lets the user point at: clicking it opens the

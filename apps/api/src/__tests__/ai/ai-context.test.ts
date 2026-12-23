@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatTurnEvent } from '@contrate-me/shared';
+import type { ChatTurnEvent } from '@vitfolio/shared';
 import {
   aiContext,
   getAiContext,

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { UNAUTHENTICATED_CODE, type SessionUser } from '@contrate-me/shared';
+import { UNAUTHENTICATED_CODE, type SessionUser } from '@vitfolio/shared';
 import { toFetchHeaders } from '../lib/headers.js';
 import { HttpError } from '../lib/http-error.js';
 import type { AuthService } from '../services/auth-service.js';

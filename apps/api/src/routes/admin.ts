@@ -3,7 +3,7 @@ import {
   CreateInviteInputSchema,
   UpdateAdminSettingsInputSchema,
   UpdateInviteInputSchema
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { AdminService } from '../services/admin-service.js';
 import { userOf } from './access-guard.js';

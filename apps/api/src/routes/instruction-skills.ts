@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import {
   ImportInstructionSkillInputSchema,
   UpdateInstructionSkillInputSchema
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { HttpError } from '../lib/http-error.js';
 import type { ForUser } from '../services/for-user.js';
 import type { InstructionSkillService } from '../services/instruction-skill-service.js';

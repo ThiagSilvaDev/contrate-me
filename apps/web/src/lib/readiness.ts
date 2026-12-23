@@ -1,4 +1,4 @@
-import type { FullProfile } from '@contrate-me/shared';
+import type { FullProfile } from '@vitfolio/shared';
 
 export interface ProfileReadiness {
   hasBasicIdentity: boolean;

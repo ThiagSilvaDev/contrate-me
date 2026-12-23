@@ -9,7 +9,7 @@
     PencilLine,
     Send
   } from '@lucide/svelte';
-  import { MIN_JOB_TEXT_LENGTH, type ApplicationSummary } from '@contrate-me/shared';
+  import { MIN_JOB_TEXT_LENGTH, type ApplicationSummary } from '@vitfolio/shared';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { setPendingChatStart } from '../features/chat/state/chat-launch.js';

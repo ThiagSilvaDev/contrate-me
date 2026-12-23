@@ -3,7 +3,7 @@ import {
   AddEvidenceAnswerInputSchema,
   ApplicationTrackingInputSchema,
   CreateApplicationInputSchema
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ApplicationService } from '../services/application-service.js';
 import type { ForUser } from '../services/for-user.js';

@@ -7,7 +7,7 @@ import type {
   ProfileInput,
   ProjectInput,
   SkillCategoryInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { ApiClient } from './sign-in.js';
 
 type Unsorted<T> = Omit<T, 'sortOrder'>;

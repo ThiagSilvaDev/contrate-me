@@ -8,7 +8,7 @@ import {
   type ResumeSectionKey,
   type TailoredResumeData,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';

@@ -5,7 +5,7 @@ import {
   resolveSkillSelection,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 /** Something the user can show or hide in the résumé. */
 export interface PlanItem {

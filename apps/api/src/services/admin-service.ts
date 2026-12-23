@@ -7,7 +7,7 @@ import {
   type SessionUser,
   type UpdateAdminSettingsInput,
   type UpdateInviteInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';

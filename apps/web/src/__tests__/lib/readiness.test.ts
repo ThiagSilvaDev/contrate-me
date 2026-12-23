@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FullProfile } from '@contrate-me/shared';
+import type { FullProfile } from '@vitfolio/shared';
 import { evaluateProfileReadiness } from '../../lib/readiness.js';
 
 function createBaseProfile(overrides: Partial<FullProfile> = {}): FullProfile {
@@ -77,7 +77,7 @@ describe('evaluateProfileReadiness', () => {
         {
           id: 'p1',
           profileId: 'default-profile',
-          name: 'Contrate-me',
+          name: 'Vitfolio',
           roleOrContext: 'Autora',
           url: '',
           repoUrl: '',

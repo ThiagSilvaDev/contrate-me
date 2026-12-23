@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ApplicationTracking } from '@contrate-me/shared';
+import type { ApplicationTracking } from '@vitfolio/shared';
 import { HttpError } from '../../lib/http-error.js';
 import { EMPTY_TRACKING, nextTracking, type TrackingSubject } from '../../services/tracking.js';
 

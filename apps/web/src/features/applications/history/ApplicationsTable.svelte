@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/svelte';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
+  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
   import * as Select from '$lib/components/ui/select/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';

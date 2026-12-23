@@ -1,4 +1,4 @@
-import type { ChatCard, ChatMessage } from '@contrate-me/shared';
+import type { ChatCard, ChatMessage } from '@vitfolio/shared';
 import { clip } from './copy.js';
 
 /** The chat history as the model reads it (in English, like the prompts). */

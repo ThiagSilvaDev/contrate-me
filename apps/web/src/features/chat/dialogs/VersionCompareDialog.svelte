@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { ChevronLeft, ChevronRight } from '@lucide/svelte';
-  import type { ChatCheckpoint, PlanChange } from '@contrate-me/shared';
+  import type { ChatCheckpoint, PlanChange } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import * as Select from '$lib/components/ui/select/index.js';

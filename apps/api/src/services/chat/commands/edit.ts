@@ -1,4 +1,4 @@
-import { CHAT_HISTORY_WINDOW, type ChatCard } from '@contrate-me/shared';
+import { CHAT_HISTORY_WINDOW, type ChatCard } from '@vitfolio/shared';
 import { HttpError } from '../../../lib/http-error.js';
 import * as chatRepo from '../../../repositories/chat-repository.js';
 import type { ChatEditResult, ChatTurnContext } from '../../ai/index.js';

@@ -1,4 +1,4 @@
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 
 function localDay(date: Date, offset = 0): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);

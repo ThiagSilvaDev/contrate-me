@@ -5,7 +5,7 @@ import {
   resolveProposalText,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 export interface Evidence {
   id: string;

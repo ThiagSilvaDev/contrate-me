@@ -1,4 +1,4 @@
-import type { ChatAnswer, ChatEvidence } from '@contrate-me/shared';
+import type { ChatAnswer, ChatEvidence } from '@vitfolio/shared';
 import {
   ADD_SUGGESTIONS_PROMPT,
   answersNoted,

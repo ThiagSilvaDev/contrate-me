@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CircleCheck, Copy, TriangleAlert } from '@lucide/svelte';
-  import type { Invite, UserRole } from '@contrate-me/shared';
+  import type { Invite, UserRole } from '@vitfolio/shared';
   import Modal from '$lib/components/composed/Modal.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';

@@ -6,7 +6,7 @@
     PROVIDER_LABELS,
     type ModelChoice,
     type SettingsResponse
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import ModelSelector from '$lib/components/composed/ModelSelector.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Label } from '$lib/components/ui/label/index.js';

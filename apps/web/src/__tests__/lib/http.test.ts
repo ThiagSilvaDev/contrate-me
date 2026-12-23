@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HealthResponseSchema } from '@contrate-me/shared';
+import { HealthResponseSchema } from '@vitfolio/shared';
 import { ApiError, openStream, request, toApiError } from '../../lib/api/http.js';
 
 const json = (body: unknown, status = 200) =>

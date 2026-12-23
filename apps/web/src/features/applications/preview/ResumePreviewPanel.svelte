@@ -7,7 +7,7 @@
     type DensityPreset,
     type ResumeSectionKey,
     type TailoredResumeData
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
   import * as Tooltip from '$lib/components/ui/tooltip/index.js';

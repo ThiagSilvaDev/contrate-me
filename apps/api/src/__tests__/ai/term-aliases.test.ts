@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasGroup, equivalentTerms, type FullProfile } from '@contrate-me/shared';
+import { aliasGroup, equivalentTerms, type FullProfile } from '@vitfolio/shared';
 import {
   applyPlanPatch,
   basePlan,

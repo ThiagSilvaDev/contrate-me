@@ -8,7 +8,7 @@ import {
   type ChatTurnEvent,
   type FullProfile,
   type SettingsResponse
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { chatApi } from '../../lib/api/chat.js';
 import { ApiError } from '../../lib/api/http.js';
 import { appState } from '../../lib/app-state.svelte.js';

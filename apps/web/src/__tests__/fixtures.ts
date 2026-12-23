@@ -1,8 +1,4 @@
-import {
-  DEFAULT_MODEL_CHOICE,
-  type ApplicationDetail,
-  type TailoringPlan
-} from '@contrate-me/shared';
+import { DEFAULT_MODEL_CHOICE, type ApplicationDetail, type TailoringPlan } from '@vitfolio/shared';
 
 // Mirrors the plan builders in apps/api/src/__tests__/fixtures.ts: web tests can't import the API's
 // test files, and test fixtures don't belong in the shared package's build.

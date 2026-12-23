@@ -8,7 +8,7 @@ import {
   type EvidenceSuggestion,
   type FitRequirement,
   type FullProfile
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { extractNumericTokens, type ProjectedProfile } from './evidence-guard.js';
 
 const optionalId = z

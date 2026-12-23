@@ -6,7 +6,7 @@ import type {
   AiStep,
   RetryReason,
   StepModel
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 import type { CompletionRequest } from './provider-adapters.js';
 

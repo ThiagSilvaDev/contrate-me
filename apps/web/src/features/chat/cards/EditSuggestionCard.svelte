@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check } from '@lucide/svelte';
-  import type { ChatCard } from '@contrate-me/shared';
+  import type { ChatCard } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
 
   type SuggestionCard = Extract<ChatCard, { kind: 'edit_suggestion' }>;

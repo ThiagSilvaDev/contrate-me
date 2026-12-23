@@ -1,10 +1,5 @@
 import crypto from 'node:crypto';
-import {
-  UserLimitSchema,
-  UserRoleSchema,
-  type UserLimit,
-  type UserRole
-} from '@contrate-me/shared';
+import { UserLimitSchema, UserRoleSchema, type UserLimit, type UserRole } from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
 import type { Invite as InviteRow } from '../generated/prisma/client.js';

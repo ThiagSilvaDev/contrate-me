@@ -3,7 +3,7 @@ import {
   normalizeLookupKey,
   normalizeSearchText,
   type FullProfile
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { containsEquivalentTerm, type Evidence } from './evidence-guard.js';
 
 /**

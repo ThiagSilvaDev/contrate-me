@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import type { EvidenceQuestion, FullProfile, JobAnalysis } from '@contrate-me/shared';
+import type { EvidenceQuestion, FullProfile, JobAnalysis } from '@vitfolio/shared';
 import { basePlan, AiService, type ChatEditContext } from '../../services/ai/index.js';
 import { chatEditPrompt, chatQuestionPrompt } from '../../services/ai/prompts.js';
 

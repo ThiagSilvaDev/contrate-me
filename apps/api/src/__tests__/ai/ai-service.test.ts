@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import type { FullProfile, ModelChoice, StepModel } from '@contrate-me/shared';
+import type { FullProfile, ModelChoice, StepModel } from '@vitfolio/shared';
 import { basePlan, AiService, filterResumeGaps } from '../../services/ai/index.js';
 import { completionRequest } from '../../services/ai/provider-adapters.js';
 import {

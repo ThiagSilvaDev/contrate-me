@@ -22,13 +22,13 @@ export type InstructionSkillMarkdownParseResult =
 
 export const INSTRUCTION_SKILL_WARNING_MESSAGES: Record<InstructionSkillWarningCode, string> = {
   tools:
-    'O cabeçalho define ferramentas (allowed-tools/tools). O Contrate-me não executa ferramentas, então essa parte será ignorada.',
+    'O cabeçalho define ferramentas (allowed-tools/tools). O Vitfolio não executa ferramentas, então essa parte será ignorada.',
   'relative-links':
     'A skill tem links para arquivos locais. Só o texto é importado, então esses arquivos não serão lidos.',
   'bundled-files':
     'A skill cita as pastas scripts/, references/ ou assets/. Arquivos anexos não são importados e serão ignorados.',
   'code-blocks':
-    'A skill tem blocos de código bash, sh ou python. O Contrate-me não executa código, então eles valem só como texto.',
+    'A skill tem blocos de código bash, sh ou python. O Vitfolio não executa código, então eles valem só como texto.',
   'name-truncated': `O nome foi cortado para ${MAX_INSTRUCTION_SKILL_NAME_LENGTH} caracteres.`,
   'description-truncated': `A descrição foi cortada para ${MAX_INSTRUCTION_SKILL_DESCRIPTION_LENGTH} caracteres.`
 };

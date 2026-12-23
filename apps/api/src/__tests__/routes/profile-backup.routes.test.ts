@@ -40,7 +40,7 @@ describe('Profile backup routes', () => {
         'POST',
         '/api/profile/projects',
         {
-          name: 'Contrate-me',
+          name: 'Vitfolio',
           techStack: ['TypeScript'],
           bullets: [{ content: 'Gerador de currículos.' }]
         }

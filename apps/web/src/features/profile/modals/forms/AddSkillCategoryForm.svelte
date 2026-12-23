@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Wrench } from '@lucide/svelte';
-  import type { SkillCategory } from '@contrate-me/shared';
+  import type { SkillCategory } from '@vitfolio/shared';
   import SkillListInput from '../../editors/SkillListInput.svelte';
   import type { SkillCategoryDraft } from '../../state/mappers.js';
   import ProfileTextField from './ProfileTextField.svelte';

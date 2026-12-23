@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FitRequirement } from '@contrate-me/shared';
+import type { FitRequirement } from '@vitfolio/shared';
 import {
   hasAnswersOutsideProfile,
   requirementGroups

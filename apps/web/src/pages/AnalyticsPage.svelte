@@ -9,7 +9,7 @@
     CircleCheck,
     Plus
   } from '@lucide/svelte';
-  import { applicationStage, type ApplicationAnalytics } from '@contrate-me/shared';
+  import { applicationStage, type ApplicationAnalytics } from '@vitfolio/shared';
   import ApplicationFunnel from '../features/analytics/ApplicationFunnel.svelte';
   import { responseOutcomes, trackedOutcomes } from '../features/analytics/application-activity.js';
   import ApplicationInsights from '../features/analytics/ApplicationInsights.svelte';

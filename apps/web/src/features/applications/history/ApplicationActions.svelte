@@ -4,7 +4,7 @@
     applicationStage,
     type ApplicationSummary,
     type ApplicationTrackingStatus
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { api } from '$lib/api/index.js';

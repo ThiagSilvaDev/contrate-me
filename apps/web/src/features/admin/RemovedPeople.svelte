@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Trash2 } from '@lucide/svelte';
-  import type { Invite } from '@contrate-me/shared';
+  import type { Invite } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import type { AdminPanel } from './state/admin-panel.svelte.js';
 

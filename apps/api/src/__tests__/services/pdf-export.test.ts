@@ -18,7 +18,7 @@ describe('createPdfExporter with a stand-in for LibreOffice', () => {
   let log: string;
 
   beforeEach(async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-soffice-'));
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-soffice-'));
     profileDir = path.join(dir, 'profile');
     log = path.join(dir, 'log');
     await fs.writeFile(log, '');

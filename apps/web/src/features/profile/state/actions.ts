@@ -6,7 +6,7 @@ import type {
   Language,
   Project,
   SkillCategory
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { api } from '../../../lib/api/index.js';
 import {
   createEmptyCertificationDraft,

@@ -10,7 +10,7 @@
     PencilLine,
     TextCursorInput
   } from '@lucide/svelte';
-  import type { ChatIntent } from '@contrate-me/shared';
+  import type { ChatIntent } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Popover from '$lib/components/ui/popover/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';

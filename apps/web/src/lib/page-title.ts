@@ -1,6 +1,6 @@
 import type { RouteMatch } from './router.svelte.js';
 
-const APP_NAME = 'Contrate-me';
+const APP_NAME = 'Vitfolio';
 
 const TITLES: Record<
   Exclude<RouteMatch['name'], 'new-application' | 'application' | 'history'>,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMutationResult, FullProfile, TailoringPlan } from '@contrate-me/shared';
+import type { ChatMutationResult, FullProfile, TailoringPlan } from '@vitfolio/shared';
 import { findByIdForUpdate } from '../../repositories/application-repository.js';
 import { createApplication, messagesOf, runTurn, threadOf } from '../chat-helpers.js';
 import {

@@ -1,4 +1,4 @@
-import { normalizeLookupKey, type EvidenceQuestion } from '@contrate-me/shared';
+import { normalizeLookupKey, type EvidenceQuestion } from '@vitfolio/shared';
 import type { Evidence, ProjectedProfile } from './evidence-guard.js';
 
 /**

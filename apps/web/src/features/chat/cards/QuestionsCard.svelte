@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check } from '@lucide/svelte';
-  import { MAX_EVIDENCE_ANSWER_LENGTH, type ChatAnswer, type ChatCard } from '@contrate-me/shared';
+  import { MAX_EVIDENCE_ANSWER_LENGTH, type ChatAnswer, type ChatCard } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
 

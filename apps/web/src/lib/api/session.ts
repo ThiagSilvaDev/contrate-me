@@ -1,4 +1,4 @@
-import { SessionUserSchema, SignInOptionsSchema } from '@contrate-me/shared';
+import { SessionUserSchema, SignInOptionsSchema } from '@vitfolio/shared';
 import { postJson, request } from './http.js';
 
 export const sessionApi = {

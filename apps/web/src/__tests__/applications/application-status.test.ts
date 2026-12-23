@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 import {
   computeHistoryStats,
   defaultHistoryTab,

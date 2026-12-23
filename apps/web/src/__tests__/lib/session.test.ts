@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimPrivateData, clearPrivateData } from '../../lib/private-data.js';
 import { loginPath, safeReturnPath } from '../../lib/sign-in-return.js';
 
-const DRAFTS = 'contrate-me:chat-drafts';
+const DRAFTS = 'vitfolio:chat-drafts';
 const ORIGIN = 'https://app.example.com';
 
 function storage(): Storage {
@@ -46,12 +46,12 @@ describe('what a browser keeps of a person', () => {
 
   it('is cleared at sign-out, but not the theme', () => {
     localStorage.setItem(DRAFTS, 'rascunho');
-    localStorage.setItem('contrate-me:theme', 'dark');
-    sessionStorage.setItem('contrate-me:chat-start', 'x');
+    localStorage.setItem('vitfolio:theme', 'dark');
+    sessionStorage.setItem('vitfolio:chat-start', 'x');
     clearPrivateData();
     expect(localStorage.getItem(DRAFTS)).toBeNull();
-    expect(sessionStorage.getItem('contrate-me:chat-start')).toBeNull();
-    expect(localStorage.getItem('contrate-me:theme')).toBe('dark');
+    expect(sessionStorage.getItem('vitfolio:chat-start')).toBeNull();
+    expect(localStorage.getItem('vitfolio:theme')).toBe('dark');
   });
 });
 

@@ -1,4 +1,4 @@
-import type { ChatAnswer, EvidenceQuestion, FitAssessment, PlanChange } from '@contrate-me/shared';
+import type { ChatAnswer, EvidenceQuestion, FitAssessment, PlanChange } from '@vitfolio/shared';
 import { plural } from '../../lib/plural.js';
 import type { RewriteRejection } from '../ai/index.js';
 

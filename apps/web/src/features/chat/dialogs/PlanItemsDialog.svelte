@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
+  import type { FullProfile, TailoringPlan } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';

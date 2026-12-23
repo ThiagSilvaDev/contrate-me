@@ -9,7 +9,7 @@ vi.mock('nodemailer', () => ({ default: { createTransport } }));
 
 const SMTP = {
   url: 'smtps://user:pass@smtp.exemplo.com',
-  from: 'Contrate-me <ola@exemplo.com>'
+  from: 'Vitfolio <ola@exemplo.com>'
 };
 
 describe('createSmtpEmailSender', () => {
@@ -34,7 +34,7 @@ describe('createSmtpEmailSender', () => {
     expect(sendMail).toHaveBeenCalledExactlyOnceWith({
       from: SMTP.from,
       to: 'ana@exemplo.com',
-      subject: '123456 é o seu código do Contrate-me',
+      subject: '123456 é o seu código do Vitfolio',
       text: expect.stringMatching(/123456[^]*5 minutos[^]*Se você não pediu este código/)
     });
   });
@@ -48,7 +48,7 @@ describe('createSmtpEmailSender', () => {
     const [email] = sendMail.mock.calls[0] as [{ to: string; subject: string; text: string }];
     expect(email).toMatchObject({
       to: 'ana@exemplo.com',
-      subject: 'Seu convite para o Contrate-me'
+      subject: 'Seu convite para o Vitfolio'
     });
     expect(email.text).toContain('Marina convidou você');
     expect(email.text).toContain('https://app.exemplo.com');

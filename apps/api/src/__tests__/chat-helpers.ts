@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import type { ChatCard, ChatMessage, ChatThread, ChatTurnEvent } from '@contrate-me/shared';
+import type { ChatCard, ChatMessage, ChatThread, ChatTurnEvent } from '@vitfolio/shared';
 import type { ApiClient } from '../dev/sign-in.js';
 
 /** A job text the API accepts, for tests that only need some application. */

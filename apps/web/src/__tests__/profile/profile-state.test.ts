@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FullProfile } from '@contrate-me/shared';
+import type { FullProfile } from '@vitfolio/shared';
 import { createItemEditor, editItem } from '../../features/profile/state/actions.js';
 import {
   mergeSkillWithDraft,
@@ -71,10 +71,10 @@ function createSampleProfile(): FullProfile {
       {
         id: 'proj-1',
         profileId: 'default-profile',
-        name: 'Contrate-me',
+        name: 'Vitfolio',
         roleOrContext: 'Criadora e Mantenedora',
-        url: 'https://contrate.me',
-        repoUrl: 'https://github.com/marina/contrate-me',
+        url: 'https://vitfolio.example.com',
+        repoUrl: 'https://github.com/marina/vitfolio',
         techStack: ['TypeScript', 'Svelte'],
         startDate: 'Jan 2025',
         endDate: '',

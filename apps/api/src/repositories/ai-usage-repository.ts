@@ -14,7 +14,7 @@ import {
   type UsageRow,
   type UsageSummary,
   type UsageTotals
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { Prisma, type AiCall } from '../generated/prisma/client.js';
 import { parseJsonOrNull } from '../lib/json.js';

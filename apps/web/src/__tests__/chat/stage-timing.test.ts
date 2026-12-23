@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelChoice } from '@contrate-me/shared';
+import type { ModelChoice } from '@vitfolio/shared';
 import {
   expectedSeconds,
   formatSeconds,

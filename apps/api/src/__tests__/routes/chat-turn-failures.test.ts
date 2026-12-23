@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage } from '@contrate-me/shared';
+import type { ChatMessage } from '@vitfolio/shared';
 import { listMessages } from '../../repositories/chat-repository.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getAiContext } from '../../services/ai/ai-context.js';

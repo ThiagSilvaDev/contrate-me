@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import type { ChatCheckpoint, ChatCompareResult } from '@contrate-me/shared';
+import type { ChatCheckpoint, ChatCompareResult } from '@vitfolio/shared';
 import EditJobDialog from '../../features/chat/dialogs/EditJobDialog.svelte';
 import VersionCompareDialog from '../../features/chat/dialogs/VersionCompareDialog.svelte';
 import { stepVersion } from '../../features/chat/dialogs/version-compare.js';

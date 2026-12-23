@@ -1,4 +1,4 @@
-import type { ChatIntent } from '@contrate-me/shared';
+import type { ChatIntent } from '@vitfolio/shared';
 import type { TextMode } from './chat-model.js';
 
 /** Everything typed in one chat and not sent yet. */
@@ -10,7 +10,7 @@ export interface ChatDrafts {
   passages: Record<string, Record<ChatIntent, string>>;
 }
 
-const STORAGE_KEY = 'contrate-me:chat-drafts';
+const STORAGE_KEY = 'vitfolio:chat-drafts';
 /** The chat of an application that does not exist yet. */
 const NEW_CHAT = 'new';
 /** Chats kept; the ones left alone the longest go first. */

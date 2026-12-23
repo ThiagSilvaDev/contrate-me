@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BANNED_PHRASES } from '@contrate-me/shared';
+import { BANNED_PHRASES } from '@vitfolio/shared';
 import {
   analyzeJobPrompt,
   assessFitPrompt,

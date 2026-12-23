@@ -1,4 +1,4 @@
-import type { SettingsResponse, UpdateSettingsInput } from '@contrate-me/shared';
+import type { SettingsResponse, UpdateSettingsInput } from '@vitfolio/shared';
 import type { AppConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { getSettingsResponse, updateSettings } from '../repositories/settings-repository.js';

@@ -6,7 +6,7 @@
     ChatCard,
     ChatMessage,
     FullProfile
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { toast } from '../../../lib/toast.svelte.js';
   import { isLongText } from '../state/chat-model.js';

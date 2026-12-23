@@ -1,4 +1,4 @@
-import type { AiProviderErrorKind } from '@contrate-me/shared';
+import type { AiProviderErrorKind } from '@vitfolio/shared';
 
 /** Limits of one provider request. */
 export interface AiRequestLimits {

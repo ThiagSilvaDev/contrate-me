@@ -8,7 +8,7 @@ import {
   type ApplicationTracking,
   type ApplicationTrackingStatus,
   type ModelChoice
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { patchJson, postJson, request } from './http.js';
 
 export function getDocxDownloadUrl(id: string): string {

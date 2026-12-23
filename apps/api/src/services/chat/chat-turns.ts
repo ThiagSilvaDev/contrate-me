@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { ChatTurnEvent } from '@contrate-me/shared';
+import type { ChatTurnEvent } from '@vitfolio/shared';
 import { HttpError } from '../../lib/http-error.js';
 import type { ChatEmit } from './turn.js';
 

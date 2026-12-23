@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import type { FitRequirement, FullProfile, JobAnalysis } from '@contrate-me/shared';
+import type { FitRequirement, FullProfile, JobAnalysis } from '@vitfolio/shared';
 import {
   AiService,
   evidenceQuestionsPrompt,

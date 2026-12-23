@@ -1,6 +1,6 @@
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FullProfileSchema, type Invite } from '@contrate-me/shared';
+import { FullProfileSchema, type Invite } from '@vitfolio/shared';
 import type { AuthConfig } from '../../config.js';
 import { clientWith, cookieOf, signIn } from '../../dev/sign-in.js';
 import { privateLogger } from '../../logging.js';
@@ -379,7 +379,7 @@ describe('Sign-in endpoints and limits', () => {
       const res = await post(
         SEND,
         { email: `pessoa${i}@exemplo.com` },
-        { 'x-forwarded-for': `203.0.113.${i}`, 'x-contrate-me-client-ip': `203.0.113.${i}` },
+        { 'x-forwarded-for': `203.0.113.${i}`, 'x-vitfolio-client-ip': `203.0.113.${i}` },
         '198.51.100.7'
       );
       statuses.push(res.statusCode);

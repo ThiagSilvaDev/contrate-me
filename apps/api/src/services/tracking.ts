@@ -3,7 +3,7 @@ import {
   type ApplicationStatus,
   type ApplicationTracking,
   type ApplicationTrackingStatus
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { HttpError } from '../lib/http-error.js';
 
 const TRACKING_MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;

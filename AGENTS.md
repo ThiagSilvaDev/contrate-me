@@ -1,12 +1,12 @@
-# Contrate-me agent guide
+# Vitfolio agent guide
 
-Contrate-me is a workbench for tailoring résumés with AI and interactive review (invite-only and multi-user, moving toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [the domain model](docs/DOMAIN.md) for vocabulary, the application lifecycle, and business invariants. Read the domain model before changing business rules or naming a new concept.
+Vitfolio is a workbench for tailoring résumés with AI and interactive review (invite-only and multi-user, moving toward a hosted SaaS model). See [the architecture document](docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [the domain model](docs/DOMAIN.md) for vocabulary, the application lifecycle, and business invariants. Read the domain model before changing business rules or naming a new concept.
 
 ## Workspace map
 
-- [API](apps/api/AGENTS.md) (`@contrate-me/api`) owns HTTP endpoints, persistence, and backend workflows.
-- [Web](apps/web/AGENTS.md) (`@contrate-me/web`) owns the application UI.
-- `packages/shared` (`@contrate-me/shared`) owns Zod schemas, shared types, and pure domain helpers. It builds to `dist/`.
+- [API](apps/api/AGENTS.md) (`@vitfolio/api`) owns HTTP endpoints, persistence, and backend workflows.
+- [Web](apps/web/AGENTS.md) (`@vitfolio/web`) owns the application UI.
+- `packages/shared` (`@vitfolio/shared`) owns Zod schemas, shared types, and pure domain helpers. It builds to `dist/`.
 - `deploy/` holds the production images, Compose file and scripts, and `.github/workflows/` runs the checks and the deploy ([DEPLOYMENT.md](docs/DEPLOYMENT.md)). Workflow logs are public: never print a secret or what the server says.
 
 ## Shared conventions

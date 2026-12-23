@@ -1,4 +1,4 @@
-import type { ChatStage, ModelChoice } from '@contrate-me/shared';
+import type { ChatStage, ModelChoice } from '@vitfolio/shared';
 
 /**
  * How long each stage took last time on this browser, so a wait can say what to

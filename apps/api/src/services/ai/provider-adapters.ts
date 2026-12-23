@@ -5,7 +5,7 @@ import {
   type AiProvider,
   type ReasoningEffort,
   type StepModel
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 

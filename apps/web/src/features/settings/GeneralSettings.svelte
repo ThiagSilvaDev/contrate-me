@@ -9,7 +9,7 @@
     Sun,
     TriangleExclamationPoint
   } from '@lucide/svelte';
-  import { DEFAULT_TARGET_PAGES, MODEL_INFO, type TargetPages } from '@contrate-me/shared';
+  import { DEFAULT_TARGET_PAGES, MODEL_INFO, type TargetPages } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
   import { api } from '$lib/api/index.js';

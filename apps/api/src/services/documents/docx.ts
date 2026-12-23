@@ -6,7 +6,7 @@ import {
   type DensityPreset,
   type ResumeSectionKey,
   type TailoredResumeData
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 const wordNamespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const relationshipNamespace = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

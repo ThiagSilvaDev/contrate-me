@@ -2,7 +2,7 @@ import {
   HealthResponseSchema,
   SettingsResponseSchema,
   type UpdateSettingsInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { putJson, request } from './http.js';
 
 export const settingsApi = {

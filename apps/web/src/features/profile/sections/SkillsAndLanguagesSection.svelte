@@ -10,7 +10,7 @@
     Plus,
     Trash
   } from '@lucide/svelte';
-  import type { FullProfile } from '@contrate-me/shared';
+  import type { FullProfile } from '@vitfolio/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';

@@ -10,7 +10,7 @@ import {
   type FullProfile,
   type PlanChange,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   changesSummary,
   chatActions,
@@ -83,7 +83,7 @@ describe('drafts kept in the browser', () => {
   });
 
   it('survives storage it cannot read', () => {
-    localStorage.setItem('contrate-me:chat-drafts', '{oops');
+    localStorage.setItem('vitfolio:chat-drafts', '{oops');
     expect(loadDrafts('app')).toBeNull();
   });
 });
@@ -198,7 +198,7 @@ describe('texts', () => {
       }
     } as ApplicationDetail;
     expect(prioritiesInstruction(app)).toContain('Destaque: Node.js. Deixe de lado: PHP.');
-    expect(chatTitle('Dev', true, null)).toBe('Trabalhando… · Dev · Contrate-me');
-    expect(chatTitle('Dev', false, 'done')).toBe('✓ Pronto · Dev · Contrate-me');
+    expect(chatTitle('Dev', true, null)).toBe('Trabalhando… · Dev · Vitfolio');
+    expect(chatTitle('Dev', false, 'done')).toBe('✓ Pronto · Dev · Vitfolio');
   });
 });

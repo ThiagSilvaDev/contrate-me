@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check } from '@lucide/svelte';
-  import type { ApplicationDetail, ChatCard, FullProfile } from '@contrate-me/shared';
+  import type { ApplicationDetail, ChatCard, FullProfile } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Select from '$lib/components/ui/select/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';

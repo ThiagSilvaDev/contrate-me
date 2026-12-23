@@ -3,7 +3,7 @@ import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 import { migrateDatabase } from '../db/migrations.js';
 
-const TEMPLATE_DB = 'contrate_me_template';
+const TEMPLATE_DB = 'vitfolio_template';
 
 export interface TestDbConfig {
   adminUrl: string;

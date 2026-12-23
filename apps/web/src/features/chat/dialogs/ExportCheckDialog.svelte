@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check, TriangleAlert } from '@lucide/svelte';
-  import type { ApplicationDetail, FullProfile, ResumeSectionKey } from '@contrate-me/shared';
+  import type { ApplicationDetail, FullProfile, ResumeSectionKey } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { exportCheck, type ExportCheckId } from './export-check.js';

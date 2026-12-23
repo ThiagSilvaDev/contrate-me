@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TailoringPlan } from '@contrate-me/shared';
+import type { TailoringPlan } from '@vitfolio/shared';
 import { createApplication, messagesOf, parseEvents, threadOf } from '../chat-helpers.js';
 import {
   createTestApp,

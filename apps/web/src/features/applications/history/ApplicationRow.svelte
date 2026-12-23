@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatShortDate } from '$lib/format.js';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
+  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
   import * as Table from '$lib/components/ui/table/index.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';

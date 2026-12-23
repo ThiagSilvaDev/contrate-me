@@ -10,7 +10,7 @@ import {
   normalizeModelChoice,
   fitMatchScore,
   planMatchScore
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type {
   AppliedInstructionSkillSnapshot,
   ApplicationDetail,
@@ -24,7 +24,7 @@ import type {
   ModelChoice,
   TailoredResumeData,
   TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import type { Application, Prisma } from '../generated/prisma/client.js';
 import { parseJsonOrNull } from '../lib/json.js';

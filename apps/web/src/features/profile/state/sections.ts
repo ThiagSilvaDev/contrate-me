@@ -1,5 +1,5 @@
 import { Award, Briefcase, FolderGit2, GraduationCap, UserRound, Wrench } from '@lucide/svelte';
-import type { FullProfile } from '@contrate-me/shared';
+import type { FullProfile } from '@vitfolio/shared';
 
 export type ProfileSectionId =
   | 'section-basic'

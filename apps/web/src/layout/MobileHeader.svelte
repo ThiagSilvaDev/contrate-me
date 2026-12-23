@@ -23,11 +23,11 @@
     class="font-display text-sidebar-accent-foreground hover:text-sidebar-primary flex min-h-10 items-center gap-2.5 text-[1.0625rem] font-bold tracking-[-0.03em] transition-colors duration-150 ease-out"
   >
     <img
-      src="/contrate-me-logo.png"
+      src="/vitfolio-logo.png"
       alt=""
       class="ring-sidebar-primary/30 size-7 shrink-0 rounded-md ring-1"
     />
-    Contrate-me<span class="sr-only">, ir para o Início</span>
+    Vitfolio<span class="sr-only">, ir para o Início</span>
   </button>
 
   <div class="-mr-2 flex items-center">

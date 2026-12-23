@@ -25,7 +25,7 @@ export interface RunningStart {
   applicationId?: string;
 }
 
-const START_KEY = 'contrate-me:chat-start';
+const START_KEY = 'vitfolio:chat-start';
 
 export function rememberRunningStart(start: RunningStart | null): void {
   try {

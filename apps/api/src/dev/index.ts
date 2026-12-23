@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { DEFAULT_MODEL_CHOICE } from '@contrate-me/shared';
+import { DEFAULT_MODEL_CHOICE } from '@vitfolio/shared';
 import { buildApp } from '../app.js';
 import { loadConfig, type AppConfig } from '../config.js';
 import { migrateDatabase } from '../db/migrations.js';
@@ -14,7 +14,7 @@ import { CodeInbox, signIn } from './sign-in.js';
 
 /**
  * `mise run dev:fake`: the API with a fake AI. It has its own port, Postgres database
- * (`contrate_me_fake`) and placeholder keys, so it never reads the real data nor reaches
+ * (`vitfolio_fake`) and placeholder keys, so it never reads the real data nor reaches
  * a provider. Google sign-in is off and codes appear in the terminal.
  */
 const HOST = '127.0.0.1';
@@ -22,7 +22,7 @@ const PORT = 3101;
 const APP_URL = 'http://localhost:5273';
 const ADMIN_EMAIL = 'admin@example.com';
 const MEMBER_EMAIL = 'ana@example.com';
-const FAKE_DB_NAME = 'contrate_me_fake';
+const FAKE_DB_NAME = 'vitfolio_fake';
 /** Change it when an existing fake database must be created again. */
 const SEED_SENTINEL_KEY = 'dev_fake_seeded_v3';
 

@@ -15,7 +15,7 @@ import {
   type JobAnalysis,
   type ModelChoice,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type {
   AiClient,
   ChatEditContext,

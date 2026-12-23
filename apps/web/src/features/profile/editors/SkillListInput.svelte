@@ -4,7 +4,7 @@
   import { tick, type Snippet } from 'svelte';
   import { ArrowLeft, ArrowRight, CodeXml, GripVertical, Plus, X } from '@lucide/svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { MAX_SKILL_LENGTH, normalizeLookupKey, type SkillCategory } from '@contrate-me/shared';
+  import { MAX_SKILL_LENGTH, normalizeLookupKey, type SkillCategory } from '@vitfolio/shared';
 
   interface Props {
     skills: string[];

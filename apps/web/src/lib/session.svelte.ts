@@ -1,5 +1,5 @@
 import { tick } from 'svelte';
-import { UNAUTHENTICATED_CODE, type SessionUser } from '@contrate-me/shared';
+import { UNAUTHENTICATED_CODE, type SessionUser } from '@vitfolio/shared';
 import { api, ApiError } from './api/index.js';
 import { onUnauthenticated } from './api/http.js';
 import { claimPrivateData, clearPrivateData } from './private-data.js';

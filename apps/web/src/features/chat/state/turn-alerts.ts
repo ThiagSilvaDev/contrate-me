@@ -1,6 +1,6 @@
 /** Tells the user that a turn ended while they were looking at something else. */
 
-const APP_TITLE = 'Contrate-me — Currículos sob medida em Word e PDF';
+const APP_TITLE = 'Vitfolio — Currículos sob medida em Word e PDF';
 
 export type TurnOutcome = 'done' | 'failed';
 
@@ -17,7 +17,7 @@ export function chatTitle(
       : unseen === 'failed'
         ? '! Não terminou'
         : '';
-  return [state, jobTitle || 'Nova candidatura', 'Contrate-me'].filter(Boolean).join(' · ');
+  return [state, jobTitle || 'Nova candidatura', 'Vitfolio'].filter(Boolean).join(' · ');
 }
 
 export function resetTitle(): void {
@@ -38,7 +38,7 @@ export function notifyTurnEnded(jobTitle: string, outcome: TurnOutcome): void {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const notification = new Notification(
     outcome === 'done' ? 'A IA terminou' : 'A IA não conseguiu terminar',
-    { body: jobTitle, tag: 'contrate-me-chat' }
+    { body: jobTitle, tag: 'vitfolio-chat' }
   );
   notification.onclick = () => {
     window.focus();

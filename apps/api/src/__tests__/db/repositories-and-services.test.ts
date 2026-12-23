@@ -32,7 +32,7 @@ describe('repositories and helpers', () => {
 
   beforeEach(async () => {
     dbHandle = await createTestDatabase();
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-unit-'));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-unit-'));
   });
 
   afterEach(async () => {

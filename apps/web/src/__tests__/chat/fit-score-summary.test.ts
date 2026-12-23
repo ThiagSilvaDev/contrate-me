@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import type { FitAssessment } from '@contrate-me/shared';
+import type { FitAssessment } from '@vitfolio/shared';
 import FitScoreSummary from '../../features/chat/panel/FitScoreSummary.svelte';
 
 function createFit(overrides: Partial<FitAssessment> = {}): FitAssessment {

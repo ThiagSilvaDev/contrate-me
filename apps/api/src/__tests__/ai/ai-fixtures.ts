@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type OpenAI from 'openai';
-import type { FullProfile, JobAnalysis, ModelChoice } from '@contrate-me/shared';
+import type { FullProfile, JobAnalysis, ModelChoice } from '@vitfolio/shared';
 import { AiService, type ChatEditContext } from '../../services/ai/index.js';
 import { buildProfile } from '../fixtures.js';
 

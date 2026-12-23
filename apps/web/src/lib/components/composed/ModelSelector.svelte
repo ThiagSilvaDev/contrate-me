@@ -5,7 +5,7 @@
     type ModelChoice,
     type ModelOption,
     type ReasoningEffort
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Label } from '$lib/components/ui/label/index.js';
   import * as Select from '$lib/components/ui/select/index.js';
   import { cn } from '$lib/utils.js';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 import HistorySection from '../../features/applications/history/HistorySection.svelte';
 import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';

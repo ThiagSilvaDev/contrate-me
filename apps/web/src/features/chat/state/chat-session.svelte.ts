@@ -18,7 +18,7 @@ import {
   type FullProfile,
   type ModelChoice,
   type RequirementFocus
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { api } from '$lib/api/index.js';
 import type { ChatTurnPayload } from '$lib/api/chat.js';
 import { ApiError } from '$lib/api/http.js';

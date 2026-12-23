@@ -1,4 +1,4 @@
-import type { ChatCheckpoint } from '@contrate-me/shared';
+import type { ChatCheckpoint } from '@vitfolio/shared';
 import { formatDayMonthTime } from '$lib/format.js';
 
 export const ORIGIN_LABEL: Record<ChatCheckpoint['origin'], string> = {

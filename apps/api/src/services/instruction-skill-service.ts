@@ -4,7 +4,7 @@ import {
   type ImportInstructionSkillInput,
   type InstructionSkill,
   type UpdateInstructionSkillInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';
 import * as skillRepo from '../repositories/instruction-skill-repository.js';

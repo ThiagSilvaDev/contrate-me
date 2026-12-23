@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { UsageQuerySchema } from '@contrate-me/shared';
+import { UsageQuerySchema } from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ForUser } from '../services/for-user.js';
 import type { UsageService } from '../services/usage-service.js';

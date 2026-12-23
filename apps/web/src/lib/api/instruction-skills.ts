@@ -2,7 +2,7 @@ import type {
   ImportInstructionSkillInput,
   InstructionSkill,
   UpdateInstructionSkillInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { patchJson, postJson, request } from './http.js';
 
 const instructionSkillPath = (id: string) => `/api/instruction-skills/${encodeURIComponent(id)}`;

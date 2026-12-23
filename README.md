@@ -1,4 +1,4 @@
-# Contrate-me
+# Vitfolio
 
 A workbench for tailoring résumés with AI. Give it a job posting (pasted text) and it analyzes the requirements with the **DeepSeek or OpenAI API**, matches them against your structured **Master Profile**, walks you through an **interactive review** of every proposed edit, and exports a single-column **Word document** with an optional **PDF** from the same file.
 
@@ -28,14 +28,14 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and pipe
 
 ## Repository layout
 
-| Path                     | Package               | Description                                                            |
-| :----------------------- | :-------------------- | :--------------------------------------------------------------------- |
-| [`apps/api`](./apps/api) | `@contrate-me/api`    | Fastify backend: REST + SSE, persistence, AI, and résumé export        |
-| [`apps/web`](./apps/web) | `@contrate-me/web`    | Svelte 5 + Tailwind v4 frontend                                        |
-| `packages/shared`        | `@contrate-me/shared` | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`) |
-| `deploy/`                | n/a                   | Production images, Compose file and scripts                            |
-| `docs/`                  | n/a                   | Architecture, domain and operations documentation                      |
-| `data/`                  | n/a                   | Generated documents and fake-mode artifacts (git-ignored)              |
+| Path                     | Package            | Description                                                            |
+| :----------------------- | :----------------- | :--------------------------------------------------------------------- |
+| [`apps/api`](./apps/api) | `@vitfolio/api`    | Fastify backend: REST + SSE, persistence, AI, and résumé export        |
+| [`apps/web`](./apps/web) | `@vitfolio/web`    | Svelte 5 + Tailwind v4 frontend                                        |
+| `packages/shared`        | `@vitfolio/shared` | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`) |
+| `deploy/`                | n/a                | Production images, Compose file and scripts                            |
+| `docs/`                  | n/a                | Architecture, domain and operations documentation                      |
+| `data/`                  | n/a                | Generated documents and fake-mode artifacts (git-ignored)              |
 
 Each app has its own README with details: [API](./apps/api/README.md), [Web](./apps/web/README.md).
 
@@ -57,7 +57,7 @@ mise run db:migrate      # start local Postgres (compose.yaml) and create or upd
 mise run dev             # shared build + shared watch + API + web
 ```
 
-Without `mise`, start Postgres with `docker compose up -d --wait postgres`, create the tables with `npm run db:migrate -w @contrate-me/api`, and run `npm run dev`.
+Without `mise`, start Postgres with `docker compose up -d --wait postgres`, create the tables with `npm run db:migrate -w @vitfolio/api`, and run `npm run dev`.
 
 Open the web app, enter the `ADMIN_EMAIL` address and type the 6-digit code that appears in the terminal. Invite other people in **Administração**.
 
@@ -70,7 +70,7 @@ Open the app at `localhost`, not `127.0.0.1`: requests from any address other th
 
 ### Testing the chat without spending tokens
 
-`mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `contrate_me_fake` database on the local Postgres container (created, migrated and filled with samples automatically), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. Sign in as `admin@example.com` (admin, with the samples) or `ana@example.com` (member, empty); the code appears in the terminal, and neither Google nor an email server is needed. The terminal also shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `contrate_me_fake` database (`docker compose exec postgres dropdb -U contrate_me --if-exists contrate_me_fake`), and delete `data/fake/artifacts/`.
+`mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `vitfolio_fake` database on the local Postgres container (created, migrated and filled with samples automatically), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. Sign in as `admin@example.com` (admin, with the samples) or `ana@example.com` (member, empty); the code appears in the terminal, and neither Google nor an email server is needed. The terminal also shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `vitfolio_fake` database (`docker compose exec postgres dropdb -U vitfolio --if-exists vitfolio_fake`), and delete `data/fake/artifacts/`.
 
 In **Pedir um ajuste**, "encurte o resumo", "oculte um item" and "deixe mais impressionante" change the résumé. In **Fazer uma pergunta**, the same texts show the button that applies them, and "futebol" shows a declined topic. `/erro` fails once (so you can test the retry), `/invalido` returns a broken answer and `/lento` waits ten seconds (so you can test the stop button).
 
@@ -82,7 +82,7 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 The app runs on one server with Docker Compose, installed by GitHub Actions with its settings in GitHub's secrets: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) has the steps. Logs, metrics, browser errors and alerts can go to Grafana Cloud: [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md).
 
-Without Docker, run `npm run build`, `npm run db:migrate -w @contrate-me/api`, then `npm start -w @contrate-me/api`, and serve `apps/web/dist` and `/api` from the same HTTPS address, as `deploy/Caddyfile` does. The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM`, an HTTPS `APP_URL` and `TRUSTED_PROXIES`, the proxy's address. Run one API process: chat turns and locks live in its memory.
+Without Docker, run `npm run build`, `npm run db:migrate -w @vitfolio/api`, then `npm start -w @vitfolio/api`, and serve `apps/web/dist` and `/api` from the same HTTPS address, as `deploy/Caddyfile` does. The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM`, an HTTPS `APP_URL` and `TRUSTED_PROXIES`, the proxy's address. Run one API process: chat turns and locks live in its memory.
 
 To offer Google sign-in, create an OAuth client of type **Web application** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) with `<APP_URL>/api/auth/callback/google` as an authorized redirect URI, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 

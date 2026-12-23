@@ -14,7 +14,7 @@
     FullProfile,
     RequirementFocus,
     ResumeSectionKey
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Download, ListChecks } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';

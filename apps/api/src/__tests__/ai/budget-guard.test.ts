@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelChoice } from '@contrate-me/shared';
+import type { ModelChoice } from '@vitfolio/shared';
 import { HttpError } from '../../lib/http-error.js';
 import { grantAccess, revokeAccess, updateAccess } from '../../repositories/access-repository.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';

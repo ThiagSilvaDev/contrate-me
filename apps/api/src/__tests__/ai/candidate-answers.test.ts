@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EvidenceQuestion } from '@contrate-me/shared';
+import type { EvidenceQuestion } from '@vitfolio/shared';
 import {
   candidateAnswers,
   candidateAnswersField,

@@ -72,10 +72,10 @@ function createFullProfile(): FullProfile {
       {
         id: 'proj-1',
         profileId: 'default-profile',
-        name: 'Contrate-me',
+        name: 'Vitfolio',
         roleOrContext: 'Projeto open source',
-        url: 'https://contrate.me',
-        repoUrl: 'https://github.com/marina/contrate-me',
+        url: 'https://vitfolio.example.com',
+        repoUrl: 'https://github.com/marina/vitfolio',
         techStack: ['TypeScript', 'Svelte'],
         startDate: '2025-01',
         endDate: '',
@@ -241,7 +241,7 @@ function createPlan(): TailoringPlan {
     projects: [
       {
         id: 'proj-1',
-        name: 'Contrate-me',
+        name: 'Vitfolio',
         techStack: ['TypeScript', 'Svelte'],
         period: '2025-01 – Atual',
         included: true,

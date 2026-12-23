@@ -111,12 +111,12 @@ describe('inviteMessage', () => {
 
   it('says who invited, where to go and which email to use', () => {
     const text = inviteMessage({ ...invite, invitedBy: 'Marina' });
-    expect(text).toMatch(/^Marina convidou você para o Contrate-me/);
+    expect(text).toMatch(/^Marina convidou você para o Vitfolio/);
     expect(text).toContain(invite.appUrl);
     expect(text).toContain(invite.email);
   });
 
   it('names nobody in the text an admin sends themselves', () => {
-    expect(inviteMessage(invite)).toMatch(/^Você tem um convite para o Contrate-me/);
+    expect(inviteMessage(invite)).toMatch(/^Você tem um convite para o Vitfolio/);
   });
 });

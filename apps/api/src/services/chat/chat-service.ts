@@ -14,7 +14,7 @@ import {
   type ChatTurnInput,
   type ChatUndoInput,
   type RequirementFocusInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { HttpError } from '../../lib/http-error.js';
 import { toUserError, type UserError } from '../../lib/user-error.js';
 import * as applicationRepo from '../../repositories/application-repository.js';

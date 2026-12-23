@@ -1,4 +1,4 @@
-import type { ChatAnswer, ChatCard, EvidenceQuestion } from '@contrate-me/shared';
+import type { ChatAnswer, ChatCard, EvidenceQuestion } from '@vitfolio/shared';
 import { HttpError } from '../../lib/http-error.js';
 import { mapWithLimit } from '../../lib/map-limit.js';
 import * as chatRepo from '../../repositories/chat-repository.js';

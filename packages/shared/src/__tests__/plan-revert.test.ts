@@ -27,7 +27,7 @@ const skills = (finalSkills: string[], included = true): SkillCategoryProposal =
 
 const project = (included: boolean, reason = ''): TailoringPlan['projects'][number] => ({
   id: 'proj-1',
-  name: 'Contrate-me',
+  name: 'Vitfolio',
   techStack: [],
   period: '2025',
   included,

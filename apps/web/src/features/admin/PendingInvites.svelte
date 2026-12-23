@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Copy, Send } from '@lucide/svelte';
-  import type { Invite } from '@contrate-me/shared';
+  import type { Invite } from '@vitfolio/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { formatShortDate } from '$lib/format.js';

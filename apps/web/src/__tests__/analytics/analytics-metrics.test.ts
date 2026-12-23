@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 import { computeAnalyticsMetrics } from '../../features/analytics/analytics-metrics.js';
 import { monthlyOutcomes, nextActions } from '../../features/applications/history/next-actions.js';
 import {

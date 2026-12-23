@@ -3,15 +3,15 @@ import { pageTitle } from '../../lib/page-title.js';
 
 describe('pageTitle', () => {
   it('names each page before the app', () => {
-    expect(pageTitle({ name: 'overview' })).toBe('Início · Contrate-me');
-    expect(pageTitle({ name: 'profile', section: 'projetos' })).toBe('Perfil mestre · Contrate-me');
-    expect(pageTitle({ name: 'settings', tab: 'usage' })).toBe('Configurações · Contrate-me');
+    expect(pageTitle({ name: 'overview' })).toBe('Início · Vitfolio');
+    expect(pageTitle({ name: 'profile', section: 'projetos' })).toBe('Perfil mestre · Vitfolio');
+    expect(pageTitle({ name: 'settings', tab: 'usage' })).toBe('Configurações · Vitfolio');
   });
 
   it('tells the lists of applications apart', () => {
-    expect(pageTitle({ name: 'history' })).toBe('Candidaturas · Contrate-me');
+    expect(pageTitle({ name: 'history' })).toBe('Candidaturas · Vitfolio');
     expect(pageTitle({ name: 'history', tab: 'closed' })).toBe(
-      'Candidaturas encerradas · Contrate-me'
+      'Candidaturas encerradas · Vitfolio'
     );
   });
 

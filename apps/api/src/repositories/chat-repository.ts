@@ -16,7 +16,7 @@ import {
   type ChatRole,
   type CheckpointOrigin,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
 import type { ApplicationCheckpoint, ApplicationMessage } from '../generated/prisma/client.js';

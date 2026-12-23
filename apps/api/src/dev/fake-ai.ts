@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { JobAnalysis } from '@contrate-me/shared';
+import type { JobAnalysis } from '@vitfolio/shared';
 import { containsTerm, type ProjectedProfile } from '../services/ai/evidence-guard.js';
 import {
   analyzeJobPrompt,

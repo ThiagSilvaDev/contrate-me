@@ -9,7 +9,7 @@ import {
   type PlanChange,
   type RejectedChange,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../../db/client.js';
 import { withTransaction } from '../../db/transaction.js';
 import { HttpError } from '../../lib/http-error.js';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 import ApplicationRow from '../../features/applications/history/ApplicationRow.svelte';
 
 function createSummary(overrides: Partial<ApplicationSummary> = {}): ApplicationSummary {

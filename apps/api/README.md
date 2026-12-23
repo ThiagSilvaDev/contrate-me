@@ -1,6 +1,6 @@
-# @contrate-me/api
+# @vitfolio/api
 
-The backend for Contrate-me. It is a Fastify 5 server backed by PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). It owns sign-in, persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
+The backend for Vitfolio. It is a Fastify 5 server backed by PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). It owns sign-in, persistence, job-posting extraction, AI orchestration (DeepSeek and OpenAI), and résumé generation. The API writes DOCX and optionally converts it to PDF with LibreOffice Writer.
 
 For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) and [docs/DOMAIN.md](../../docs/DOMAIN.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
 
@@ -14,7 +14,7 @@ npm run dev:api     # build shared contracts, then start with tsx watch
 
 The server listens on `127.0.0.1:3001` by default. It uses `soffice` from LibreOffice Writer for PDF export, `pdfinfo` for the optional page count, and a DeepSeek or OpenAI key for AI features.
 
-Workspace scripts (use `-w @contrate-me/api` from the root):
+Workspace scripts (use `-w @vitfolio/api` from the root):
 
 | Script         | Description                                                                         |
 | :------------- | :---------------------------------------------------------------------------------- |
@@ -152,11 +152,11 @@ Not to be confused with résumé skills (`/api/profile/skills`). An instruction 
 
 ## Testing
 
-Tests run against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`), so Docker must be running. Vitest's `globalSetup` starts one container per run and applies the migrations once to a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. External dependencies use test doubles for the AI client and the PDF exporter (see `src/__tests__/test-helpers.ts`). `src/dev/` is the fake provider behind `mise run dev:fake` (which uses a dedicated `contrate_me_fake` database on the local Postgres container and artifacts under `data/fake/artifacts`); a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
+Tests run against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`), so Docker must be running. Vitest's `globalSetup` starts one container per run and applies the migrations once to a template database (`vitfolio_template`); each test clones an isolated database from that template and drops it on cleanup. External dependencies use test doubles for the AI client and the PDF exporter (see `src/__tests__/test-helpers.ts`). `src/dev/` is the fake provider behind `mise run dev:fake` (which uses a dedicated `vitfolio_fake` database on the local Postgres container and artifacts under `data/fake/artifacts`); a new AI step or prompt needs an answer in `src/dev/fake-ai.ts`.
 
 ```bash
-npm run typecheck -w @contrate-me/api
-npm run test -w @contrate-me/api
+npm run typecheck -w @vitfolio/api
+npm run test -w @vitfolio/api
 ```
 
 When changing AI behavior, add a regression test for the affected guard or patcher.

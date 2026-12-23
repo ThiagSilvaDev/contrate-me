@@ -6,7 +6,7 @@ import {
   type AiModel,
   type AiStep,
   type RewriteRejectionReason
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { formatDecimal, formatNumber } from '$lib/format.js';
 
 /** Formats integer micro-dollars as pt-BR USD currency, e.g. "US$ 0,12". */

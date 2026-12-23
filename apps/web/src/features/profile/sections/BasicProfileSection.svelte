@@ -9,7 +9,7 @@
     Phone,
     UserRound
   } from '@lucide/svelte';
-  import type { ProfileInput } from '@contrate-me/shared';
+  import type { ProfileInput } from '@vitfolio/shared';
   import ExternalLink from '../editors/ExternalLink.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Empty from '$lib/components/ui/empty/index.js';

@@ -7,7 +7,7 @@ import {
   planHeadline,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   expandKnownTerms,
   patchGroundedText,

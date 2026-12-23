@@ -10,7 +10,7 @@ import {
   ProjectInputSchema,
   SkillCategoryInputSchema,
   SkillCategoryReorderInputSchema
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ForUser } from '../services/for-user.js';
 import type {

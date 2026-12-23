@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BookOpen, BuildingComplex, Calendar, GraduationCap } from '@lucide/svelte';
-  import { EDUCATION_DEGREE_GROUPS, findEducationDegreeOption } from '@contrate-me/shared';
+  import { EDUCATION_DEGREE_GROUPS, findEducationDegreeOption } from '@vitfolio/shared';
   import { Label } from '$lib/components/ui/label/index.js';
   import type { EducationDraft } from '../../state/mappers.js';
   import ProfileTextField from './ProfileTextField.svelte';

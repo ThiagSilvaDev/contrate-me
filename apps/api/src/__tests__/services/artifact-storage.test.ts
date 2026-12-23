@@ -19,7 +19,7 @@ const EXPORT_ID = '11111111-1111-4111-8111-111111111111';
 let dir: string;
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-artifacts-'));
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-artifacts-'));
 });
 
 afterEach(async () => {

@@ -6,7 +6,7 @@ import {
   normalizeSearchText,
   type ApplicationAnalytics,
   type RequirementAssessment
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { listAssessmentArtifacts, listSummaries } from '../repositories/application-repository.js';
 import type { AppDatabase } from '../db/client.js';
 import { parseJsonOrNull } from '../lib/json.js';

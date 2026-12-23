@@ -9,7 +9,7 @@ import {
   type ProjectInput,
   type SkillCategoryInput,
   type SkillCategoryReorderInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { postJson, putJson, request } from './http.js';
 
 const profileRequest = (path: string, init?: RequestInit) => request(path, init, FullProfileSchema);

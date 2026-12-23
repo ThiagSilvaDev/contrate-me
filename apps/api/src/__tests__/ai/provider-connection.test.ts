@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { ModelChoice } from '@contrate-me/shared';
+import type { ModelChoice } from '@vitfolio/shared';
 import { AiService } from '../../services/ai/index.js';
 import { completion, mockJobAnalysis } from './ai-fixtures.js';
 

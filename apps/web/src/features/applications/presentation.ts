@@ -10,7 +10,7 @@ import {
   type ApplicationStage,
   type ApplicationStatus,
   type MatchTier
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 
 /** Color families shared by statuses and match tiers. */
 const TONES = {

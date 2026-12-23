@@ -6,7 +6,7 @@ import {
   type FullProfile,
   type ResumeSectionKey,
   type TailoredResumeData
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { documentsStale, plural } from '../state/chat-model.js';
 
 /** Above this the export check asks the user to look at the length. */

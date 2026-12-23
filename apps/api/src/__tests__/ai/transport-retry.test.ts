@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
-import type { ModelChoice } from '@contrate-me/shared';
+import type { ModelChoice } from '@vitfolio/shared';
 import { AiProviderError } from '../../lib/ai-errors.js';
 import { AiService, type AiServiceOptions } from '../../services/ai/index.js';
 import { requestSignal } from '../../services/ai/request-signal.js';

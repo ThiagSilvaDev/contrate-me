@@ -6,7 +6,7 @@ import type {
   UpdateAdminSettingsInput,
   UserLimit,
   UserRole
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { api } from '$lib/api/index.js';
 import { appState } from '$lib/app-state.svelte.js';
 import { confirmDialog } from '$lib/confirm.svelte.js';

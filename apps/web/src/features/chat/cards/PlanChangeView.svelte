@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronDown, Minus, Plus } from '@lucide/svelte';
-  import { HIDDEN, type PlanChange } from '@contrate-me/shared';
+  import { HIDDEN, type PlanChange } from '@vitfolio/shared';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
   import { wordDiff } from './word-diff.js';
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@contrate-me/shared';
+import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@vitfolio/shared';
 import { HealthService } from '../../services/health-service.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 

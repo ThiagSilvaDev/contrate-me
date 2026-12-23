@@ -10,7 +10,7 @@ const item = (type: string, payload: object): TransportItem<APIEvent> =>
     type,
     payload,
     meta: {
-      app: { name: 'contrate-me-web', environment: 'production' },
+      app: { name: 'vitfolio-web', environment: 'production' },
       browser: { name: 'Chrome', version: '150', userAgent: SECRET },
       page: { url: `https://app.test/profile?secao=${SECRET}`, id: SECRET },
       user: { email: SECRET },

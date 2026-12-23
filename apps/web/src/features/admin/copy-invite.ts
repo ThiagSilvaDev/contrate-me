@@ -1,4 +1,4 @@
-import { inviteMessage } from '@contrate-me/shared';
+import { inviteMessage } from '@vitfolio/shared';
 import { toast } from '$lib/toast.svelte.js';
 
 export const inviteText = (email: string): string =>

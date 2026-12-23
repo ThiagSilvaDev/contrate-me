@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import type { JobAnalysis } from '@contrate-me/shared';
+import type { JobAnalysis } from '@vitfolio/shared';
 import { basePlan, AiService } from '../../services/ai/index.js';
 import { FLASH, mockProfile, mockJobAnalysis, completion, edit, editPlan } from './ai-fixtures.js';
 

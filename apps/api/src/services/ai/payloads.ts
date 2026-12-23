@@ -6,7 +6,7 @@ import {
   type FitAssessment,
   type JobAnalysis,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { PromptInstructionSkill, ResumeSizeTarget } from './ai-client.js';
 import type { ProjectedProfile } from './evidence-guard.js';
 import type { PlanPatch } from './plan-patcher.js';

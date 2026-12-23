@@ -1,6 +1,6 @@
 import type { InjectOptions } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApplicationDetail, ChatThread, FullProfile } from '@contrate-me/shared';
+import type { ApplicationDetail, ChatThread, FullProfile } from '@vitfolio/shared';
 import type { ApiClient } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import {

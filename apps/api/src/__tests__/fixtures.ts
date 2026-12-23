@@ -1,4 +1,4 @@
-import type { FullProfile, TailoringPlan } from '@contrate-me/shared';
+import type { FullProfile, TailoringPlan } from '@vitfolio/shared';
 
 /** A fixed timestamp, so fixtures never depend on the clock. */
 export const FIXED_TIMESTAMP = '2026-01-01T00:00:00.000Z';

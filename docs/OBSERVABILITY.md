@@ -44,7 +44,7 @@ Defined in `deploy/observability/alerts.mjs`, sent by email, and repeated every 
 
 1. **Stack.** Create a Grafana Cloud account and choose the region when creating the stack.
 2. **Logs and metrics.** On grafana.com, open the stack's details: Loki and Prometheus each show a URL and a user number. Create an access policy token with only `logs:write` and `metrics:write`. Add the five values to [GitHub's secrets](./DEPLOYMENT.md#3-secrets) (`GRAFANA_LOGS_URL` ends in `/loki/api/v1/push`, and `GRAFANA_METRICS_URL` in `/api/prom/push`) and deploy. The deploy starts Alloy and creates the Postgres user it reads statistics with, which cannot read the app's tables.
-3. **Uptime check.** In Grafana, under **Testing & synthetics > Synthetics**, add an HTTP check with the job name `contrate-me` (the alerts look for it), the target `https://<your domain>/api/health`, every 60 seconds, from **two** locations. That is about 86,000 checks a month; a third location would pass the free 100,000.
+3. **Uptime check.** In Grafana, under **Testing & synthetics > Synthetics**, add an HTTP check with the job name `vitfolio` (the alerts look for it), the target `https://<your domain>/api/health`, every 60 seconds, from **two** locations. That is about 86,000 checks a month; a third location would pass the free 100,000.
 4. **Dashboard and alerts.** In Grafana, create a service account token with the Admin role. On your computer, copy `deploy/observability/.env.example` to `deploy/observability/.env`, fill it in, and run:
 
    ```bash

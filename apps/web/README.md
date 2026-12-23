@@ -1,6 +1,6 @@
-# @contrate-me/web
+# @vitfolio/web
 
-The frontend for Contrate-me: a Svelte 5 single-page app built with Vite and Tailwind CSS v4. It talks to [`@contrate-me/api`](../api) and shares contracts through `@contrate-me/shared`.
+The frontend for Vitfolio: a Svelte 5 single-page app built with Vite and Tailwind CSS v4. It talks to [`@vitfolio/api`](../api) and shares contracts through `@vitfolio/shared`.
 
 For the system-level design, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md). Contributor rules live in [AGENTS.md](./AGENTS.md).
 
@@ -14,7 +14,7 @@ npm run dev:web     # build shared contracts, then start Vite
 
 The dev server is at [http://localhost:5173](http://localhost:5173) and proxies `/api` to `http://127.0.0.1:3001`, so start the API too (or use `npm run dev` for both). Open it at `localhost`: the API refuses requests from other addresses, `127.0.0.1` included.
 
-Workspace scripts (use `-w @contrate-me/web` from the root):
+Workspace scripts (use `-w @vitfolio/web` from the root):
 
 | Script      | Description                 |
 | :---------- | :-------------------------- |
@@ -78,7 +78,7 @@ src/
 ## Conventions
 
 - **Svelte 5 runes**: use `$state`, `$derived`, `$effect`, `$props`, and `$bindable`. Keep state in the component that owns it, and share reactive state through existing `.svelte.ts` modules. Move the logic of a large page into a controller class in its feature's `state/` folder, like `ChatSession`.
-- **API access**: go through the typed client in `src/lib/api/`. Pass the response schema from `@contrate-me/shared` when one exists. Development and test builds validate responses against it. Production casts the body without parsing. Use `openStream` with the SSE reader for chat turns.
+- **API access**: go through the typed client in `src/lib/api/`. Pass the response schema from `@vitfolio/shared` when one exists. Development and test builds validate responses against it. Production casts the body without parsing. Use `openStream` with the SSE reader for chat turns.
 - **Unsaved changes**: when adding or changing an editable screen, keep navigation protected through `unsaved-guard.svelte.ts`.
 - **Language**: all interface copy (labels, toasts, errors) is Brazilian Portuguese (pt-BR).
 - **Formatting**: Prettier with Tailwind class sorting; ESLint with the Svelte plugin. Run `npm run lint` and `npm run format:check` from the root.
@@ -86,8 +86,8 @@ src/
 ## Testing
 
 ```bash
-npm run typecheck -w @contrate-me/web
-npm run test -w @contrate-me/web
+npm run typecheck -w @vitfolio/web
+npm run test -w @vitfolio/web
 ```
 
 Tests cover pure logic (state mappers, metrics, diffing, SSE parsing, theming, formatting), the `ChatSession` controller and the main page flows. Keep logic that needs testing in plain `.ts` modules or controllers rather than inside components.

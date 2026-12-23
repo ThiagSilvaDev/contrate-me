@@ -6,7 +6,7 @@ import { defineConfig } from 'prisma/config';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/contrate_me';
+const DEFAULT_DATABASE_URL = 'postgres://vitfolio:vitfolio@127.0.0.1:5432/vitfolio';
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',

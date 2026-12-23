@@ -1,6 +1,6 @@
 # Grafana Alloy, which sends logs and metrics to Grafana Cloud. `deploy/deploy.sh` starts it when
 # the Grafana secrets exist. Setup and what is sent: docs/OBSERVABILITY.md
-name: contrate-me-observability
+name: vitfolio-observability
 
 services:
   alloy:
@@ -40,4 +40,4 @@ networks:
   # The network Postgres is on (deploy/compose.yaml).
   app:
     external: true
-    name: contrate-me-production
+    name: vitfolio-production

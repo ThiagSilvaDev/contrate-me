@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Ellipsis, Pencil } from '@lucide/svelte';
-  import { MICROS_PER_USD, type Invite } from '@contrate-me/shared';
+  import { MICROS_PER_USD, type Invite } from '@vitfolio/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { Progress } from '$lib/components/ui/progress/index.js';

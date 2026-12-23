@@ -3,7 +3,7 @@ import {
   type InstructionSkill,
   type ParsedInstructionSkillMarkdown,
   type UpdateInstructionSkillInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../db/client.js';
 import {
   Prisma,

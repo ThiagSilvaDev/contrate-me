@@ -1,4 +1,4 @@
-import { ApiErrorBodySchema, UNAUTHENTICATED_CODE } from '@contrate-me/shared';
+import { ApiErrorBodySchema, UNAUTHENTICATED_CODE } from '@vitfolio/shared';
 
 export class ApiError extends Error {
   constructor(
@@ -58,7 +58,7 @@ export function parseJsonOrNull(text: string): unknown {
 
 /**
  * The part of a Zod schema the client needs. Typed structurally so the web app
- * does not depend on `zod` directly; every schema from `@contrate-me/shared` fits.
+ * does not depend on `zod` directly; every schema from `@vitfolio/shared` fits.
  */
 export interface ResponseSchema<T> {
   safeParse(

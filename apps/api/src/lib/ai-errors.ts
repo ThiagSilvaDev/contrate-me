@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import type { AiProviderErrorKind } from '@contrate-me/shared';
+import type { AiProviderErrorKind } from '@vitfolio/shared';
 
 export type { AiProviderErrorKind };
 

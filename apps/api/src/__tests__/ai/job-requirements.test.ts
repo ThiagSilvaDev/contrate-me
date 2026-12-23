@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JobAnalysisSchema } from '@contrate-me/shared';
+import { JobAnalysisSchema } from '@vitfolio/shared';
 import { jobRequirements } from '../../services/ai/index.js';
 
 describe('job requirements', () => {

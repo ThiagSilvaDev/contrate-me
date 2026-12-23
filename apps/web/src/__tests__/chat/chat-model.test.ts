@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { undoneChanges } from '@contrate-me/shared';
-import type { ApplicationDetail, ChatMessage, FullProfile } from '@contrate-me/shared';
+import { undoneChanges } from '@vitfolio/shared';
+import type { ApplicationDetail, ChatMessage, FullProfile } from '@vitfolio/shared';
 import {
   changedItemIdsOf,
   chatActions,

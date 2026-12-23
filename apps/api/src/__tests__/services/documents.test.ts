@@ -7,7 +7,7 @@ import {
   buildResumeDataFromPlan,
   buildResumeDataFromProfile,
   type FullProfile
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { basePlan } from '../../services/ai/plan-patcher.js';
 import { renderResumeDocx } from '../../services/documents/docx.js';
 import {
@@ -214,7 +214,7 @@ describe('createPdfExporter', () => {
     'converts Word files to one-page PDFs, one at a time on a reused profile',
     { timeout: 90_000 },
     async () => {
-      const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-soffice-'));
+      const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-soffice-'));
       try {
         const exportPdf = createPdfExporter({ profileDir });
         const docx = renderResumeDocx(buildResumeDataFromProfile(profile), 'normal', []);
@@ -243,7 +243,7 @@ describe('runInProcessGroup', () => {
   };
 
   it('kills the whole process group on timeout, not only the wrapper', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-me-group-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-group-'));
     const pidFile = path.join(dir, 'child.pid');
     try {
       // Like soffice: a wrapper that starts a long-running child and waits.

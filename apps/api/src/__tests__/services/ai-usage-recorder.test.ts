@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JobAnalysis } from '@contrate-me/shared';
+import type { JobAnalysis } from '@vitfolio/shared';
 import { listAiCallsByApplication } from '../../repositories/ai-usage-repository.js';
 import { withAiContext } from '../../services/ai/ai-context.js';
 import { AiService } from '../../services/ai/index.js';

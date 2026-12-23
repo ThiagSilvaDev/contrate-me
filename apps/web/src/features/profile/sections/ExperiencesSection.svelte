@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Calendar, MapPin } from '@lucide/svelte';
-  import { formatPeriod, type FullProfile } from '@contrate-me/shared';
+  import { formatPeriod, type FullProfile } from '@vitfolio/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import ProfileItemRow from '../editors/ProfileItemRow.svelte';
   import ProfileSectionShell from '../editors/ProfileSectionShell.svelte';

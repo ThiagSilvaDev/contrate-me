@@ -28,7 +28,7 @@ registry_auth=$(mktemp -d)
 finish() {
   local code=$?
   rm -rf "$registry_auth"
-  ((code == 0)) || say 'The deploy failed. The details are in contrate-me/deploy.log, on the server.'
+  ((code == 0)) || say 'The deploy failed. The details are in vitfolio/deploy.log, on the server.'
 }
 trap finish EXIT
 
@@ -81,15 +81,15 @@ fi
 if grep -q '^GRAFANA_WRITE_TOKEN=' current/.env; then
   say 'Starting the monitoring'
   password=$(openssl rand -hex 24)
-  compose current exec -T postgres psql -U contrate_me -d contrate_me \
+  compose current exec -T postgres psql -U vitfolio -d vitfolio \
     --set=ON_ERROR_STOP=1 --set=password="$password" <current/observability/postgres-monitor.sql
-  POSTGRES_MONITOR_URL="postgresql://monitor:$password@postgres:5432/contrate_me?sslmode=disable" \
+  POSTGRES_MONITOR_URL="postgresql://monitor:$password@postgres:5432/vitfolio?sslmode=disable" \
     docker compose --env-file current/.env -f current/observability/compose.yaml \
     up --detach --force-recreate
 fi
 
 say 'Removing the images of older versions'
 docker image prune --all --force \
-  --filter label=org.opencontainers.image.source=https://github.com/ThiagSilvaDev/contrate-me
+  --filter label=org.opencontainers.image.source=https://github.com/ThiagSilvaDev/vitfolio
 
 say 'Done'

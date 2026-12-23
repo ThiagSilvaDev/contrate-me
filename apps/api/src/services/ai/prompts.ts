@@ -1,8 +1,4 @@
-import {
-  BANNED_PHRASES,
-  MAX_AI_HEADLINE_LENGTH,
-  MAX_EVIDENCE_QUESTIONS
-} from '@contrate-me/shared';
+import { BANNED_PHRASES, MAX_AI_HEADLINE_LENGTH, MAX_EVIDENCE_QUESTIONS } from '@vitfolio/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
 // Instructions are in English; the résumé keeps its own language and every

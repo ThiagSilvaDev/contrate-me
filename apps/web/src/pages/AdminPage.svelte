@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { UserPlus } from '@lucide/svelte';
-  import type { Invite, UserLimit } from '@contrate-me/shared';
+  import type { Invite, UserLimit } from '@vitfolio/shared';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';

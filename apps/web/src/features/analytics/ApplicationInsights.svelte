@@ -2,7 +2,7 @@
   import { compareText, formatDayMonth, formatDayShortMonth } from '$lib/format.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
   import { getMatchPresentation } from '../applications/presentation.js';
-  import type { ApplicationAnalytics } from '@contrate-me/shared';
+  import type { ApplicationAnalytics } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import * as Chart from '$lib/components/ui/chart/index.js';

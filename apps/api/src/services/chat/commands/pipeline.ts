@@ -1,4 +1,4 @@
-import type { EvidenceQuestion } from '@contrate-me/shared';
+import type { EvidenceQuestion } from '@vitfolio/shared';
 import * as applicationRepo from '../../../repositories/application-repository.js';
 import * as chatRepo from '../../../repositories/chat-repository.js';
 import { basePlan } from '../../ai/index.js';

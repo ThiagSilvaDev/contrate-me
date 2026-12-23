@@ -78,4 +78,4 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 - `createTestApp()` returns `app`, a client already signed in as the admin; `signInAs(email)` adds another person.
 - Reuse `test-helpers.ts` (isolated per-test databases, test doubles for the AI client and PDF export), `fixtures.ts`, and `ai/ai-fixtures.ts`.
 - When changing AI behavior, cover the deterministic guard or patcher with a regression test.
-- From the repository root, use `mise run dev:api` to run the API alone. For targeted checks, run `mise exec -- npm run typecheck -w @contrate-me/api` and `mise exec -- npm run test -w @contrate-me/api`.
+- From the repository root, use `mise run dev:api` to run the API alone. For targeted checks, run `mise exec -- npm run typecheck -w @vitfolio/api` and `mise exec -- npm run test -w @vitfolio/api`.

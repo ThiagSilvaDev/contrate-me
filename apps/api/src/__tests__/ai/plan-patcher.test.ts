@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FullProfile } from '@contrate-me/shared';
+import { type FullProfile } from '@vitfolio/shared';
 import { projectProfile, type RewriteRejection } from '../../services/ai/evidence-guard.js';
 import {
   applyPlanPatch,

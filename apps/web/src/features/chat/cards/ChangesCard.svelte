@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ChatCard } from '@contrate-me/shared';
+  import type { ChatCard } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import { changeScopeLabel, changesSummary, pluralChanges } from '../state/chat-model.js';
   import PlanChangeView from './PlanChangeView.svelte';

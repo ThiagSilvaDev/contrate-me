@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'contrate-me:preview-hint-dismissed';
+const STORAGE_KEY = 'vitfolio:preview-hint-dismissed';
 
 /** Whether the "click a passage" hint was closed before. Without storage it shows again. */
 export function previewHintDismissed(): boolean {

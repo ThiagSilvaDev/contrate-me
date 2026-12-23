@@ -5,7 +5,7 @@ import type {
   FitAssessment,
   RejectedChange,
   TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { RewriteRejection } from '../ai/index.js';
 import { rejectionText } from './copy.js';
 

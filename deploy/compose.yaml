@@ -1,5 +1,5 @@
 # The production server. `deploy.sh` starts it; setup and secrets are in docs/DEPLOYMENT.md.
-name: contrate-me-production
+name: vitfolio-production
 
 x-service: &service
   restart: unless-stopped
@@ -28,7 +28,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     environment:
-      DATABASE_URL: postgres://contrate_me:${POSTGRES_PASSWORD:?}@postgres:5432/contrate_me
+      DATABASE_URL: postgres://vitfolio:${POSTGRES_PASSWORD:?}@postgres:5432/vitfolio
       APP_URL: ${APP_URL:?}
       # `web`, which has an address of one of Docker's private ranges. Nothing else reaches the API.
       TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
@@ -41,7 +41,7 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes: ['documents:/data']
-    labels: { contrate-me.logs: api }
+    labels: { vitfolio.logs: api }
     # A little more than the API gives its running work to end (SHUTDOWN_LIMIT_MS).
     stop_grace_period: 40s
     read_only: true
@@ -53,8 +53,8 @@ services:
     <<: *service
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: contrate_me
-      POSTGRES_DB: contrate_me
+      POSTGRES_USER: vitfolio
+      POSTGRES_DB: vitfolio
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes: ['database:/var/lib/postgresql']
     healthcheck:
@@ -80,15 +80,15 @@ services:
       postgres: { condition: service_healthy }
     environment:
       PGHOST: postgres
-      PGUSER: contrate_me
+      PGUSER: vitfolio
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
       - ./backup.sh:/backup.sh:ro
       - ../backups:/backups
     labels:
-      contrate-me.logs: api
+      vitfolio.logs: api
       # Changes with each release, so the service starts again with its backup.sh.
-      contrate-me.version: ${VERSION:?}
+      vitfolio.version: ${VERSION:?}
     cap_drop: [ALL]
     mem_limit: 512m
 
@@ -99,4 +99,4 @@ volumes:
 
 networks:
   default:
-    name: contrate-me-production
+    name: vitfolio-production

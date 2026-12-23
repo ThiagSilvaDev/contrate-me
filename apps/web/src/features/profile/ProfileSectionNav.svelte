@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FullProfile } from '@contrate-me/shared';
+  import type { FullProfile } from '@vitfolio/shared';
   import * as Tabs from '$lib/components/ui/tabs/index.js';
   import { PROFILE_SECTIONS, type ProfileSectionId } from './state/sections.js';
 

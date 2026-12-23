@@ -1,4 +1,4 @@
-# Contrate-me — Domain Model & Business Rules
+# Vitfolio — Domain Model & Business Rules
 
 This document describes **what the system means**: the vocabulary, the entities, the lifecycle of a job application, and the invariants that must hold. For **how** it is built (components, deployment, security boundaries) see [ARCHITECTURE.md](./ARCHITECTURE.md).
 

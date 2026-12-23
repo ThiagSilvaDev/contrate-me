@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { MAX_EVIDENCE_ANSWER_LENGTH } from '@contrate-me/shared';
+  import { MAX_EVIDENCE_ANSWER_LENGTH } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';

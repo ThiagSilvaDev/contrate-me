@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminSettings, Invite } from '@contrate-me/shared';
+import type { AdminSettings, Invite } from '@vitfolio/shared';
 import { AdminPanel } from '../../features/admin/state/admin-panel.svelte.js';
 import { api } from '../../lib/api/index.js';
 import { confirmDialog } from '../../lib/confirm.svelte.js';

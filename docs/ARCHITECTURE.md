@@ -1,12 +1,12 @@
-# Contrate-me — System Architecture & Technical Design
+# Vitfolio — System Architecture & Technical Design
 
-This document captures the architecture, key technical trade-offs, persistence model, AI pipeline, and document export strategy of **Contrate-me**. For the vocabulary, entities, lifecycle and business invariants, see [DOMAIN.md](./DOMAIN.md). For day-to-day contributor rules, see [AGENTS.md](../AGENTS.md).
+This document captures the architecture, key technical trade-offs, persistence model, AI pipeline, and document export strategy of **Vitfolio**. For the vocabulary, entities, lifecycle and business invariants, see [DOMAIN.md](./DOMAIN.md). For day-to-day contributor rules, see [AGENTS.md](../AGENTS.md).
 
 ---
 
 ## 1. Architectural Overview
 
-Contrate-me is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package:
+Vitfolio is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
 2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns sign-in (Better Auth), persistence, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
@@ -272,7 +272,7 @@ erDiagram
 - Schema workflow: write a migration with `mise run db:migration -- --name what_changed` and apply pending ones with `mise run db:migrate` (`src/db/migrations.ts`). Regenerate the Prisma client into `apps/api/src/generated/prisma/` with `mise run db:generate` (also wired into build, lint, typecheck, and test), and inspect data with `mise run db:studio` or `mise run db:psql`.
 - Startup: `createDatabase` connects to PostgreSQL via `pg.Pool` + `@prisma/adapter-pg` (`PrismaPg`) and refuses a database with pending migrations; it never applies them. `buildApp` then makes sure `ADMIN_EMAIL` has an admin invite, and refuses to start while there is no admin.
 - Dates stay ISO-8601 text and JSON stays text columns, as in the earlier SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
-- `DATABASE_URL` is always a PostgreSQL connection string (`postgres://…`). The local server comes from `compose.yaml` (`mise run db:up`, `postgres:18-alpine`). `mise run dev:fake` depends on `db:up` and uses a dedicated `contrate_me_fake` database on that container (created, migrated and seeded automatically) with artifacts under `data/fake/artifacts/`. Back up the server with `pg_dump`.
+- `DATABASE_URL` is always a PostgreSQL connection string (`postgres://…`). The local server comes from `compose.yaml` (`mise run db:up`, `postgres:18-alpine`). `mise run dev:fake` depends on `db:up` and uses a dedicated `vitfolio_fake` database on that container (created, migrated and seeded automatically) with artifacts under `data/fake/artifacts/`. Back up the server with `pg_dump`.
 - Transactions & locks: `withTransaction(db, work)` (`src/db/transaction.ts`) wraps `PrismaClient` / `Prisma.TransactionClient` with `AsyncLocalStorage` + `Proxy`, so queries made through `db` inside `work` join the active transaction (and nested calls join the outer one) without passing a transaction object around. Row-level locks (`SELECT … FOR UPDATE`) use parameterized `db.$queryRaw` inside transactions (e.g., `findByIdForUpdate`, chat sequence locking, and profile bullet/skill appends).
 - Generated Word and PDF files live in `data/artifacts/`; `data/` is gitignored.
 
@@ -458,7 +458,7 @@ flowchart LR
   - `SectionOrderSettings.svelte` (**Ordem das seções**): default résumé section order.
   - `InstructionSkillsSettings.svelte` (**Skills de IA**): import a `.md` file or pasted text, inspect warnings, enable/disable and delete (the API also accepts a rename). New applications use the enabled skills (at most 3).
 - **Admin page** (`/admin`, `AdminPage.svelte`, only for admins; anyone else sees the overview there): month spend against the app budget, the default limit, people with their spend and last access, pending invites and removed people. `features/admin/state/admin-panel.svelte.ts` holds its state and actions.
-- **API access** through a typed client in `lib/api/` (types come from `@contrate-me/shared`; `lib/api/usage.ts` also validates usage responses against `UsageSummarySchema` and `ApplicationUsageSummarySchema`); SSE is consumed via `lib/api/sse.ts` for generation progress.
+- **API access** through a typed client in `lib/api/` (types come from `@vitfolio/shared`; `lib/api/usage.ts` also validates usage responses against `UsageSummarySchema` and `ApplicationUsageSummarySchema`); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
 - **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings modal.
 
@@ -511,11 +511,11 @@ flowchart LR
 
 ## 8. Testing & Quality Gates
 
-- **API** (`apps/api/src/__tests__`, Vitest, requires Docker): runs against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). Vitest `globalSetup` starts one container per run and applies the migrations once to a template database (`contrate_me_template`); each test clones an isolated database from that template and drops it on cleanup. Suites are grouped by layer: `routes/` (access, isolation between users, sign-in, admin, route, usage and chat tests with fake `ai` / `pdfExporter`), `services/` (workflows, documents, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (database setup, transactions/locks, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
+- **API** (`apps/api/src/__tests__`, Vitest, requires Docker): runs against PostgreSQL via Testcontainers (`@testcontainers/postgresql` with `postgres:18-alpine`, matching `compose.yaml`). Vitest `globalSetup` starts one container per run and applies the migrations once to a template database (`vitfolio_template`); each test clones an isolated database from that template and drops it on cleanup. Suites are grouped by layer: `routes/` (access, isolation between users, sign-in, admin, route, usage and chat tests with fake `ai` / `pdfExporter`), `services/` (workflows, documents, tracking, `ai-usage-recorder`), `ai/` (the AI client split by area: `ai-service`, `ai-context`, `ai-usage`, `budget-guard`, `transport-retry`, `provider-requests`, `model-json`, `job-requirements`, `tailoring-prompts`, `payload-order`, `timeline-evidence`, plus guard, patcher and fake AI), `db/` (database setup, transactions/locks, repositories including `ai-usage-repository`) and `lib/`. `test-helpers.ts` and `fixtures.ts` stay at the root.
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies, AI pricing/usage contracts, and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, usage API/formatting, budget alerts, analytics and UI logic.
-- **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@contrate-me/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it. `npm run dev` and `dev:fake` also run `tsc --watch` on shared, so its `dist/` stays current while the API and web dev servers run.
+- **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@vitfolio/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it. `npm run dev` and `dev:fake` also run `tsc --watch` on shared, so its `dist/` stays current while the API and web dev servers run.
 
 When changing AI behavior, add a regression test for the **guard or patcher** (deterministic) rather than depending on live model output.
 

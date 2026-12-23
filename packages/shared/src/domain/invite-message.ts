@@ -10,8 +10,8 @@ export function inviteMessage({
   invitedBy?: string;
 }): string {
   const opening = invitedBy
-    ? `${invitedBy} convidou você para o Contrate-me`
-    : 'Você tem um convite para o Contrate-me';
+    ? `${invitedBy} convidou você para o Vitfolio`
+    : 'Você tem um convite para o Vitfolio';
   return [
     `${opening}, um app que adapta o seu currículo a cada vaga com ajuda de IA.`,
     `Para entrar, abra ${appUrl} e use este e-mail: ${email}`

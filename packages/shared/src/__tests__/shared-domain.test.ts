@@ -82,7 +82,7 @@ describe('application stage', () => {
   });
 });
 
-describe('@contrate-me/shared domain utilities', () => {
+describe('@vitfolio/shared domain utilities', () => {
   it('normalizes search text (accent-insensitive) and lookup keys (accent-preserving NFC)', () => {
     expect(normalizeSearchText('  Formação   Acadêmica\t\nSão Paulo  ')).toBe(
       'formacao academica sao paulo'

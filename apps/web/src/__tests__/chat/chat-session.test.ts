@@ -7,7 +7,7 @@ import {
   type ChatTurnEvent,
   type FullProfile,
   type SettingsResponse
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   ChatSession,
   RECONNECT_DELAYS_MS,

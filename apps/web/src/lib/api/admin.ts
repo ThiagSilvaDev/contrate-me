@@ -5,7 +5,7 @@ import {
   type CreateInviteInput,
   type UpdateAdminSettingsInput,
   type UpdateInviteInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { patchJson, postJson, putJson, request } from './http.js';
 
 const inviteUrl = (id: string) => `/api/admin/invites/${encodeURIComponent(id)}`;

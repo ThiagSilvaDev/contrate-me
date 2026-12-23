@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import OpenAI from 'openai';
-import type { ModelChoice } from '@contrate-me/shared';
+import type { ModelChoice } from '@vitfolio/shared';
 import { AiProviderError, InvalidAiResponseError } from '../../lib/ai-errors.js';
 import {
   AiService,

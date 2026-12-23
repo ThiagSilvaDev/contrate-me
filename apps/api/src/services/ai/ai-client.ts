@@ -11,7 +11,7 @@ import type {
   RequirementFocus,
   TailoringPlan,
   TargetPages
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { CandidateAnswer } from './candidate-answers.js';
 import type { RewriteRejection } from './evidence-guard.js';
 import type { CHAT_EDIT_ACTIONS } from './prompts.js';

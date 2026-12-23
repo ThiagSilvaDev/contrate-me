@@ -8,7 +8,7 @@
     MAX_SAVED_INSTRUCTION_SKILLS,
     type ImportInstructionSkillInput,
     type InstructionSkill
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import {
     readInstructionSkillFile,

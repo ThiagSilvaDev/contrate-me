@@ -93,7 +93,7 @@ function parsePath(path: string): RouteMatch {
   return { name: 'overview' };
 }
 
-const HISTORY_POSITION = '__contrateMePosition';
+const HISTORY_POSITION = '__vitfolioPosition';
 
 function historyPosition(state: unknown): number | null {
   if (typeof state !== 'object' || state === null) return null;

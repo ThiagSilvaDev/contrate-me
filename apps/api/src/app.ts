@@ -5,7 +5,7 @@ import Fastify, {
   type FastifyInstance,
   type FastifyServerOptions
 } from 'fastify';
-import type { ApiErrorBody } from '@contrate-me/shared';
+import type { ApiErrorBody } from '@vitfolio/shared';
 import { DEFAULT_AI_USAGE_RETENTION_MONTHS, loadConfig, type AppConfig } from './config.js';
 import { createDatabase, type DatabaseHandle } from './db/client.js';
 import { HttpError } from './lib/http-error.js';

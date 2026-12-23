@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { inviteMessage } from '@contrate-me/shared';
+import { inviteMessage } from '@vitfolio/shared';
 import type { SmtpConfig } from '../../config.js';
 import type { EmailSender } from './email-sender.js';
 
@@ -17,9 +17,9 @@ export function createSmtpEmailSender({ url, from }: SmtpConfig): EmailSender {
       await transport.sendMail({
         from,
         to,
-        subject: `${code} é o seu código do Contrate-me`,
+        subject: `${code} é o seu código do Vitfolio`,
         text: [
-          `Seu código para entrar no Contrate-me é ${code}.`,
+          `Seu código para entrar no Vitfolio é ${code}.`,
           `Ele vale por ${SIGN_IN_CODE_MINUTES} minutos e só pode ser usado uma vez.`,
           'Se você não pediu este código, ignore este e-mail.'
         ].join('\n\n')
@@ -29,7 +29,7 @@ export function createSmtpEmailSender({ url, from }: SmtpConfig): EmailSender {
       await transport.sendMail({
         from,
         to,
-        subject: 'Seu convite para o Contrate-me',
+        subject: 'Seu convite para o Vitfolio',
         text: [
           inviteMessage({ email: to, appUrl, invitedBy }),
           'Se você não esperava este convite, ignore este e-mail.'

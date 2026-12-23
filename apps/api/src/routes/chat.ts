@@ -9,7 +9,7 @@ import {
   ChatUndoInputSchema,
   RequirementFocusInputSchema,
   type ChatTurnEvent
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { HttpError, parseBodyOrThrow } from '../lib/http-error.js';
 import { openSseStream } from '../lib/sse.js';
 import { toUserError } from '../lib/user-error.js';

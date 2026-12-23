@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Save } from '@lucide/svelte';
-  import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@contrate-me/shared';
+  import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@vitfolio/shared';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import SectionOrderEditor from './SectionOrderEditor.svelte';
   import { Button } from '$lib/components/ui/button/index.js';

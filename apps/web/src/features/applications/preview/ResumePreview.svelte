@@ -7,7 +7,7 @@
     type DensityPreset,
     type ResumeSectionKey,
     type TailoredResumeData
-  } from '@contrate-me/shared';
+  } from '@vitfolio/shared';
   import { Pencil } from '@lucide/svelte';
   import type { PreviewItem, PreviewMarks } from '../../chat/panel/preview-marks.js';
 

@@ -6,8 +6,8 @@
 import { alerts } from './alerts.mjs';
 import { dashboard } from './dashboard.mjs';
 
-const FOLDER = 'contrate-me';
-const CONTACT = 'Contrate-me por email';
+const FOLDER = 'vitfolio';
+const CONTACT = 'Vitfolio por email';
 
 const missing = ['GRAFANA_URL', 'GRAFANA_ADMIN_TOKEN', 'ALERT_EMAIL'].filter(
   (name) => !process.env[name]
@@ -60,8 +60,8 @@ function toRule(alert, sources) {
     for: alert.for,
     noDataState: alert.silence === 'alert' ? 'Alerting' : 'OK',
     execErrState: 'Error',
-    annotations: { summary: alert.summary, __dashboardUid__: 'contrate-me', __panelId__: '1' },
-    labels: { app: 'contrate-me' },
+    annotations: { summary: alert.summary, __dashboardUid__: 'vitfolio', __panelId__: '1' },
+    labels: { app: 'vitfolio' },
     notification_settings: { receiver: CONTACT, repeat_interval: '12h' },
     data: [
       {
@@ -100,7 +100,7 @@ const sources = {
 };
 
 // 409 and 412: the folder is already there.
-await grafana('POST', '/api/folders', { uid: FOLDER, title: 'Contrate-me' }, [409, 412]);
+await grafana('POST', '/api/folders', { uid: FOLDER, title: 'Vitfolio' }, [409, 412]);
 await grafana('POST', '/api/dashboards/db', {
   dashboard: dashboard(sources),
   folderUid: FOLDER,
@@ -108,7 +108,7 @@ await grafana('POST', '/api/dashboards/db', {
 });
 
 const contact = {
-  uid: 'contrate-me-email',
+  uid: 'vitfolio-email',
   name: CONTACT,
   type: 'email',
   settings: { addresses: ALERT_EMAIL, singleEmail: true }
@@ -126,5 +126,5 @@ await grafana('PUT', `/api/v1/provisioning/folder/${FOLDER}/rule-groups/${FOLDER
   rules: alerts.map((alert) => toRule(alert, sources))
 });
 
-console.log(`Dashboard: ${new URL('/d/contrate-me', GRAFANA_URL)}`);
+console.log(`Dashboard: ${new URL('/d/vitfolio', GRAFANA_URL)}`);
 console.log(`Alerts: ${alerts.map(({ title }) => title).join(', ')}, to ${ALERT_EMAIL}`);

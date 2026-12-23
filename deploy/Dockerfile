@@ -21,21 +21,21 @@ COPY . .
 RUN npm run build:shared
 
 FROM build AS api-build
-RUN npm run build -w @contrate-me/api
+RUN npm run build -w @vitfolio/api
 
 FROM build AS web-build
 # Where browsers send error reports (docs/OBSERVABILITY.md). Empty sends nothing.
 ARG VITE_FARO_URL
-RUN npm run build -w @contrate-me/web
+RUN npm run build -w @vitfolio/web
 
 FROM packages AS api-packages
 # Of all the install scripts, only Prisma's matters: it downloads the engine for migrations.
 RUN npm ci --no-audit --no-fund --ignore-scripts --omit=dev --omit=optional --omit=peer \
-    -w @contrate-me/api -w @contrate-me/shared \
+    -w @vitfolio/api -w @vitfolio/shared \
   && npm rebuild @prisma/engines
 
 FROM node:22-trixie-slim AS api
-LABEL org.opencontainers.image.source=https://github.com/ThiagSilvaDev/contrate-me
+LABEL org.opencontainers.image.source=https://github.com/ThiagSilvaDev/vitfolio
 # LibreOffice makes the PDFs and pdfinfo counts their pages. Carlito has the same widths as
 # Calibri, the font of the résumés, so lines and pages break where they do in Word.
 RUN apt-get update \
@@ -57,7 +57,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=1s \
 CMD ["node", "--enable-source-maps", "apps/api/dist/index.js"]
 
 FROM caddy:2-alpine AS web
-LABEL org.opencontainers.image.source=https://github.com/ThiagSilvaDev/contrate-me
+LABEL org.opencontainers.image.source=https://github.com/ThiagSilvaDev/vitfolio
 ARG VITE_FARO_URL
 # The page's security policy allows this address.
 ENV FARO_URL=$VITE_FARO_URL

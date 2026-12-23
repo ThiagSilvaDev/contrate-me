@@ -5,7 +5,7 @@ import type {
   InstructionSkill,
   JobAnalysis,
   TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   AiService,
   type ProjectedProfile,

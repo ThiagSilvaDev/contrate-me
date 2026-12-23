@@ -1,6 +1,6 @@
 <script lang="ts">
   import { AlertCircle, Download } from '@lucide/svelte';
-  import type { ApplicationDetail, ChatAnswer, ChatCard, FullProfile } from '@contrate-me/shared';
+  import type { ApplicationDetail, ChatAnswer, ChatCard, FullProfile } from '@vitfolio/shared';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import { api } from '../../../lib/api/index.js';
   import { router } from '../../../lib/router.svelte.js';

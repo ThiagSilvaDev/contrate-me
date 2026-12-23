@@ -6,7 +6,7 @@ import {
   type JobAnalysis,
   type JobRequirementItem,
   type RequirementFocus
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { profileEvidence, type Evidence, type ProjectedProfile } from './evidence-guard.js';
 
 export interface JobRequirement {

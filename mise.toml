@@ -18,26 +18,26 @@ run = "docker compose stop postgres"
 
 [tasks."db:psql"]
 description = "Open psql on the local Postgres server"
-run = "docker compose exec postgres psql -U contrate_me -d contrate_me"
+run = "docker compose exec postgres psql -U vitfolio -d vitfolio"
 
 [tasks."db:generate"]
 description = "Generate the Prisma client into apps/api/src/generated/prisma from schema.prisma"
-run = "npm run db:generate --workspace=@contrate-me/api"
+run = "npm run db:generate --workspace=@vitfolio/api"
 
 [tasks."db:migrate"]
 description = "Apply pending migrations to the Postgres database"
 depends = ["db:up"]
-run = "npm run db:migrate --workspace=@contrate-me/api"
+run = "npm run db:migrate --workspace=@vitfolio/api"
 
 [tasks."db:migration"]
 description = "Write a new migration from the changes in schema.prisma without applying it (`-- --name what_changed`)"
 depends = ["db:up"]
-run = "npm run db:migration --workspace=@contrate-me/api --"
+run = "npm run db:migration --workspace=@vitfolio/api --"
 
 [tasks."db:studio"]
 description = "Open Prisma Studio on the Postgres database"
 depends = ["db:up"]
-run = "npm run db:studio --workspace=@contrate-me/api"
+run = "npm run db:studio --workspace=@vitfolio/api"
 
 [tasks.dev]
 description = "Start Postgres, build shared contracts, then watch them and run API + web dev servers"

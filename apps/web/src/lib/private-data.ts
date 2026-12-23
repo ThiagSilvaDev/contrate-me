@@ -3,11 +3,11 @@
  * is cleared at sign-out and when someone else signs in.
  */
 
-const OWNER_KEY = 'contrate-me:owner';
-const PRIVATE_LOCAL_KEYS = ['contrate-me:chat-drafts'];
+const OWNER_KEY = 'vitfolio:owner';
+const PRIVATE_LOCAL_KEYS = ['vitfolio:chat-drafts'];
 const PRIVATE_SESSION_KEYS = [
-  'contrate-me:chat-start',
-  'contrate-me:sign-in-code',
+  'vitfolio:chat-start',
+  'vitfolio:sign-in-code',
   // The random session ID of error reports, so two people never share one.
   'com.grafana.faro.session'
 ];

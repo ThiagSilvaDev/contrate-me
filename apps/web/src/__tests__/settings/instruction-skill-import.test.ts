@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_INSTRUCTION_SKILL_CONTENT_LENGTH } from '@contrate-me/shared';
+import { MAX_INSTRUCTION_SKILL_CONTENT_LENGTH } from '@vitfolio/shared';
 import { ApiError } from '../../lib/api/index.js';
 import {
   INSTRUCTION_SKILL_TOO_LONG_MESSAGE,

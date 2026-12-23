@@ -30,6 +30,6 @@ export const terminalEmailSender: EmailSender = {
  */
 export function withDevSecret(auth: AuthConfig, databaseUrl: string): AuthConfig {
   if (auth.secret) return auth;
-  const secret = crypto.createHash('sha256').update(`contrate-me dev ${databaseUrl}`).digest('hex');
+  const secret = crypto.createHash('sha256').update(`vitfolio dev ${databaseUrl}`).digest('hex');
   return { ...auth, secret };
 }

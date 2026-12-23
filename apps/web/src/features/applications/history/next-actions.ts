@@ -1,4 +1,4 @@
-import type { ApplicationSummary } from '@contrate-me/shared';
+import type { ApplicationSummary } from '@vitfolio/shared';
 import { isAwaitingResponse, trackedOutcomes } from '../../analytics/application-activity.js';
 
 const FOLLOW_UP_DELAY = 7 * 24 * 60 * 60 * 1000;

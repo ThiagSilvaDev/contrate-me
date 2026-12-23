@@ -1,4 +1,4 @@
-const API = '{service_name="contrate-me-api"}';
+const API = '{service_name="vitfolio-api"}';
 
 const stat = (title, source, expr, options = {}) => ({
   type: 'stat',
@@ -59,7 +59,7 @@ const countErrors = {
 
 /** In reading order; `apply.mjs` places them in rows of 24 columns. */
 const panels = [
-  stat('Site', 'metrics', 'max(probe_success{job="contrate-me"})', { defaults: upDown }),
+  stat('Site', 'metrics', 'max(probe_success{job="vitfolio"})', { defaults: upDown }),
   stat('Banco de dados', 'metrics', 'max(pg_up)', { defaults: upDown }),
   stat(
     'Disco livre',
@@ -76,7 +76,7 @@ const panels = [
   stat(
     'Erros da API (24 h)',
     'logs',
-    'sum(count_over_time({service_name="contrate-me-api", level=~"error|fatal"}[24h]))',
+    'sum(count_over_time({service_name="vitfolio-api", level=~"error|fatal"}[24h]))',
     { defaults: countErrors }
   ),
   stat(
@@ -143,7 +143,7 @@ const panels = [
     type: 'logs',
     title: 'Erros da API',
     source: 'logs',
-    expr: '{service_name="contrate-me-api", level=~"warn|error|fatal|unstructured"}',
+    expr: '{service_name="vitfolio-api", level=~"warn|error|fatal|unstructured"}',
     w: 24,
     h: 10
   }
@@ -155,9 +155,9 @@ export function dashboard(sources) {
   let y = 0;
   let rowHeight = 0;
   return {
-    uid: 'contrate-me',
-    title: 'Contrate-me',
-    tags: ['contrate-me'],
+    uid: 'vitfolio',
+    title: 'Vitfolio',
+    tags: ['vitfolio'],
     timezone: 'browser',
     refresh: '1m',
     time: { from: 'now-24h', to: 'now' },

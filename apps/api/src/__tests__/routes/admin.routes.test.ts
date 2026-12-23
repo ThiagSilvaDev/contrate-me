@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminSettings, Invite, InviteResult } from '@contrate-me/shared';
+import type { AdminSettings, Invite, InviteResult } from '@vitfolio/shared';
 import type { ApiClient } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { AdminService } from '../../services/admin-service.js';

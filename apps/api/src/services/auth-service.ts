@@ -8,7 +8,7 @@ import {
   SIGN_IN_CODE_LENGTH,
   type SessionUser,
   type SignInOptions
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AuthConfig } from '../config.js';
 import type { AppDatabase } from '../db/client.js';
 import { HttpError } from '../lib/http-error.js';
@@ -20,7 +20,7 @@ export const AUTH_BASE_PATH = '/api/auth';
 const NOT_INVITED_MESSAGE = 'Este e-mail não tem convite. Fale com quem administra o app.';
 
 /** Carries the IP Fastify resolved to Better Auth; a value sent by a client is overwritten. */
-const CLIENT_IP_HEADER = 'x-contrate-me-client-ip';
+const CLIENT_IP_HEADER = 'x-vitfolio-client-ip';
 
 /**
  * Codes that may be asked for one address, whatever IPs ask: guessing and flooding both
@@ -90,7 +90,7 @@ function createAuth({ db, config, email, logError, logRefusal }: AuthServiceDeps
   };
 
   return betterAuth({
-    appName: 'Contrate-me',
+    appName: 'Vitfolio',
     baseURL: config.appUrl,
     basePath: AUTH_BASE_PATH,
     secret: config.secret,
@@ -117,7 +117,7 @@ function createAuth({ db, config, email, logError, logRefusal }: AuthServiceDeps
       }
     },
     advanced: {
-      cookiePrefix: 'contrate-me',
+      cookiePrefix: 'vitfolio',
       useSecureCookies: new URL(config.appUrl).protocol === 'https:',
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] }
     },

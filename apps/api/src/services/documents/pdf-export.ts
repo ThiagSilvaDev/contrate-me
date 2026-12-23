@@ -82,7 +82,7 @@ export function createPdfExporter({
   const profileUrl = pathToFileURL(profileDir).href;
 
   const convert: PdfExporter = async (docx) => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'contrate-pdf-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vitfolio-pdf-'));
     const input = path.join(dir, 'curriculo.docx');
     const output = path.join(dir, 'curriculo.pdf');
     try {

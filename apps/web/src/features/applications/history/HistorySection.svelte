@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
+  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';

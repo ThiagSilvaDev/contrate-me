@@ -7,7 +7,7 @@ import {
   withPlanHeadline,
   type FullProfile,
   type TailoringPlan
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import {
   applyPlanPatch,
   basePlan,

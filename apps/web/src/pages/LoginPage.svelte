@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ArrowLeft, LoaderCircle } from '@lucide/svelte';
-  import { NOT_INVITED_CODE, SIGN_IN_CODE_LENGTH } from '@contrate-me/shared';
+  import { NOT_INVITED_CODE, SIGN_IN_CODE_LENGTH } from '@vitfolio/shared';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
@@ -110,15 +110,15 @@
 </script>
 
 <svelte:head>
-  <title>Entrar · Contrate-me</title>
+  <title>Entrar · Vitfolio</title>
 </svelte:head>
 
 <main class="bg-background text-foreground flex min-h-full items-center justify-center p-4">
   <div class="w-full max-w-sm">
     <div class="mb-6 flex flex-col items-center gap-3 text-center">
-      <img src="/contrate-me-logo.png" alt="" class="size-12 rounded-xl" />
+      <img src="/vitfolio-logo.png" alt="" class="size-12 rounded-xl" />
       <div>
-        <h1 class="font-display text-2xl font-bold tracking-[-0.03em]">Contrate-me</h1>
+        <h1 class="font-display text-2xl font-bold tracking-[-0.03em]">Vitfolio</h1>
         <p class="text-muted-foreground mt-1 text-sm">Currículos sob medida para cada vaga</p>
       </div>
     </div>

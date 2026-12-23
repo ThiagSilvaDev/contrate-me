@@ -11,7 +11,7 @@ import {
   type ChatMessage,
   type ChatMutationResult,
   type ChatUndoInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import type { AppDatabase } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { plural } from '../../lib/plural.js';

@@ -13,7 +13,7 @@ import {
   type ChatTurnInput,
   type ChatUndoInput,
   type RequirementFocusInput
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { openStream, patchJson, postJson, reachServer, request } from './http.js';
 import { readSseStream } from './sse.js';
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@contrate-me/shared';
+  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
   import { formatShortDate } from '$lib/format.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';

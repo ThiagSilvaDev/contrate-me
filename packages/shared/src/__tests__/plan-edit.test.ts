@@ -54,7 +54,7 @@ const plan = buildPlan({
   projects: [
     {
       id: 'proj-1',
-      name: 'Contrate-me',
+      name: 'Vitfolio',
       techStack: [],
       period: '2025',
       included: true,

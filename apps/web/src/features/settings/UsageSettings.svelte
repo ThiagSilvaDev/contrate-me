@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ChevronDown, RefreshCw } from '@lucide/svelte';
-  import type { UsageQualityRow, UsageSummary } from '@contrate-me/shared';
+  import type { UsageQualityRow, UsageSummary } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Collapsible from '$lib/components/ui/collapsible/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';

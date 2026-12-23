@@ -8,7 +8,7 @@ import {
   legacyModelChoice,
   type ModelOption,
   type ReasoningEffort
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { StartupError } from './lib/startup-error.js';
 import type { AiRequestPolicyOverrides } from './services/ai/request-policy.js';
 
@@ -21,7 +21,7 @@ dotenv.config({ path: path.join(repoRoot, '.env') });
  * The Postgres server started by `mise run db:up` (compose.yaml). Changing its port, user
  * or password there (`POSTGRES_*`) needs a matching `DATABASE_URL` in `.env`.
  */
-export const DEFAULT_DATABASE_URL = 'postgres://contrate_me:contrate_me@127.0.0.1:5432/contrate_me';
+export const DEFAULT_DATABASE_URL = 'postgres://vitfolio:vitfolio@127.0.0.1:5432/vitfolio';
 
 /** Default retention window for `ai_calls` rows before the daily cleanup purges them. */
 export const DEFAULT_AI_USAGE_RETENTION_MONTHS = 12;
@@ -40,7 +40,7 @@ export interface GoogleConfig {
 export interface SmtpConfig {
   /** `smtp://` or `smtps://` URL with the credentials. */
   url: string;
-  /** Sender address, such as `Contrate-me <login@example.com>`. */
+  /** Sender address, such as `Vitfolio <login@example.com>`. */
   from: string;
 }
 

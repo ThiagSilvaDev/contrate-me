@@ -1,4 +1,4 @@
-import type { Invite, UserLimit } from '@contrate-me/shared';
+import type { Invite, UserLimit } from '@vitfolio/shared';
 import { formatDecimal, formatRelative, formatShortDate } from '$lib/format.js';
 import { formatBudgetInput, parseBudgetInput } from '../settings/general/usage-format.js';
 

@@ -4,7 +4,7 @@ import {
   type ApplicationDetail,
   type FitRequirement,
   type FullProfile
-} from '@contrate-me/shared';
+} from '@vitfolio/shared';
 import { exportCheck } from '../../features/chat/dialogs/export-check.js';
 
 const profile = (basics: Partial<FullProfile['basics']> = {}): FullProfile => ({

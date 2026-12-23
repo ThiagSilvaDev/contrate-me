@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fitMatchScore, type FitAssessment } from '@contrate-me/shared';
+  import { fitMatchScore, type FitAssessment } from '@vitfolio/shared';
   import * as Popover from '$lib/components/ui/popover/index.js';
   import { getMatchPresentation } from '../../applications/presentation.js';
 

@@ -1,5 +1,5 @@
 {
-  "name": "@contrate-me/api",
+  "name": "@vitfolio/api",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "test:coverage": "npm run db:generate && vitest run --coverage"
   },
   "dependencies": {
-    "@contrate-me/shared": "*",
+    "@vitfolio/shared": "*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "better-auth": "1.7.31",

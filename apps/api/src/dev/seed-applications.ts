@@ -1,4 +1,4 @@
-import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@contrate-me/shared';
+import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@vitfolio/shared';
 import type { AppDatabase, DatabaseHandle } from '../db/client.js';
 import type { ApiClient } from './sign-in.js';
 

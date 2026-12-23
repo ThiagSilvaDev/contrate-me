@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
-import { withPlanHeadline } from '@contrate-me/shared';
-import type { ChatTurnEvent, TailoringPlan } from '@contrate-me/shared';
+import { withPlanHeadline } from '@vitfolio/shared';
+import type { ChatTurnEvent, TailoringPlan } from '@vitfolio/shared';
 import { ApplicationService } from '../../services/application-service.js';
 import { AiService } from '../../services/ai/index.js';
 import type { AiClient } from '../../services/ai/index.js';

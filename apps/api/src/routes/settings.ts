@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { UpdateSettingsInputSchema } from '@contrate-me/shared';
+import { UpdateSettingsInputSchema } from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ForUser } from '../services/for-user.js';
 import type { HealthService } from '../services/health-service.js';

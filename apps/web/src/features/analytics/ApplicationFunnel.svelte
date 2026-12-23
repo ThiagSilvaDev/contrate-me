@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ApplicationSummary } from '@contrate-me/shared';
+  import type { ApplicationSummary } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Progress } from '$lib/components/ui/progress/index.js';

@@ -1,4 +1,4 @@
-import type { ChatRequest } from '@contrate-me/shared';
+import type { ChatRequest } from '@vitfolio/shared';
 import type { ChatTurn, TurnMessage } from '../turn.js';
 import { edit } from './edit.js';
 import { generate } from './generate.js';
