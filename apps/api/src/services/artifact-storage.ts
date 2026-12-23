@@ -32,6 +32,11 @@ export async function deleteArtifact(filePath: string | null): Promise<void> {
   await fs.rm(filePath, { force: true }).catch(() => {});
 }
 
+/** Deletes a file that must not stay behind: unlike `deleteArtifact`, a failure is an error. */
+export async function eraseArtifact(filePath: string): Promise<void> {
+  await fs.rm(filePath, { force: true });
+}
+
 export async function persistResumeArtifact(
   artifactsDir: string,
   exportId: string,

@@ -35,7 +35,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Monthly AI Budget**          | Optional monthly spend cap in USD for the whole app (`monthlyBudgetUsd`), set by an admin and evaluated against estimated spend in the current UTC calendar month. Warns at 80% and blocks new calls at 100%.                 |
 | **User Limit**                 | Monthly AI spend cap in USD of one user: the default (`defaultUserLimitUsd`), an amount of their own, or none. Behaves like the Monthly AI Budget.                                                                            |
 | **User**                       | Someone who signed in at least once. Owns one Master Profile and everything made from it.                                                                                                                                     |
-| **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`.                                                                                           |
+| **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`. Cancelling a pending one deletes it.                                                      |
 | **Admin / Member**             | The two roles. An admin also manages invites, limits, provider keys and the app budget.                                                                                                                                       |
 
 ---
@@ -213,7 +213,7 @@ AiCallRecord
 ```
 
 - **Cost estimation (`estimateCostMicros` in `packages/shared/src/domain/ai-pricing.ts`)**: derives `estCostMicros` from `MODEL_PRICING` (each model records an `asOf` reference date exposed on usage summaries as `pricingAsOf`). Returns `null` when the provider reports no token usage at all. Uncached input uses `cacheMissTokens` when reported (DeepSeek) or `max(0, promptTokens - cachedTokens)` (OpenAI); billed output uses `max(completionTokens, reasoningTokens)` so thinking tokens already counted inside `completionTokens` are never double-counted or dropped. All displayed spend figures are estimates.
-- **Retention & independence**: `ai_calls` intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be recorded before the application row exists. Rows older than the configured retention window (`AI_USAGE_RETENTION_MONTHS`, default 12 calendar months) are purged on startup. `ai_calls` is excluded from the temporary Master Profile backup/restore (`ProfileBackup`).
+- **Retention & independence**: `ai_calls` intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be recorded before the application row exists. It has no user either once that person's data is deleted. Rows older than the configured retention window (`AI_USAGE_RETENTION_MONTHS`, default 12 calendar months) are purged on startup. `ai_calls` is excluded from the temporary Master Profile backup/restore (`ProfileBackup`).
 - **Usage summaries**: `UsageSummary` (`GET /api/usage`) aggregates calls, failures, aborts, retries, tokens, and estimated spend over an optional ISO date/timestamp range grouped by `model`, `step`, `application`, or `day`; when `groupBy` is `step`, it also includes per-`(step, model)` quality metrics (`UsageQualityRow`: `retryRate`, `invalidJsonRate`, and summed evidence-guard `rejections`). `ApplicationUsageSummary` (`GET /api/applications/:id/usage`) returns one application's totals and per-model breakdown.
 
 ---
@@ -357,11 +357,12 @@ The materialized content includes edits made for this application. A successful 
 
 ### 4.10 Access and ownership
 
-- **Invite-only**: an email can sign in, by Google or by code, only while it has an invite that was not removed. Neither method can create an account otherwise. Someone uninvited who asks for a code gets the same answer as anyone, but no email.
+- **Invite-only**: an email can sign in, by Google or by code, only while it has an invite that was not removed. The admin's invite goes out by email; if that fails the invite still stands, and the admin can copy the text or send it again. Neither method can create an account otherwise. Someone uninvited who asks for a code gets the same answer as anyone, but no email.
 - **Codes**: 6 digits, valid for 5 minutes, 3 attempts each. An address receives at most 5 every 15 minutes, and sign-in requests are also limited by IP.
 - **Sessions** last 7 days and are renewed while in use. The invite is checked again on every request.
-- **Removing someone** ends their sessions and running chat turns at once and keeps their data. Inviting the same email again gives back the data and the limit they had.
-- **Admins** manage invites, roles, limits, provider keys and the app budget. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
+- **Removing someone** ends their sessions and running chat turns at once and keeps their data. Inviting the same email again gives back the data and, unless the admin sets another, the limit they had.
+- **Deleting someone's data** is a separate step, only for people already removed. It deletes the account, profile, applications (with their chat, versions and files), skills and preferences for good. Their AI calls stay without an owner or an application, so the month's spend and the app budget remain right. Copies in database backups last as long as the backups.
+- **Admins** manage invites, roles, limits, provider keys and the app budget, and see each person's account name, last access and month spend. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
 - **Ownership**: profile, applications (with their chat, versions and files), instruction skills, preferences and AI usage belong to one user. For anyone else they do not exist: reads and changes answer 404.
 - **Data from before login** belongs to the `ADMIN_EMAIL` account, which starts without a personal limit.
 

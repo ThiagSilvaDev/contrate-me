@@ -351,7 +351,7 @@ export async function sumCostMicrosInRange(
   return Number(rows[0]?.total ?? 0);
 }
 
-/** Estimated spend per user id for rows in `[fromIso, toIso]`. */
+/** Estimated spend per user id for rows in `[fromIso, toIso]`; deleted people are left out. */
 export async function costMicrosByUser(
   db: AppDatabase,
   fromIso: string,
@@ -361,7 +361,7 @@ export async function costMicrosByUser(
     Prisma.sql`
       SELECT user_id AS "userId", coalesce(sum(est_cost_micros), 0) AS total
       FROM ai_calls
-      WHERE created_at >= ${fromIso} AND created_at <= ${toIso}
+      WHERE created_at >= ${fromIso} AND created_at <= ${toIso} AND user_id IS NOT NULL
       GROUP BY user_id
     `
   );

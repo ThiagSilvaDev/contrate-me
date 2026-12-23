@@ -14,10 +14,13 @@ export function assertDevelopment(): void {
   }
 }
 
-/** Prints sign-in codes in the terminal. */
+/** Prints emails in the terminal. */
 export const terminalEmailSender: EmailSender = {
   async sendSignInCode({ to, code }) {
     console.log(`\n[sign-in] Code for ${to}: ${code}\n`);
+  },
+  async sendInvite({ to, appUrl }) {
+    console.log(`\n[invite] ${to} may now sign in at ${appUrl}\n`);
   }
 };
 

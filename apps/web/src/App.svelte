@@ -7,6 +7,7 @@
   import * as SidebarUi from '$lib/components/ui/sidebar/index.js';
   import { Toaster } from '$lib/components/ui/sonner/index.js';
   import { appState } from './lib/app-state.svelte.js';
+  import { session } from './lib/session.svelte.js';
   import { router, type RouteMatch } from './lib/router.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
   import PageLoading from './layout/PageLoading.svelte';
@@ -18,6 +19,7 @@
     analytics: new LazyComponent(() => import('./pages/AnalyticsPage.svelte')),
     chat: new LazyComponent(() => import('./pages/ApplicationChatPage.svelte')),
     profile: new LazyComponent(() => import('./pages/ProfilePage.svelte')),
+    admin: new LazyComponent(() => import('./pages/AdminPage.svelte')),
     settings: new LazyComponent(() => import('./pages/SettingsPage.svelte'))
   };
 
@@ -56,8 +58,13 @@
     }
   });
 
+  /** The admin page is only for admins; the API refuses its requests from anyone else. */
+  const shownRoute = $derived<BackgroundRoute>(
+    backgroundRoute.name === 'admin' && !session.isAdmin ? { name: 'overview' } : backgroundRoute
+  );
+
   const backgroundPage = $derived.by(() => {
-    switch (backgroundRoute.name) {
+    switch (shownRoute.name) {
       case 'overview':
         return pages.overview;
       case 'history':
@@ -69,6 +76,8 @@
         return pages.chat;
       case 'profile':
         return pages.profile;
+      case 'admin':
+        return pages.admin;
       default:
         return null;
     }
@@ -85,7 +94,7 @@
   });
 
   const showSidebar = $derived(
-    backgroundRoute.name !== 'new-application' && backgroundRoute.name !== 'application'
+    shownRoute.name !== 'new-application' && shownRoute.name !== 'application'
   );
 
   onMount(() => {
@@ -107,19 +116,21 @@
     <main bind:this={main} class="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
       {#if backgroundPage && !backgroundPage.component}
         <PageLoading failed={backgroundPage.failed} onRetry={() => void backgroundPage.load()} />
-      {:else if backgroundRoute.name === 'overview' && pages.overview.component}
+      {:else if shownRoute.name === 'overview' && pages.overview.component}
         <pages.overview.component />
-      {:else if backgroundRoute.name === 'history' && pages.history.component}
-        <pages.history.component tab={backgroundRoute.tab ?? null} />
-      {:else if backgroundRoute.name === 'analytics' && pages.analytics.component}
+      {:else if shownRoute.name === 'history' && pages.history.component}
+        <pages.history.component tab={shownRoute.tab ?? null} />
+      {:else if shownRoute.name === 'analytics' && pages.analytics.component}
         <pages.analytics.component />
-      {:else if (backgroundRoute.name === 'new-application' || backgroundRoute.name === 'application') && pages.chat.component}
+      {:else if (shownRoute.name === 'new-application' || shownRoute.name === 'application') && pages.chat.component}
         <!-- One page for both: a new chat keeps its state when it adopts its new id. -->
         <pages.chat.component
-          applicationId={backgroundRoute.name === 'application' ? backgroundRoute.id : null}
+          applicationId={shownRoute.name === 'application' ? shownRoute.id : null}
         />
-      {:else if backgroundRoute.name === 'profile' && pages.profile.component}
+      {:else if shownRoute.name === 'profile' && pages.profile.component}
         <pages.profile.component />
+      {:else if shownRoute.name === 'admin' && pages.admin.component}
+        <pages.admin.component />
       {/if}
     </main>
   </div>

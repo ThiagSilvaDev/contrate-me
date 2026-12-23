@@ -20,6 +20,7 @@ export * from './domain/instruction-skill-markdown.js';
 export * from './domain/writing-style.js';
 export * from './domain/writing-lint.js';
 export * from './domain/term-aliases.js';
+export * from './domain/invite-message.js';
 export * from './schemas/profile.js';
 export * from './schemas/profile-backup.js';
 export * from './schemas/ai-model.js';

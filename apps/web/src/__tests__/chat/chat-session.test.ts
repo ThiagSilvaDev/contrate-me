@@ -283,7 +283,7 @@ describe('ChatSession without a provider key', () => {
   });
 
   it.each([
-    ['admin', 'Configure a chave da API (DeepSeek) em Configurações'],
+    ['admin', 'Configure a chave da API (DeepSeek) em Administração'],
     ['member', 'fale com quem administra o app']
   ] as const)('tells an %s what they can do', (role, message) => {
     vi.spyOn(appState, 'missingKeys').mockReturnValue(['deepseek']);

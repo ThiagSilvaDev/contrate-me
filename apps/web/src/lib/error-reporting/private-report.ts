@@ -29,7 +29,7 @@ const WITHHELD_MESSAGE = 'Message withheld';
 const ROUTE_SEGMENTS = new Set([
   ...['overview', 'login', 'analytics', 'template', 'profile', 'evidence', 'settings'],
   ...['applications', 'new', 'preparation', 'tracking', 'closed', 'attention'],
-  ...['ai', 'usage', 'section-order', 'instruction-skills', 'people', 'admin']
+  ...['ai', 'usage', 'section-order', 'instruction-skills', 'admin']
 ]);
 
 const CODE_NAME = /^[\w$.<>]{1,80}$/;

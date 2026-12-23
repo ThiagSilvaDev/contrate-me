@@ -122,11 +122,11 @@ export class ChatTurns {
     )?.id;
   }
 
-  /** Stops every turn of someone who lost access. */
-  stopAllOf(userId: string): void {
-    for (const turn of this.turns.values()) {
-      if (turn.userId === userId) turn.controller.abort();
-    }
+  /** Stops every turn of someone who lost access; resolves when nothing of theirs runs. */
+  async stopAllOf(userId: string): Promise<void> {
+    const turns = [...this.turns.values()].filter((turn) => turn.userId === userId);
+    turns.forEach(({ controller }) => controller.abort());
+    await Promise.all(turns.map(({ ended }) => ended));
   }
 
   /** Stops everything and waits for it, so nothing writes to a closed database. */

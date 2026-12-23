@@ -25,6 +25,9 @@ const CLIENT_IP_HEADER = 'x-contrate-me-client-ip';
 /** Codes one address may receive, whatever IPs ask for them: guessing and flooding both stop. */
 const CODES_PER_EMAIL = { windowMs: 15 * 60_000, max: 5 };
 
+/** How stale "last seen" may get, so that not every request writes to the database. */
+const LAST_SEEN_STEP_MS = 5 * 60_000;
+
 const SEND_CODE_PATH = '/email-otp/send-verification-otp';
 
 /**
@@ -156,6 +159,8 @@ export interface AuthRequest {
 /** Sign-in, sign-out and sessions, over Better Auth. */
 export class AuthService {
   private readonly auth: ReturnType<typeof createAuth>;
+  /** When each user's "last seen" was last written. */
+  private readonly lastSeen = new Map<string, number>();
 
   constructor(private readonly deps: AuthServiceDeps) {
     this.auth = createAuth(deps);
@@ -178,7 +183,14 @@ export class AuthService {
     const access = session && (await accessRepo.findActiveAccess(this.deps.db, session.user.email));
     if (!session || !access) return { user: null, cookies };
     const { id, email, name } = session.user;
+    await this.recordLastSeen(id);
     return { user: { id, email, name, role: access.role }, cookies };
+  }
+
+  private async recordLastSeen(userId: string, now = Date.now()): Promise<void> {
+    if (now - (this.lastSeen.get(userId) ?? 0) < LAST_SEEN_STEP_MS) return;
+    this.lastSeen.set(userId, now);
+    await accessRepo.recordLastSeen(this.deps.db, userId, new Date(now));
   }
 
   /** Answers one of the `ENDPOINTS`; null for any other path. */
@@ -215,7 +227,11 @@ export class AuthService {
     const email = EmailSchema.safeParse(raw);
     // An invalid address is refused by the endpoint itself.
     if (!email.success) return true;
-    return await accessRepo.consumeRateLimit(this.deps.db, `code:${email.data}`, CODES_PER_EMAIL);
+    return await accessRepo.consumeRateLimit(
+      this.deps.db,
+      accessRepo.codeRateLimitKey(email.data),
+      CODES_PER_EMAIL
+    );
   }
 
   async purgeExpired(): Promise<void> {

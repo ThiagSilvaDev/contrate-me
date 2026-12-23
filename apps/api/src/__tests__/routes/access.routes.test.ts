@@ -43,7 +43,7 @@ describe('Access to the API', () => {
   it('refuses members on every admin route', async () => {
     const member = await ctx.signInAs('bruno@exemplo.com');
     const routes = routesOf(ctx.server).filter((route) => route.includes(` ${ADMIN_PREFIX}`));
-    expect(routes.length).toBe(6);
+    expect(routes.length).toBe(8);
     for (const route of routes) {
       const res = await member.inject(request(route));
       expect([route, res.statusCode, res.json().code]).toEqual([route, 403, 'ADMIN_ONLY']);

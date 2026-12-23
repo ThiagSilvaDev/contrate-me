@@ -1,22 +1,10 @@
 <script lang="ts">
-  import {
-    Activity,
-    Cpu,
-    KeyRound,
-    ListOrdered,
-    SlidersHorizontal,
-    Sparkles,
-    UsersRound,
-    X
-  } from '@lucide/svelte';
+  import { Activity, Cpu, ListOrdered, SlidersHorizontal, Sparkles, X } from '@lucide/svelte';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { confirmDialog } from '$lib/confirm.svelte.js';
-  import { session } from '$lib/session.svelte.js';
   import { router, type SettingsTab } from '$lib/router.svelte.js';
-  import AdminSettings from '../features/admin/AdminSettings.svelte';
-  import PeopleSettings from '../features/admin/PeopleSettings.svelte';
   import AiSettings from '../features/settings/AiSettings.svelte';
   import GeneralSettings from '../features/settings/GeneralSettings.svelte';
   import InstructionSkillsSettings from '../features/settings/InstructionSkillsSettings.svelte';
@@ -34,12 +22,9 @@
 
   const ready = $derived(appState.health?.ok && appState.apiKeyConfigured === true);
   const missingApiKey = $derived(appState.apiKeyConfigured === false);
-  /** The tab where a missing key can be solved. */
-  const keyTab = $derived(session.isAdmin ? 'admin' : 'ai');
   const confirmOpen = $derived(Boolean(confirmDialog.current));
 
-  /** Shown to everyone; `adminTabs` only to admins, whom alone the API answers there. */
-  const personalTabs = [
+  const tabs = [
     { id: 'general', label: 'Geral', path: '/settings', icon: SlidersHorizontal },
     { id: 'ai', label: 'Modelo de IA', path: '/settings/ai', icon: Cpu },
     { id: 'usage', label: 'Uso de IA', path: '/settings/usage', icon: Activity },
@@ -56,13 +41,8 @@
       icon: Sparkles
     }
   ] as const;
-  const adminTabs = [
-    { id: 'people', label: 'Pessoas e limites', path: '/settings/people', icon: UsersRound },
-    { id: 'admin', label: 'Chaves e orçamento', path: '/settings/admin', icon: KeyRound }
-  ] as const;
-  const tabs = $derived(session.isAdmin ? [...personalTabs, ...adminTabs] : personalTabs);
 
-  const activeTab = $derived(tabs.find((item) => item.id === tab) ?? personalTabs[0]);
+  const activeTab = $derived(tabs.find((item) => item.id === tab) ?? tabs[0]);
 
   $effect.pre(() => {
     void tab;
@@ -132,7 +112,7 @@
         >
           <Icon class={['size-3.5 shrink-0', isActive && 'text-primary']} aria-hidden="true" />
           <span>{item.label}</span>
-          {#if item.id === keyTab && missingApiKey}
+          {#if item.id === 'ai' && missingApiKey}
             <span class="bg-warning size-1.5 rounded-full" aria-hidden="true"></span>
           {/if}
         </a>
@@ -176,7 +156,7 @@
                   aria-hidden="true"
                 />
                 <span class="min-w-0 flex-1 truncate">{item.label}</span>
-                {#if item.id === keyTab && missingApiKey}
+                {#if item.id === 'ai' && missingApiKey}
                   <span
                     class="bg-warning size-1.5 shrink-0 rounded-full"
                     title="Chave de API pendente"
@@ -237,10 +217,6 @@
           <SectionOrderSettings />
         {:else if activeTab.id === 'instruction-skills'}
           <InstructionSkillsSettings />
-        {:else if activeTab.id === 'people'}
-          <PeopleSettings />
-        {:else if activeTab.id === 'admin'}
-          <AdminSettings />
         {:else}
           <GeneralSettings />
         {/if}

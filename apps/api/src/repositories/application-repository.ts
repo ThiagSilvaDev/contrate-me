@@ -220,9 +220,13 @@ export async function hasAny(db: AppDatabase): Promise<boolean> {
   return row !== null;
 }
 
-/** Every generated file an application of any user points to, for the startup sweep. */
-export async function listArtifactPaths(db: AppDatabase): Promise<string[]> {
+/**
+ * Every generated file an application points to: of any user for the startup sweep, or of
+ * one user before their data is deleted.
+ */
+export async function listArtifactPaths(db: AppDatabase, userId?: string): Promise<string[]> {
   const rows = await db.application.findMany({
+    ...(userId === undefined ? {} : { where: { profile: { userId } } }),
     select: { pdfPath: true, docxPath: true }
   });
   return rows

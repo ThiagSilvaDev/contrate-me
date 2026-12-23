@@ -112,6 +112,14 @@ export function formatBudgetInput(budgetUsd: number | null | undefined): string 
 
 export type BudgetLevel = 'none' | 'ok' | 'warning' | 'exceeded';
 
+/** Colour of a progress bar at each level. */
+export const BUDGET_BAR_CLASS: Readonly<Record<BudgetLevel, string>> = {
+  none: '',
+  ok: '',
+  warning: '[&>div]:bg-warning',
+  exceeded: '[&>div]:bg-danger'
+};
+
 /** Evaluates spend against the optional monthly budget (80% warning, 100% exceeded). */
 export function budgetProgress(
   spentMicros: number,

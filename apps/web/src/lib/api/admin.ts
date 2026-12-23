@@ -1,6 +1,7 @@
 import {
   AdminSettingsSchema,
   InviteListSchema,
+  InviteResultSchema,
   type CreateInviteInput,
   type UpdateAdminSettingsInput,
   type UpdateInviteInput
@@ -16,8 +17,13 @@ export const adminApi = {
     putJson('/api/admin/settings', payload, AdminSettingsSchema),
   listInvites: () => request('/api/admin/invites', undefined, InviteListSchema),
   createInvite: (payload: CreateInviteInput) =>
-    postJson('/api/admin/invites', payload, InviteListSchema),
+    postJson('/api/admin/invites', payload, InviteResultSchema),
   updateInvite: (id: string, payload: UpdateInviteInput) =>
     patchJson(inviteUrl(id), payload, InviteListSchema),
-  removeInvite: (id: string) => request(inviteUrl(id), { method: 'DELETE' }, InviteListSchema)
+  removeInvite: (id: string) => request(inviteUrl(id), { method: 'DELETE' }, InviteListSchema),
+  resendInvite: (id: string) =>
+    request(`${inviteUrl(id)}/email`, { method: 'POST' }, InviteResultSchema),
+  /** Deletes for good everything of someone already removed. */
+  deletePerson: (id: string) =>
+    request(`${inviteUrl(id)}/data`, { method: 'DELETE' }, InviteListSchema)
 };

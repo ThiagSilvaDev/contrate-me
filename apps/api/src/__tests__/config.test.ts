@@ -59,7 +59,7 @@ describe('Starting the app', () => {
       await expect(
         buildApp({
           config: { ...config, auth: { ...config.auth, adminEmail: '' } },
-          email: { sendSignInCode: async () => {} }
+          email: { sendSignInCode: async () => {}, sendInvite: async () => {} }
         })
       ).rejects.toThrow('ADMIN_EMAIL');
     } finally {

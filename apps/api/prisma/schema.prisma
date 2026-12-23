@@ -8,16 +8,20 @@ datasource db {
   provider = "postgresql"
 }
 
-/// Someone who signed in at least once. Rows are never deleted: removing a person only
-/// removes their invite and sessions, so their data is there if they are invited again.
+/// Someone who signed in at least once. Removing a person only removes their invite and
+/// sessions, so their data is there if they are invited again. The row goes away when an
+/// admin deletes the data of someone already removed.
 model User {
-  id            String   @id
+  id            String    @id
   name          String
-  email         String   @unique
-  emailVerified Boolean  @default(false) @map("email_verified")
+  email         String    @unique
+  emailVerified Boolean   @default(false) @map("email_verified")
   image         String?
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  /// Last request, written at most every few minutes. Sessions cannot tell: signing out
+  /// deletes them.
+  lastSeenAt    DateTime? @map("last_seen_at")
 
   sessions          Session[]
   accounts          Account[]
@@ -383,10 +387,11 @@ model InstructionSkill {
 /// Never stores prompt, résumé, job, or answer text. Intentionally has no foreign key to
 /// `applications` so spend history survives deleting an application and initial `analyzeJob`
 /// calls can be logged before the application row exists. The user is stored directly for
-/// the same reason.
+/// the same reason, and is null after their data is deleted: what was spent still counts
+/// toward the app budget.
 model AiCall {
   id               String  @id
-  userId           String  @map("user_id")
+  userId           String? @map("user_id")
   createdAt        String  @map("created_at")
   applicationId    String? @map("application_id")
   chatMessageId    String? @map("chat_message_id")
@@ -410,7 +415,7 @@ model AiCall {
   rejectionsJson   String? @map("rejections_json")
   estCostMicros    Int?    @map("est_cost_micros")
 
-  user User @relation(fields: [userId], references: [id])
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([createdAt], map: "ai_calls_created_at")
   @@index([userId, createdAt], map: "ai_calls_user_created_at")

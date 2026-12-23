@@ -60,7 +60,7 @@ describe('migrateDatabase', () => {
   it('gives everything in a database from before login to the first admin', async () => {
     await query(await migration('20261222000000_baseline'));
     await query(OLD_DATA);
-    await expect(createDatabase(url)).rejects.toThrow('missing 2 migration(s)');
+    await expect(createDatabase(url)).rejects.toThrow('missing 3 migration(s)');
     // It has data, so it changes only when asked for.
     await expect(migrateDatabase(url)).rejects.toThrow('--adopt');
     expect(await tables()).not.toContain('users');

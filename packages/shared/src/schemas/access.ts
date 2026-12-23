@@ -49,12 +49,16 @@ export const INVITE_STATUSES = ['pending', 'active', 'removed'] as const;
 export const InviteSchema = z.object({
   id: z.string(),
   email: z.string(),
+  /** Name of their account; empty until they sign in, and for most people who use codes. */
+  name: z.string(),
   role: UserRoleSchema,
   status: z.enum(INVITE_STATUSES),
   limit: UserLimitSchema,
   /** Estimated AI spend in the current UTC calendar month. */
   monthSpentUsd: z.number().nonnegative(),
   createdAt: z.string(),
+  /** Accurate to a few minutes; null for someone who never signed in. */
+  lastSeenAt: z.string().nullable(),
   /** The signed-in admin and the `ADMIN_EMAIL` account cannot be removed or demoted. */
   protected: z.boolean()
 });
@@ -63,9 +67,18 @@ export const InviteListSchema = z.array(InviteSchema);
 
 export const CreateInviteInputSchema = z.object({
   email: EmailSchema,
-  role: UserRoleSchema.default('member')
+  role: UserRoleSchema.default('member'),
+  /** Left out, a new person follows the default and one invited again keeps what they had. */
+  limit: UserLimitSchema.optional()
 });
 export type CreateInviteInput = z.infer<typeof CreateInviteInputSchema>;
+
+/** After inviting or writing again: the invite stands even when its email could not be sent. */
+export const InviteResultSchema = z.object({
+  invites: InviteListSchema,
+  emailSent: z.boolean()
+});
+export type InviteResult = z.infer<typeof InviteResultSchema>;
 
 export const UpdateInviteInputSchema = z
   .object({ role: UserRoleSchema.optional(), limit: UserLimitSchema.optional() })

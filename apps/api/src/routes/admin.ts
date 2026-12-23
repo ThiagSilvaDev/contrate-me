@@ -40,4 +40,12 @@ export function registerAdminRoutes(app: FastifyInstance, admin: AdminService): 
   app.delete<{ Params: { id: string } }>('/api/admin/invites/:id', async (request) =>
     admin.removeInvite(userOf(request), request.params.id)
   );
+
+  app.post<{ Params: { id: string } }>('/api/admin/invites/:id/email', async (request) =>
+    admin.resendInvite(userOf(request), request.params.id)
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/admin/invites/:id/data', async (request) =>
+    admin.deletePerson(userOf(request), request.params.id)
+  );
 }

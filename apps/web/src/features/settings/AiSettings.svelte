@@ -122,11 +122,11 @@
       Este modelo está sem chave da API ({missingKeys.join(' e ')}).
       {#if session.isAdmin}
         <a
-          href="/settings/admin"
+          href="/admin"
           class="font-medium underline underline-offset-2"
           onclick={(event) => {
             event.preventDefault();
-            void router.navigate('/settings/admin');
+            void router.navigate('/admin');
           }}>Adicionar chave</a
         >
       {:else}

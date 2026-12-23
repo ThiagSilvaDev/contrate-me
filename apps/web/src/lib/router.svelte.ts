@@ -1,11 +1,4 @@
-export type SettingsTab =
-  | 'general'
-  | 'ai'
-  | 'usage'
-  | 'section-order'
-  | 'instruction-skills'
-  | 'people'
-  | 'admin';
+export type SettingsTab = 'general' | 'ai' | 'usage' | 'section-order' | 'instruction-skills';
 
 /** Lists of applications, each reachable at its own URL under /applications. */
 export type HistoryTab = 'preparation' | 'tracking' | 'closed' | 'attention';
@@ -22,6 +15,7 @@ export type RouteMatch =
   | { name: 'new-application' }
   | { name: 'application'; id: string }
   | { name: 'profile'; requirement?: string; section?: string }
+  | { name: 'admin' }
   | { name: 'settings'; tab: SettingsTab };
 
 export type NavigationGuard = (context: {
@@ -78,6 +72,9 @@ function parsePath(path: string): RouteMatch {
   if (clean === '/profile') {
     return { name: 'profile', section };
   }
+  if (clean === '/admin') {
+    return { name: 'admin' };
+  }
   if (clean === '/settings/ai') {
     return { name: 'settings', tab: 'ai' };
   }
@@ -89,12 +86,6 @@ function parsePath(path: string): RouteMatch {
   }
   if (clean === '/settings/instruction-skills') {
     return { name: 'settings', tab: 'instruction-skills' };
-  }
-  if (clean === '/settings/people') {
-    return { name: 'settings', tab: 'people' };
-  }
-  if (clean === '/settings/admin') {
-    return { name: 'settings', tab: 'admin' };
   }
   if (clean === '/settings') {
     return { name: 'settings', tab: 'general' };

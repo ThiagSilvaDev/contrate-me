@@ -161,6 +161,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const adminService = new AdminService({
     db,
     config,
+    email: emailSender,
+    logError: (err, message) => app.log.error({ err }, message),
     onLimitsChanged: () => budgetGuard.invalidate(),
     onAccessRemoved: (userId) => chatTurns.stopAllOf(userId)
   });

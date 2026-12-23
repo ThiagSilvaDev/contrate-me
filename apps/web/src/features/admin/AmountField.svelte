@@ -11,11 +11,13 @@
     description: string;
     /** Stored amount in USD; null means no cap. */
     value: number | null;
+    /** Another change is being saved. */
+    disabled?: boolean;
     /** Saves the amount and says whether it worked. */
     onSave: (value: number | null) => Promise<boolean>;
   }
 
-  let { id, label, description, value, onSave }: Props = $props();
+  let { id, label, description, value, disabled = false, onSave }: Props = $props();
 
   /** Text being typed; null follows the stored amount. */
   let typed = $state<string | null>(null);
@@ -27,7 +29,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || disabled) return;
     const parsed = parseBudgetInput(input);
     if (!parsed.ok) {
       error = parsed.error;
@@ -70,7 +72,7 @@
       size="sm"
       variant="outline"
       class="h-9 rounded-lg"
-      disabled={saving || input.trim() === stored}
+      disabled={disabled || saving || input.trim() === stored}
     >
       <Save class="size-3.5" aria-hidden="true" />
       {saving ? 'Salvando…' : 'Salvar'}

@@ -114,6 +114,8 @@ All endpoints are under `/api`. Every one requires a session cookie, except `/ap
 | `GET` / `PUT`      | `/api/admin/settings`                                                 | Provider keys (masked), app budget and default limit (admin)       |
 | `GET` / `POST`     | `/api/admin/invites`                                                  | List people with their spend, or invite an email (admin)           |
 | `PATCH` / `DELETE` | `/api/admin/invites/:id`                                              | Change a role or limit, or remove access (admin)                   |
+| `POST`             | `/api/admin/invites/:id/email`                                        | Send the invite email again (admin)                                |
+| `DELETE`           | `/api/admin/invites/:id/data`                                         | Delete everything of someone already removed (admin)               |
 | `GET` / `PUT`      | `/api/settings`                                                       | Read or update the person's own preferences                        |
 | `GET` / `PUT`      | `/api/profile`                                                        | Read or update the basic Master Profile                            |
 | `POST`             | `/api/profile/{section}`                                              | Create an item                                                     |

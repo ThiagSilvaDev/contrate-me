@@ -5,6 +5,7 @@
     LayoutDashboard,
     Moon,
     Plus,
+    ShieldCheck,
     Sun,
     UserRound
   } from '@lucide/svelte';
@@ -19,6 +20,7 @@
   import { PROFILE_SECTIONS } from '../features/profile/state/sections.js';
   import { profilePath, sectionFromSlug } from '../features/profile/state/section-slugs.js';
   import { historyPath, router, type HistoryTab } from '../lib/router.svelte.js';
+  import { session } from '../lib/session.svelte.js';
   import { themeStore } from '../lib/theme.svelte.js';
   import SidebarProfileFooter from './sidebar/SidebarProfileFooter.svelte';
   import SidebarSubMenu, { type SidebarSubItem } from './sidebar/SidebarSubMenu.svelte';
@@ -70,11 +72,23 @@
       path: '/profile',
       icon: UserRound,
       active: router.current.name === 'profile'
-    }
+    },
+    ...(session.isAdmin
+      ? [
+          {
+            id: 'admin' as const,
+            label: 'Administração',
+            path: '/admin',
+            icon: ShieldCheck,
+            active: router.current.name === 'admin'
+          }
+        ]
+      : [])
   ]);
 
-  const mainItems = $derived(navItems.filter(({ id }) => id !== 'profile'));
-  const accountItems = $derived(navItems.filter(({ id }) => id === 'profile'));
+  const isAccountItem = ({ id }: { id: string }) => id === 'profile' || id === 'admin';
+  const mainItems = $derived(navItems.filter((item) => !isAccountItem(item)));
+  const accountItems = $derived(navItems.filter(isAccountItem));
   const hasApplications = $derived(appState.applications.length > 0);
 
   const historySubItems = $derived<SidebarSubItem[]>(
@@ -129,7 +143,9 @@
             text: `${appState.profileReadiness.percent}%`,
             srText: 'concluído'
           }
-        : null}
+        : item.id === 'admin' && appState.apiKeyConfigured === false
+          ? { text: '!', srText: 'chave de API pendente' }
+          : null}
   <Sidebar.MenuItem>
     <Sidebar.MenuButton
       isActive={item.active}

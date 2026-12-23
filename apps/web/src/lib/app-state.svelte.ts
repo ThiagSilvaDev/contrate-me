@@ -36,7 +36,7 @@ class AppStateStore {
 
   /** Where a missing key can be solved: only an admin may add one. */
   get apiKeyPath(): string {
-    return session.isAdmin ? '/settings/admin' : '/settings/ai';
+    return session.isAdmin ? '/admin' : '/settings/ai';
   }
 
   private profileRevision = 0;

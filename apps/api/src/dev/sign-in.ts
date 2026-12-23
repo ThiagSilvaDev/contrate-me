@@ -8,11 +8,17 @@ export interface ApiClient {
   headers: { cookie: string; origin: string };
 }
 
-/** Keeps the sign-in codes instead of sending them. */
+/** Keeps the emails instead of sending them. */
 export class CodeInbox implements EmailSender {
   /** Codes nobody took yet. */
   readonly sent: Array<{ to: string; code: string }> = [];
+  /** Addresses that got an invite, in order. */
+  readonly invited: string[] = [];
   private waiting: Array<() => void> = [];
+
+  async sendInvite({ to }: { to: string }): Promise<void> {
+    this.invited.push(to);
+  }
 
   async sendSignInCode(message: { to: string; code: string }): Promise<void> {
     this.sent.push(message);

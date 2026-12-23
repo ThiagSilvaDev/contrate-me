@@ -22,6 +22,13 @@ export interface AccessRecord {
   removed: boolean;
 }
 
+/** The account behind an invite, once the person signed in. */
+export interface AccessAccount {
+  id: string;
+  name: string;
+  lastSeenAt: Date | null;
+}
+
 function toAccessRecord(row: InviteRow): AccessRecord {
   const role = UserRoleSchema.safeParse(row.role);
   const limit = UserLimitSchema.safeParse({ kind: row.limitKind, usd: row.limitUsd });
@@ -62,26 +69,33 @@ export async function findAccessById(db: AppDatabase, id: string): Promise<Acces
   return row ? toAccessRecord(row) : null;
 }
 
-/** Everyone invited or removed, oldest first, with the user id of who already signed in. */
+/** Everyone invited or removed, oldest first, with the account of who already signed in. */
 export async function listAccess(
   db: AppDatabase
-): Promise<Array<AccessRecord & { userId: string | null }>> {
+): Promise<Array<AccessRecord & { account: AccessAccount | null }>> {
   const rows = await db.invite.findMany({ orderBy: [{ createdAt: 'asc' }, { email: 'asc' }] });
-  const users = await db.user.findMany({ select: { id: true, email: true } });
-  const idByEmail = new Map(users.map(({ id, email }) => [email, id]));
-  return rows.map((row) => ({ ...toAccessRecord(row), userId: idByEmail.get(row.email) ?? null }));
+  const users = await db.user.findMany({
+    select: { id: true, email: true, name: true, lastSeenAt: true }
+  });
+  const byEmail = new Map(users.map(({ email, ...account }) => [email, account]));
+  return rows.map((row) => ({ ...toAccessRecord(row), account: byEmail.get(row.email) ?? null }));
 }
 
-/** Invites an email, or lets a removed person back in with the data and limit they had. */
+/**
+ * Invites an email, or lets a removed person back in with the data they had and, unless
+ * another one is given, the limit too.
+ */
 export async function grantAccess(
   db: AppDatabase,
   email: string,
-  role: UserRole
+  role: UserRole,
+  limit?: UserLimit
 ): Promise<AccessRecord> {
+  const columns = { role, ...(limit ? limitColumns(limit) : {}) };
   const row = await db.invite.upsert({
     where: { email },
-    create: { id: crypto.randomUUID(), email, role, createdAt: new Date().toISOString() },
-    update: { role, removedAt: null }
+    create: { id: crypto.randomUUID(), email, createdAt: new Date().toISOString(), ...columns },
+    update: { ...columns, removedAt: null }
   });
   return toAccessRecord(row);
 }
@@ -99,7 +113,7 @@ export async function updateAccess(
 
 /**
  * Takes access away and ends the person's sessions together. Their data stays. Returns
- * their user id, or null when they never signed in.
+ * their user id, or null when they never signed in: that invite leaves nothing behind.
  */
 export async function revokeAccess(
   db: AppDatabase,
@@ -112,8 +126,43 @@ export async function revokeAccess(
     });
     const user = await db.user.findUnique({ where: { email }, select: { id: true } });
     if (user) await db.session.deleteMany({ where: { userId: user.id } });
+    else await db.invite.deleteMany({ where: { id } });
     return user?.id ?? null;
   });
+}
+
+/**
+ * Deletes for good a removed person and everything they own. Their AI calls stay without
+ * an owner or an application, because the money was spent. Returns false, changing
+ * nothing, when the person has access again.
+ */
+export async function deleteRemovedPerson(
+  db: AppDatabase,
+  { id, email }: Pick<AccessRecord, 'id' | 'email'>
+): Promise<boolean> {
+  return await withTransaction(db, async () => {
+    // First, so inviting them again waits for the end and finds a new person.
+    const { count } = await db.invite.deleteMany({ where: { id, removedAt: { not: null } } });
+    if (count === 0) return false;
+    await db.verification.deleteMany({ where: { identifier: `sign-in-otp-${email}` } });
+    await db.rateLimit.deleteMany({ where: { key: codeRateLimitKey(email) } });
+    const user = await db.user.findUnique({ where: { email }, select: { id: true } });
+    if (!user) return true;
+    const owned = { where: { userId: user.id } };
+    await db.aiCall.updateMany({
+      ...owned,
+      data: { userId: null, applicationId: null, chatMessageId: null }
+    });
+    // The rest goes with the profile (applications, chats) and the user (sessions, accounts…).
+    await db.profile.deleteMany(owned);
+    await db.instructionSkill.deleteMany(owned);
+    await db.user.delete({ where: { id: user.id } });
+    return true;
+  });
+}
+
+export async function recordLastSeen(db: AppDatabase, userId: string, at: Date): Promise<void> {
+  await db.user.updateMany({ where: { id: userId }, data: { lastSeenAt: at } });
 }
 
 export async function hasActiveAdmin(db: AppDatabase): Promise<boolean> {
@@ -146,6 +195,11 @@ export async function ensureAdmin(db: AppDatabase, email: string): Promise<void>
       data: { email, emailVerified: true }
     });
   });
+}
+
+/** The counter of codes sent to an address. */
+export function codeRateLimitKey(email: string): string {
+  return `code:${email}`;
 }
 
 /**

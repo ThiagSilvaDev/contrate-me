@@ -1,6 +1,11 @@
 <script lang="ts">
   import { Progress } from '$lib/components/ui/progress/index.js';
-  import { budgetProgress, formatBudgetInput, formatMicrosUsd } from './usage-format.js';
+  import {
+    BUDGET_BAR_CLASS,
+    budgetProgress,
+    formatBudgetInput,
+    formatMicrosUsd
+  } from './usage-format.js';
 
   interface Props {
     spentMicros: number;
@@ -21,11 +26,7 @@
   <Progress
     value={progress.percent}
     max={100}
-    class={progress.level === 'exceeded'
-      ? '[&>div]:bg-danger'
-      : progress.level === 'warning'
-        ? '[&>div]:bg-warning'
-        : ''}
+    class={BUDGET_BAR_CLASS[progress.level]}
     aria-label={label}
   />
 </div>
