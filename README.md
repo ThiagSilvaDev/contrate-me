@@ -90,6 +90,8 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 ### Running in production
 
+To run it on a server with Docker, follow [docs/DEPLOY.md](./docs/DEPLOY.md). Without Docker:
+
 `npm run build`, `npm run db:migrate -w @contrate-me/api`, then `npm start -w @contrate-me/api`. Serve `apps/web/dist` and forward `/api` to the API from the same HTTPS address, with a reverse proxy that answers `index.html` for unknown paths.
 
 The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM` and an HTTPS `APP_URL`. Set `TRUSTED_PROXIES` to the proxy's address, or every client will share the proxy's sign-in rate limit. Run one API process: chat turns and locks live in its memory.

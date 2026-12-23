@@ -7,6 +7,7 @@ Contrate-me is a workbench for tailoring résumés with AI and interactive revie
 - [API](apps/api/AGENTS.md) (`@contrate-me/api`) owns HTTP endpoints, persistence, and backend workflows.
 - [Web](apps/web/AGENTS.md) (`@contrate-me/web`) owns the application UI.
 - `packages/shared` (`@contrate-me/shared`) owns Zod schemas, shared types, and pure domain helpers. It builds to `dist/`.
+- `deploy/` holds the production server (`deploy.sh`, Docker Compose) and its monitoring. See [the deploy guide](docs/DEPLOY.md).
 
 ## Shared conventions
 

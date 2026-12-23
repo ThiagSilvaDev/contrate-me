@@ -1,0 +1,17 @@
+# Only what the API image needs (deploy/Dockerfile). Secrets never enter the build.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages
+!apps
+**/node_modules
+**/dist
+**/coverage
+**/generated
+**/__tests__
+**/.env*
+**/*.md
+# Of the web app, which is hosted elsewhere, only the manifest: the lockfile lists it.
+apps/web/**
+!apps/web/package.json

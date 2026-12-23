@@ -1,0 +1,112 @@
+# The production server: Postgres, the API and a Cloudflare Tunnel. Setup: docs/DEPLOY.md.
+# Every setting comes from a variable, whatever provides it: `deploy/compose.sh` reads them
+# from a file outside the repository, or from its own environment when that file is absent.
+name: contrate-me-prod
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    options: { max-size: 10m, max-file: '5' }
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: contrate_me
+      POSTGRES_DB: contrate_me
+      # Used only when the database is created.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      # Postgres 18 images keep their data under /var/lib/postgresql/<version>.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U contrate_me -d contrate_me']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 1m
+
+  api:
+    <<: *service
+    # Built by `deploy/deploy.sh`, which also keeps the last version as `previous`.
+    image: contrate-me-api:current
+    pull_policy: never
+    labels:
+      # Alloy sends the logs of this container (docs/OBSERVABILITY.md).
+      contrate-me.logs: api
+    environment:
+      DATABASE_URL: postgres://contrate_me:${POSTGRES_PASSWORD:?}@postgres:5432/contrate_me
+      APP_URL: ${APP_URL:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      SMTP_URL: ${SMTP_URL:?}
+      EMAIL_FROM: ${EMAIL_FROM:?}
+      # Only this network reaches the API, so whatever connects to it is the proxy.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.57.0/24}
+      # Optional: each one is left out of the container while it is not set.
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      DEEPSEEK_API_KEY:
+      DEEPSEEK_BASE_URL:
+      DEEPSEEK_DEFAULT_MODEL:
+      DEEPSEEK_DEFAULT_REASONING:
+      OPENAI_API_KEY:
+      OPENAI_BASE_URL:
+      AI_TIMEOUT_MS:
+      AI_THINKING_TIMEOUT_MS:
+      AI_MAX_RETRIES:
+      AI_MAX_ATTEMPTS:
+      AI_USAGE_RETENTION_MONTHS:
+    ports:
+      # Only for checks made on the server itself.
+      - '127.0.0.1:${API_PORT:-3001}:3001'
+    volumes:
+      - api-data:/data
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    # Reaps what a killed LibreOffice leaves behind.
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 2g
+    # Running replies are stopped and saved first.
+    stop_grace_period: 30s
+
+  # Reaches Cloudflare from inside, so the server opens no port to the internet.
+  cloudflared:
+    <<: *service
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [api]
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+
+volumes:
+  postgres-data:
+  api-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24

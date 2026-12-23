@@ -41,4 +41,4 @@ networks:
   # The network Postgres is on.
   app:
     external: true
-    name: ${APP_NETWORK:-contrate-me_default}
+    name: ${APP_NETWORK:-contrate-me-prod_default}

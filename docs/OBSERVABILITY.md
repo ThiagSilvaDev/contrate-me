@@ -40,8 +40,14 @@ Defined in `deploy/observability/alerts.mjs`, sent by email, and repeated every 
 
 1. **Stack.** Create a Grafana Cloud account and choose the region when creating the stack.
 2. **Settings.** Copy `deploy/observability/.env.example` to `deploy/observability/.env`. On grafana.com, open the stack's details: Loki and Prometheus each show a URL and a user number. Create an access policy token with only `logs:write` and `metrics:write`.
-3. **Postgres user.** Run `deploy/observability/postgres-monitor.sql` as its first lines say, and put the password in `POSTGRES_MONITOR_URL`.
-4. **API container.** Give it the label `contrate-me.logs=api`, and set `APP_NETWORK` to the Docker network Postgres is on. The API must log to its standard output, as it does by default.
+3. **Postgres user.** Create it with a password of your own (letters and numbers only), and put the password in `POSTGRES_MONITOR_URL`:
+
+   ```bash
+   sudo deploy/compose.sh exec -T postgres psql -U contrate_me -d contrate_me \
+     -v password="'a-long-password'" < deploy/observability/postgres-monitor.sql
+   ```
+
+4. **API container.** Nothing to do with the server from [DEPLOY.md](./DEPLOY.md). In another setup, give the container the label `contrate-me.logs=api`, and set `APP_NETWORK` to the Docker network Postgres is on.
 5. **Alloy.** Start it from the repository root:
 
    ```bash
