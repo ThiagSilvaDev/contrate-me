@@ -1,5 +1,5 @@
 /**
- * Creates or updates the dashboard, the five alerts and the email they go to, in Grafana:
+ * Creates or updates the dashboard, the alerts and the email they go to, in Grafana:
  *   node --env-file=deploy/observability/.env deploy/observability/apply.mjs
  * Safe to run again: everything has a fixed ID and is replaced.
  */

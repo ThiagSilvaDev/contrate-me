@@ -14,7 +14,7 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 - `ApplicationService` delegates tracking moves to the pure `services/tracking.ts`. Keep it free of I/O.
 - `src/repositories/` owns Prisma queries and row mapping.
 - `src/db/` holds client setup, migrations, and transaction helpers.
-- `src/lib/` holds framework-free helpers (`HttpError`, `parseJsonOrNull`, `KeyedMutex`, `mapWithLimit`). Reuse them instead of writing local copies.
+- `src/lib/` holds framework-free helpers (`HttpError`, `StartupError`, `parseJsonOrNull`, `KeyedMutex`, `KeyedLimiter`, `mapWithLimit`). Reuse them instead of writing local copies.
 
 ### Access and ownership (§3.1)
 
@@ -30,7 +30,7 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 
 - Define the schema in `prisma/schema.prisma`, the single source of truth, and keep `prisma/migrations/` matching it.
 - After a schema change, write its migration with `mise run db:migration -- --name what_changed`, review the SQL, and apply it with `mise run db:migrate`. `mise run db:generate` regenerates the client. Inspect data with `mise run db:studio` or `mise run db:psql`.
-- Never edit a migration that may have been applied. Wrap one that also moves data in `BEGIN`/`COMMIT`, because Prisma does not.
+- Never edit a migration that may have been applied. A deploy applies it while the previous version still answers, so it must suit both. Wrap one that also moves data in `BEGIN`/`COMMIT`, because Prisma does not.
 - The API checks migrations when it starts and never applies them.
 - Every repository function is async: await it. ESLint flags promises left without `await`.
 - Group writes that must succeed together with `withTransaction(db, async () => …)` from `src/db/transaction.ts`. Keep passing the same `db` inside it: its queries join the transaction, and nested calls join the outer one.
@@ -69,6 +69,7 @@ The API uses Fastify 5 and PostgreSQL through Prisma 7 (`@prisma/adapter-pg`). I
 - Keep `DEEPSEEK_API_KEY` and `OPENAI_API_KEY` out of API responses. `GET /api/admin/settings` exposes only each key's source and a masked value; `GET /api/settings` only whether each one is set.
 - Never log sign-in codes, cookies or tokens outside `src/dev/`.
 - Production logs leave the server. Log only IDs, codes, counts and fixed text, never what a person wrote or an error's message. A new field reaches Grafana only after it is added to `deploy/observability/config.alloy` (see [OBSERVABILITY.md](../../docs/OBSERVABILITY.md)).
+- A new setting also goes in `.env.example`, the README, `deploy/compose.yaml`, `deploy/write-env.sh` and `.github/workflows/deploy.yml`.
 - When you add an AI step, or change the prompt, input or response format of one, update its answer in `src/dev/fake-ai.ts` in the same change and cover a new step in `src/__tests__/ai/fake-ai.test.ts`. `mise run dev:fake` must keep running the whole chat without a real provider.
 
 ## Verification (§8)

@@ -1,0 +1,51 @@
+# The site's only public door: HTTPS, the web app's files, and the API under /api.
+{
+	admin off
+	# The server publishes TCP ports only.
+	servers {
+		protocols h1 h2
+	}
+	# An address may have a record's ID or Google's sign-in code, so failures are logged without it.
+	log {
+		format filter {
+			request delete
+		}
+	}
+}
+
+{$APP_URL} {
+	root * /srv
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	handle /api/* {
+		# The app shows the API's PDFs in a frame; other sites may not.
+		header Content-Security-Policy "frame-ancestors 'self'"
+		reverse_proxy api:3001 {
+			# While a new version of the API starts, requests wait for it instead of failing.
+			lb_try_duration 20s
+		}
+	}
+
+	# Their names change with their content. After an update the old ones must answer 404, not
+	# index.html, so a page that is still open knows it has to reload.
+	handle /assets/* {
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server
+	}
+
+	handle {
+		header Cache-Control no-cache
+		header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' {$FARO_URL}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}

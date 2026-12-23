@@ -19,7 +19,7 @@ Workspace scripts (use `-w @contrate-me/api` from the root):
 | Script         | Description                                                                         |
 | :------------- | :---------------------------------------------------------------------------------- |
 | `db:generate`  | Generate the Prisma client into `src/generated/prisma/` from `schema.prisma`        |
-| `db:migrate`   | Apply pending migrations (`-- --adopt` once for a database older than migrations)   |
+| `db:migrate`   | Apply pending migrations                                                            |
 | `db:migration` | Write a migration from the changes in `schema.prisma`, without applying it          |
 | `db:studio`    | Open Prisma Studio on the Postgres database                                         |
 | `dev`          | Generate Prisma client, then `tsx watch src/dev/server.ts` (codes in the terminal)  |
@@ -35,8 +35,8 @@ From the repository root, `mise run db:up` starts local Postgres (`compose.yaml`
 `prisma/schema.prisma` is the source of truth, and `prisma/migrations/` holds the steps that lead to it. The API refuses to start while migrations are pending and never applies them itself.
 
 - **Change the schema**: edit `schema.prisma`, run `mise run db:migration -- --name what_changed`, review the SQL, then run `mise run db:migrate`.
-- **Adopt an older database**: one created with `prisma db push` has no migration history. `mise run db:migrate -- --adopt` compares it with the baseline migration, marks the baseline as applied only if they match, and applies the rest. Back it up first (see [the root README](../../README.md#updating-a-database-from-before-login)).
-- **Retry a failed migration**: Prisma refuses to continue after a failure. The login migration is one transaction, so a failure leaves the data unchanged. Fix the cause, run `npx prisma migrate resolve --rolled-back <migration name>` in `apps/api`, and run `db:migrate` again.
+- **Production**: each deploy applies the pending ones while the previous version still answers, so a migration must suit both versions (see [DEPLOYMENT.md](../../docs/DEPLOYMENT.md#deploying)).
+- **Retry a failed migration**: Prisma refuses to continue after a failure. If the migration is one transaction, the data did not change: fix the cause, run `npx prisma migrate resolve --rolled-back <migration name>` in `apps/api`, and run `db:migrate` again.
 
 ## Configuration
 
@@ -50,10 +50,10 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | `ARTIFACTS_DIR`                             | `./data/artifacts`          | Generated Word and PDF storage                                                                                    |
 | `ADMIN_EMAIL`                               | _(empty)_                   | First admin; always keeps access. Required until an admin exists                                                  |
 | `APP_URL`                                   | `http://localhost:5173`     | Address of the web app, without a path; the only origin accepted                                                  |
-| `AUTH_SECRET`                               | _(empty)_                   | Signs session cookies, 32 characters or more. Required in production                                              |
+| `AUTH_SECRET`                               | _(empty)_                   | Signs session cookies and encrypts saved provider keys, 32 characters or more. Required in production             |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | _(empty)_                   | Google sign-in; hidden while empty                                                                                |
 | `SMTP_URL` / `EMAIL_FROM`                   | _(empty)_                   | Email server and sender of the codes. Required in production                                                      |
-| `TRUSTED_PROXIES`                           | _(empty)_                   | Proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`                                                   |
+| `TRUSTED_PROXIES`                           | _(empty)_                   | Proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`. Required when `APP_URL` is HTTPS                 |
 | `DEEPSEEK_API_KEY`                          | _(empty)_                   | DeepSeek key; can also be set in-app                                                                              |
 | `DEEPSEEK_BASE_URL`                         | `https://api.deepseek.com`  | OpenAI-compatible endpoint                                                                                        |
 | `DEEPSEEK_DEFAULT_MODEL`                    | `auto`                      | `auto`, `deepseek-flash` or `gpt-6.2-sol`                                                                         |
@@ -61,7 +61,7 @@ Settings are read from the repository-root `.env` (see [`.env.example`](../../.e
 | `OPENAI_API_KEY`                            | _(empty)_                   | OpenAI key; can also be set in-app                                                                                |
 | `OPENAI_BASE_URL`                           | `https://api.openai.com/v1` | OpenAI endpoint                                                                                                   |
 
-The build (`npm start`) stops when `AUTH_SECRET` is shorter than 32 characters, email is not configured, or `APP_URL` is not HTTPS (except on this computer). `npm run dev` runs `src/dev/server.ts` instead, which prints sign-in codes in the terminal while `SMTP_URL` is empty; it is not part of the build and refuses `NODE_ENV=production`.
+The build (`npm start`) stops when `AUTH_SECRET` is shorter than 32 characters, email is not configured, `APP_URL` is not HTTPS (except on this computer), or it is HTTPS and `TRUSTED_PROXIES` is empty. `npm run dev` runs `src/dev/server.ts` instead, which prints sign-in codes in the terminal while `SMTP_URL` is empty; it is not part of the build and refuses `NODE_ENV=production`.
 
 The API never returns a provider key. Admins see where each one came from and a masked value; other people only whether it is set.
 

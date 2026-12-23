@@ -33,7 +33,8 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and pipe
 | [`apps/api`](./apps/api) | `@contrate-me/api`    | Fastify backend: REST + SSE, persistence, AI, and résumé export        |
 | [`apps/web`](./apps/web) | `@contrate-me/web`    | Svelte 5 + Tailwind v4 frontend                                        |
 | `packages/shared`        | `@contrate-me/shared` | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`) |
-| `docs/`                  | n/a                   | Architecture and domain documentation                                  |
+| `deploy/`                | n/a                   | Production images, Compose file and scripts                            |
+| `docs/`                  | n/a                   | Architecture, domain and operations documentation                      |
 | `data/`                  | n/a                   | Generated documents and fake-mode artifacts (git-ignored)              |
 
 Each app has its own README with details: [API](./apps/api/README.md), [Web](./apps/web/README.md).
@@ -67,17 +68,6 @@ Open the web app, enter the `ADMIN_EMAIL` address and type the 6-digit code that
 
 Open the app at `localhost`, not `127.0.0.1`: requests from any address other than `APP_URL` are refused.
 
-### Updating a database from before login
-
-The API refuses to start on a database that is missing migrations, and never changes one by itself. A database created with `prisma db push`, before migrations existed, needs one extra step:
-
-1. Back it up: `docker compose exec -T postgres pg_dump -U contrate_me -Fc contrate_me > backup.dump`. Keep the file out of the repository.
-2. Set `ADMIN_EMAIL` in `.env`, and check the spelling: the first start gives all the existing data to that address.
-3. Run `mise run db:migrate -- --adopt`. It first compares the database with the baseline migration and stops, changing nothing, if they differ.
-4. Start the app and sign in with `ADMIN_EMAIL`. Everything that was in the database belongs to that account.
-
-Step 3 can be tried first on a restored copy, by setting `DATABASE_URL` to it. If a migration fails, it leaves the data as it was; [the API README](./apps/api/README.md#migrations) says how to run it again.
-
 ### Testing the chat without spending tokens
 
 `mise run dev:fake` (which starts local Postgres via `db:up`, or `npm run dev:fake` once Postgres is running) starts a second copy of the app at [http://localhost:5273](http://localhost:5273) with canned AI answers. It has its own ports, a complete fictional profile, sample applications at every stage, a dedicated `contrate_me_fake` database on the local Postgres container (created, migrated and filled with samples automatically), and its own artifacts in `data/fake/artifacts/`, so it can run next to the real app and never touches its data. Sign in as `admin@example.com` (admin, with the samples) or `ana@example.com` (member, empty); the code appears in the terminal, and neither Google nor an email server is needed. The terminal also shows the model each step would have used. The first start takes about half a minute to create the sample data. To start over (or get a newer version of that data), stop the app, drop the `contrate_me_fake` database (`docker compose exec postgres dropdb -U contrate_me --if-exists contrate_me_fake`), and delete `data/fake/artifacts/`.
@@ -90,11 +80,9 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 ### Running in production
 
-`npm run build`, `npm run db:migrate -w @contrate-me/api`, then `npm start -w @contrate-me/api`. Serve `apps/web/dist` and forward `/api` to the API from the same HTTPS address, with a reverse proxy that answers `index.html` for unknown paths.
+The app runs on one server with Docker Compose, installed by GitHub Actions with its settings in GitHub's secrets: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) has the steps. Logs, metrics, browser errors and alerts can go to Grafana Cloud: [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md).
 
-The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM` and an HTTPS `APP_URL`. Set `TRUSTED_PROXIES` to the proxy's address, or every client will share the proxy's sign-in rate limit. Run one API process: chat turns and locks live in its memory.
-
-To monitor it with Grafana Cloud (logs, metrics, browser errors and alerts), follow [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md).
+Without Docker, run `npm run build`, `npm run db:migrate -w @contrate-me/api`, then `npm start -w @contrate-me/api`, and serve `apps/web/dist` and `/api` from the same HTTPS address, as `deploy/Caddyfile` does. The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM`, an HTTPS `APP_URL` and `TRUSTED_PROXIES`, the proxy's address. Run one API process: chat turns and locks live in its memory.
 
 To offer Google sign-in, create an OAuth client of type **Web application** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) with `<APP_URL>/api/auth/callback/google` as an authorized redirect URI, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 

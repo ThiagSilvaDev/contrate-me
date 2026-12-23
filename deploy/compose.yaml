@@ -1,0 +1,102 @@
+# The production server. `deploy.sh` starts it; setup and secrets are in docs/DEPLOYMENT.md.
+name: contrate-me-production
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging:
+    options: { max-size: 10m, max-file: '5' }
+
+services:
+  web:
+    <<: *service
+    image: ${IMAGE:?}/web:${VERSION:?}
+    environment:
+      APP_URL: ${APP_URL:?}
+    # IPv4 only: Docker would hide the address of IPv6 visitors, and the sign-in limit needs it.
+    ports: ['0.0.0.0:80:80', '0.0.0.0:443:443']
+    volumes: ['certificates:/data']
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+
+  # One process only: chat turns and locks live in its memory.
+  api:
+    <<: *service
+    image: ${IMAGE:?}/api:${VERSION:?}
+    init: true
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://contrate_me:${POSTGRES_PASSWORD:?}@postgres:5432/contrate_me
+      APP_URL: ${APP_URL:?}
+      # `web`, which has an address of one of Docker's private ranges. Nothing else reaches the API.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      SMTP_URL: ${SMTP_URL:?}
+      EMAIL_FROM: ${EMAIL_FROM:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes: ['documents:/data']
+    labels: { contrate-me.logs: api }
+    # A little more than the API gives its running work to end (SHUTDOWN_LIMIT_MS).
+    stop_grace_period: 40s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 3g
+
+  postgres:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: contrate_me
+      POSTGRES_DB: contrate_me
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: ['database:/var/lib/postgresql']
+    healthcheck:
+      # By address: while it creates the database, Postgres answers only on its local socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 1s
+    stop_grace_period: 1m
+    mem_limit: 2g
+
+  backup:
+    <<: *service
+    image: postgres:18-alpine
+    # The account that deploys, so it can copy the files somewhere else.
+    user: ${SERVER_USER:?}
+    entrypoint: ['/bin/sh', '/backup.sh']
+    command: [daily]
+    init: true
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGHOST: postgres
+      PGUSER: contrate_me
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ../backups:/backups
+    labels:
+      contrate-me.logs: api
+      # Changes with each release, so the service starts again with its backup.sh.
+      contrate-me.version: ${VERSION:?}
+    cap_drop: [ALL]
+    mem_limit: 512m
+
+volumes:
+  certificates:
+  database:
+  documents:
+
+networks:
+  default:
+    name: contrate-me-production

@@ -1,0 +1,17 @@
+# Only what the images need goes into the build. `.env` and `data/` never do.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages
+!apps
+!deploy/Caddyfile
+
+**/node_modules
+**/dist
+**/coverage
+**/.env*
+**/*.log
+**/__tests__
+apps/api/src/dev
+apps/api/src/generated

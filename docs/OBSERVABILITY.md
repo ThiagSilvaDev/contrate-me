@@ -4,7 +4,7 @@ Production logs, metrics and browser errors go to one [Grafana Cloud](https://gr
 
 ```text
 Browser ── uncaught errors ─────────────────────────▶ Frontend Observability ┐
-API ── stdout ──▶ Alloy ── selected log fields ─────▶ Loki                   ├─▶ dashboard,
+API, backup ── stdout ──▶ Alloy ── selected log fields ─▶ Loki               ├─▶ dashboard,
 Server, Postgres ──▶ Alloy ── selected metrics ─────▶ Prometheus             │   alerts by email
 Grafana's own locations ── GET /api/health ─────────▶ Synthetic Monitoring   ┘
 ```
@@ -26,38 +26,34 @@ When adding a log line, put only IDs, codes, counts and fixed text in it.
 
 Defined in `deploy/observability/alerts.mjs`, sent by email, and repeated every 12 hours while they last.
 
-| Alert                     | Fires when                                                           |
-| :------------------------ | :------------------------------------------------------------------- |
-| Site fora do ar           | No location got a 2xx from `/api/health` for about 4 minutes         |
-| Banco de dados fora do ar | Postgres is down, or the server sent no metrics, for 3 minutes       |
-| Disco quase cheio         | Less than 15% of the server's disk is free for 10 minutes            |
-| Erros na API              | The API logged an unexpected error in the last 5 minutes             |
-| Chamadas de IA falhando   | Two or more AI calls failed in 15 minutes (balance, key or provider) |
+| Alert                             | Fires when                                                                                   |
+| :-------------------------------- | :------------------------------------------------------------------------------------------- |
+| Site fora do ar                   | No location got a 2xx from `/api/health` for about 4 minutes                                 |
+| Banco de dados fora do ar         | Postgres is down, or the server sent no metrics, for 3 minutes                               |
+| Disco quase cheio                 | Less than 15% of the server's disk is free for 10 minutes                                    |
+| Memória esgotada                  | The system ended a process for lack of memory, on the server or in a container               |
+| Backup atrasado                   | No daily backup of the database finished in 26 hours                                         |
+| Certificado HTTPS perto de vencer | The certificate has less than 7 days left, so its renewal is failing                         |
+| Erros na API                      | The API logged an unexpected error, did not start, or a backup failed, in the last 5 minutes |
+| IA sem saldo ou sem acesso        | An AI provider refused the key or the account has no balance                                 |
+| Chamadas de IA falhando           | Five or more AI calls failed for another reason in 15 minutes                                |
 
 `/api/health` answers 503 while the database does not respond. A missing PDF converter does not change the status, because the app still works without it.
 
 ## Setup
 
 1. **Stack.** Create a Grafana Cloud account and choose the region when creating the stack.
-2. **Settings.** Copy `deploy/observability/.env.example` to `deploy/observability/.env`. On grafana.com, open the stack's details: Loki and Prometheus each show a URL and a user number. Create an access policy token with only `logs:write` and `metrics:write`.
-3. **Postgres user.** Run `deploy/observability/postgres-monitor.sql` as its first lines say, and put the password in `POSTGRES_MONITOR_URL`.
-4. **API container.** Give it the label `contrate-me.logs=api`, and set `APP_NETWORK` to the Docker network Postgres is on. The API must log to its standard output, as it does by default.
-5. **Alloy.** Start it from the repository root:
+2. **Logs and metrics.** On grafana.com, open the stack's details: Loki and Prometheus each show a URL and a user number. Create an access policy token with only `logs:write` and `metrics:write`. Add the five values to [GitHub's secrets](./DEPLOYMENT.md#3-secrets) (`GRAFANA_LOGS_URL` ends in `/loki/api/v1/push`, and `GRAFANA_METRICS_URL` in `/api/prom/push`) and deploy. The deploy starts Alloy and creates the Postgres user it reads statistics with, which cannot read the app's tables.
+3. **Uptime check.** In Grafana, under **Testing & synthetics > Synthetics**, add an HTTP check with the job name `contrate-me` (the alerts look for it), the target `https://<your domain>/api/health`, every 60 seconds, from **two** locations. That is about 86,000 checks a month; a third location would pass the free 100,000.
+4. **Dashboard and alerts.** In Grafana, create a service account token with the Admin role. On your computer, copy `deploy/observability/.env.example` to `deploy/observability/.env`, fill it in, and run:
 
    ```bash
-   docker compose --env-file deploy/observability/.env -f deploy/observability/compose.yaml up -d
+   mise exec -- node --env-file=deploy/observability/.env deploy/observability/apply.mjs
    ```
 
-6. **Uptime check.** In Grafana, under **Testing & synthetics > Synthetics**, add an HTTP check with the job name `contrate-me` (the alert looks for it), the target `https://<your domain>/api/health`, every 60 seconds, from **two** locations. That is about 86,000 checks a month; a third location would pass the free 100,000.
-7. **Dashboard and alerts.** Create a service account token with the Admin role, set the last three values of `.env`, and run:
+   Run it again after changing `alerts.mjs` or `dashboard.mjs`: it replaces what is there. Delete the token when done. The "Site fora do ar" alert fires until step 3 is done.
 
-   ```bash
-   node --env-file=deploy/observability/.env deploy/observability/apply.mjs
-   ```
-
-   Run it again after changing `alerts.mjs` or `dashboard.mjs`: it replaces what is there. Delete the token when done. The "Site fora do ar" alert fires until step 6 is done.
-
-8. **Browser errors.** Under **Observability > Frontend**, create an app that allows only the site's address, and set its collector URL as `VITE_FARO_URL` when building the web app (in Cloudflare Pages, an environment variable). The URL is public by design. Without it, the reporting code is not even downloaded.
+5. **Browser errors.** Under **Observability > Frontend**, create an app that allows only the site's address. In GitHub, under **Settings > Secrets and variables > Actions > Variables**, save its collector URL as `VITE_FARO_URL`, and deploy. The URL is public by design. Without it, the reporting code is not even downloaded.
 
 ## Known limits
 

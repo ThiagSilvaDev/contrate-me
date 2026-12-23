@@ -1,6 +1,5 @@
-# Grafana Alloy, which sends logs and metrics to Grafana Cloud. Run it next to the app:
-#   docker compose --env-file deploy/observability/.env -f deploy/observability/compose.yaml up -d
-# Setup and what is sent: docs/OBSERVABILITY.md
+# Grafana Alloy, which sends logs and metrics to Grafana Cloud. `deploy/deploy.sh` starts it when
+# the Grafana secrets exist. Setup and what is sent: docs/OBSERVABILITY.md
 name: contrate-me-observability
 
 services:
@@ -38,7 +37,7 @@ volumes:
   alloy-data:
 
 networks:
-  # The network Postgres is on.
+  # The network Postgres is on (deploy/compose.yaml).
   app:
     external: true
-    name: ${APP_NETWORK:-contrate-me_default}
+    name: contrate-me-production
