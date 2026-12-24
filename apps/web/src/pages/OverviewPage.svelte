@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import {
     ArrowRight,
-    Check,
     ChevronDown,
     Eye,
     MessageCircle,
@@ -32,6 +31,9 @@
     waitingText
   } from '../features/applications/history/next-actions.js';
   import SourceSelect from '../features/applications/SourceSelect.svelte';
+  import FirstSteps from '../features/welcome/FirstSteps.svelte';
+  import { aiAccess } from '../features/welcome/ai-access.js';
+  import { firstSteps } from '../features/welcome/first-steps.js';
   import { setPendingChatStart } from '../features/chat/state/chat-launch.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { formatNumber } from '$lib/format.js';
@@ -82,22 +84,16 @@
       help: METRIC_HELP.waiting
     }
   ]);
-  const onboarding = $derived([
-    {
-      label: 'Preencha seu perfil',
-      path: '/profile',
-      done: appState.profileReadiness.isReadyForApplications
-    },
-    {
-      label: 'Escolha um modelo de IA disponível',
-      path: '/settings/ai',
-      done: appState.apiKeyConfigured === true
-    },
-    { label: 'Crie a primeira candidatura', path: '/applications/new', done: false }
-  ]);
-  const onboardingDone = $derived(onboarding.filter(({ done }) => done).length);
-  const nextStep = $derived(onboarding.findIndex(({ done }) => !done));
   const isNewcomer = $derived(!loading && !loadFailed && appState.applications.length === 0);
+  const steps = $derived(
+    appState.profile ? firstSteps(appState.profile, appState.applications, aiAccess) : []
+  );
+  /** Until everything is done or the person dismisses them; never before their state is known. */
+  const showFirstSteps = $derived(
+    (isNewcomer || appState.applications.length > 0) &&
+      appState.settings?.firstStepsDismissedAt === null &&
+      steps.some(({ done }) => !done)
+  );
 
   async function load() {
     loading = true;
@@ -113,6 +109,12 @@
 
   const applicationPath = (item: ApplicationSummary) =>
     `/applications/${encodeURIComponent(item.id)}`;
+
+  function dismissFirstSteps() {
+    void appState.rememberOnboarding({ firstStepsDismissed: true });
+    // The button is gone: the keyboard goes on from the start of the page.
+    document.querySelector('main')?.focus({ preventScroll: true });
+  }
 
   function startChat(event: SubmitEvent) {
     event.preventDefault();
@@ -176,64 +178,6 @@
   });
 </script>
 
-{#snippet firstSteps()}
-  <section aria-labelledby="first-steps" class="panel p-5">
-    <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 id="first-steps" class="section-title">Primeiros passos</h2>
-      <p class="text-muted-foreground text-xs tabular-nums">
-        {onboardingDone} de {onboarding.length} concluídos
-      </p>
-    </div>
-    <ol class="divide-border mt-3 divide-y">
-      {#each onboarding as step, index (step.path)}
-        {@const current = index === nextStep}
-        <li class="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 last:pb-0">
-          <span
-            class={[
-              'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums',
-              step.done
-                ? 'bg-success/12 text-success'
-                : current
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground'
-            ]}
-            aria-hidden="true"
-          >
-            {#if step.done}<Check class="size-4" />{:else}{index + 1}{/if}
-          </span>
-          <div class="min-w-0 flex-1 basis-40">
-            <p
-              class={[
-                'text-sm',
-                current ? 'text-foreground font-semibold' : 'text-muted-foreground font-medium'
-              ]}
-            >
-              {step.label}
-              {#if step.done}<span class="sr-only">(concluído)</span>{/if}
-            </p>
-            {#if index === 0 && !step.done && appState.profileReadiness.missingLabels.length}
-              <p class="text-muted-foreground mt-0.5 text-xs">
-                Falta: {appState.profileReadiness.missingLabels.join(', ')}
-              </p>
-            {/if}
-          </div>
-          {#if !step.done}
-            <Button
-              variant={current ? 'default' : 'ghost'}
-              size="sm"
-              aria-label={`${current ? 'Começar' : 'Abrir'}: ${step.label}`}
-              onclick={() => router.navigate(step.path)}
-            >
-              {current ? 'Começar' : 'Abrir'}
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-  </section>
-{/snippet}
-
 <div class="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
   <PageHeader
     title="Início"
@@ -244,8 +188,8 @@
 
   <!-- What to do now comes first: the queue, or the first steps before there is one. The AI has
        nothing to work with until the profile exists. -->
-  {#if isNewcomer}
-    {@render firstSteps()}
+  {#if isNewcomer && showFirstSteps}
+    <FirstSteps {steps} onDismiss={dismissFirstSteps} />
   {:else if loading && !appState.applications.length}
     <div aria-busy="true">
       <p role="status" class="sr-only">Carregando candidaturas…</p>
@@ -335,6 +279,9 @@
         </p>
       {/if}
     </section>
+    {#if showFirstSteps}
+      <FirstSteps {steps} onDismiss={dismissFirstSteps} />
+    {/if}
   {/if}
 
   <form class="panel space-y-3 p-5" aria-label="Nova candidatura" novalidate onsubmit={startChat}>
@@ -368,7 +315,12 @@
             quickStartSource = source;
           }}
         />
-        <Button type="submit" variant={isNewcomer ? 'outline' : 'default'} size="lg" class="px-4">
+        <Button
+          type="submit"
+          variant={showFirstSteps ? 'outline' : 'default'}
+          size="lg"
+          class="px-4"
+        >
           Começar conversa
         </Button>
       </div>
@@ -422,7 +374,7 @@
     </section>
   {/if}
 
-  {#if !isNewcomer && appState.profileLoaded && appState.profileReadiness.percent < 100}
+  {#if (appState.applications.length || !loading) && !showFirstSteps && appState.profileLoaded && appState.profileReadiness.percent < 100}
     <section
       aria-labelledby="complete-profile"
       class="panel flex flex-wrap items-center justify-between gap-3 px-5 py-4"

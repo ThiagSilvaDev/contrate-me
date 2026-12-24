@@ -8,7 +8,8 @@ import {
   type FullProfile,
   type HealthResponse,
   type ModelOption,
-  type SettingsResponse
+  type SettingsResponse,
+  type UpdateSettingsInput
 } from '@vitfolio/shared';
 import { api } from './api/index.js';
 import { evaluateProfileReadiness } from './readiness.js';
@@ -161,6 +162,28 @@ class AppStateStore {
   setSettings(settings: SettingsResponse): void {
     this.settingsRevision++;
     this.settings = settings;
+  }
+
+  /**
+   * Records that the welcome was seen or the first steps were dismissed. This visit goes on as
+   * if it was saved: when it was not, the only cost is seeing them again next time.
+   */
+  async rememberOnboarding(
+    input: Pick<UpdateSettingsInput, 'welcomeSeen' | 'firstStepsDismissed'>
+  ): Promise<void> {
+    if (this.settings) {
+      const now = new Date().toISOString();
+      this.setSettings({
+        ...this.settings,
+        ...(input.welcomeSeen ? { welcomeSeenAt: now } : {}),
+        ...(input.firstStepsDismissed ? { firstStepsDismissedAt: now } : {})
+      });
+    }
+    try {
+      this.setSettings(await api.updateSettings(input));
+    } catch {
+      // Nothing the person needs to act on.
+    }
   }
 
   setHealth(health: HealthResponse): void {

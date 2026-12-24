@@ -35,10 +35,12 @@ export interface CvImportView {
   focusField: (errorKey: string) => void;
 }
 
+export type CvImportMode = 'file' | 'paste';
+
 /** The import of a CV: choosing it, waiting, reviewing and saving. Nothing is kept outside it. */
 export class CvImport {
   step = $state<'choose' | 'processing' | 'review'>('choose');
-  mode = $state<'file' | 'paste'>('file');
+  mode = $state<CvImportMode>('file');
   stage = $state<'reading' | 'organizing'>('reading');
   /** Whether the text came from a file, which is one stage more. */
   fromFile = $state(false);
@@ -65,10 +67,14 @@ export class CvImport {
 
   constructor(
     private readonly deps: CvImportDeps,
-    private readonly view: CvImportView
-  ) {}
+    private readonly view: CvImportView,
+    /** What the choice opens with, also when it starts over. */
+    private readonly startMode: CvImportMode = 'file'
+  ) {
+    this.mode = startMode;
+  }
 
-  setMode(mode: 'file' | 'paste'): void {
+  setMode(mode: CvImportMode): void {
     this.mode = mode;
     this.problem = null;
     this.textError = '';
@@ -125,7 +131,7 @@ export class CvImport {
     this.#running?.abort();
     this.#running = null;
     this.step = 'choose';
-    this.mode = 'file';
+    this.mode = this.startMode;
     this.text = '';
     this.textError = '';
     this.problem = null;

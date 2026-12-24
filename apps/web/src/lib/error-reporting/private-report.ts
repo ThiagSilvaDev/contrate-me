@@ -29,6 +29,7 @@ const WITHHELD_MESSAGE = 'Message withheld';
 const ROUTE_SEGMENTS = new Set([
   ...['overview', 'login', 'analytics', 'template', 'profile', 'evidence', 'settings'],
   'import',
+  ...['welcome', 'start', 'paste', 'ready'],
   ...['applications', 'new', 'preparation', 'tracking', 'closed', 'attention'],
   ...['ai', 'usage', 'section-order', 'instruction-skills', 'admin']
 ]);

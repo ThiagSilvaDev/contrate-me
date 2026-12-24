@@ -342,6 +342,7 @@ The materialized content includes edits made for this application. A successful 
 - `defaultModel` ∈ {`auto`, `deepseek-flash`, `gpt-6.2-sol`} (stored `deepseek-v4-pro` values migrate to Flash). `auto` picks the model per step (`AUTO_STEP_MODELS`), needs both keys and has no thinking level. `defaultReasoning` ∈ {`off`, `low`, `high`, `max`} for Flash and {`medium`, `high`} for Sol; a level the model does not offer becomes the next one up, or its highest.
 - Each provider (DeepSeek, OpenAI) has its own environment key, and a model only runs when its provider's key is configured on the server. Users see only whether each provider is configured; keys are never returned or stored in the database.
 - `defaultSectionOrder` applies to future generations unless a plan overrides it.
+- `welcomeSeenAt` and `firstStepsDismissedAt` are facts about the user, not preferences (§4.13). They can only be recorded, never cleared, and saving a preference leaves them as they are.
 - `monthlyBudgetUsd` (the whole app) and `defaultUserLimitUsd` (each user without a limit of their own) are positive USD caps up to `10 000`, or `null` for no limit. A change counts from the next AI request on.
 
 ### 4.8 Instruction skills
@@ -408,6 +409,13 @@ The materialized content includes edits made for this application. A successful 
 - **Saving adds.** It never deletes or changes an item. A field of the basic data is filled only when it is empty, or when the person chose to replace it.
 - **Repeated items** start left out of the review, and saving applies the same rules, so saving twice changes nothing. A job is the same when company, role and start match, by month when both have one and by year otherwise; a project or a language, when the name matches; education and certifications also compare degree, course and issuer when both have them. Saving a repeated job or project only adds the bullets it lacks. A skill in any category is not added again.
 
+### 4.13 Welcome and first steps
+
+- **Who sees the welcome**: someone who has not seen it (`welcomeSeenAt` is null), whose profile has no items and who has no applications. A profile with only a name still counts as empty. It opens in place of Início and never in place of another address, so a deep link opens what was asked. When the settings are the first page, it comes after they are closed. If this cannot be decided (a failed or slow request, an older server), Início opens.
+- **Seen once**: skipping it and reaching its end both record it. If that cannot be saved, the person goes on and may see it again on the next visit. **Configurações → Geral** opens it again.
+- **It never erases**: it writes to the profile only what the person confirmed. A field left empty or untouched keeps what is stored, and an import follows §4.12.
+- **First steps** (Início): a name in the profile, an experience or project, a first application and a first generated résumé. Each one is read from real data, never recorded. A step that needs the AI follows the chat's rule for blocking itself: it leads to the settings when another model can run, and only says so when the server has no provider key. Generating a written draft needs no AI. The list is gone when all are done or when the person dismisses it (`firstStepsDismissedAt`).
+
 ---
 
 ## 5. Resume Sections
@@ -445,6 +453,8 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | CV import grounding                   | `apps/api/src/services/ai/imported-profile.ts` and `cv-source.ts`                      |
 | Repeated items in a CV import         | `packages/shared/src/domain/profile-import.ts`                                         |
 | Dates written as free text            | `packages/shared/src/domain/resume-date.ts`                                            |
+| Who sees the welcome                  | `apps/web/src/features/welcome/needs-welcome.ts`                                       |
+| First steps                           | `apps/web/src/features/welcome/first-steps.ts`                                         |
 | Score & gap derivation                | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
 | Text resolution                       | `packages/shared/src/domain/proposal.ts`                                               |
 | Plan → resume materialization         | `packages/shared/src/domain/resume-builder.ts`                                         |

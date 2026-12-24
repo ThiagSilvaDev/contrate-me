@@ -8,13 +8,15 @@
   import { Toaster } from '$lib/components/ui/sonner/index.js';
   import { appState } from './lib/app-state.svelte.js';
   import { session } from './lib/session.svelte.js';
-  import { router, type RouteMatch } from './lib/router.svelte.js';
+  import { router, welcomePath, type RouteMatch } from './lib/router.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
   import { pageTitle } from './lib/page-title.js';
   import PageLoading from './layout/PageLoading.svelte';
+  import { needsWelcome } from './features/welcome/needs-welcome.js';
 
   // Each page is its own chunk, fetched the first time its route opens.
   const pages = {
+    welcome: new LazyComponent(() => import('./pages/WelcomePage.svelte')),
     overview: new LazyComponent(() => import('./pages/OverviewPage.svelte')),
     history: new LazyComponent(() => import('./pages/HistoryPage.svelte')),
     analytics: new LazyComponent(() => import('./pages/AnalyticsPage.svelte')),
@@ -65,8 +67,33 @@
     backgroundRoute.name === 'admin' && !session.isAdmin ? { name: 'overview' } : backgroundRoute
   );
 
+  /** Whether Início may open: the welcome was ruled out or opened in this visit. */
+  let homeReady = $state(false);
+  const checkingWelcome = $derived(shownRoute.name === 'overview' && !homeReady);
+
+  // Someone new gets the welcome in place of the first Início of the visit. Other addresses open
+  // where they point, and from then on Início always opens, even if nothing could be saved.
+  $effect(() => {
+    void isSettingsOpen; // Asks again when the settings close.
+    if (shownRoute.name === 'welcome') homeReady = true;
+    else if (checkingWelcome) untrack(() => void openHome());
+  });
+
+  async function openHome() {
+    const welcome = await needsWelcome();
+    if (!checkingWelcome) return;
+    if (welcome) {
+      // Opened first by its address: the welcome comes when the person closes them.
+      if (isSettingsOpen) return;
+      await router.navigate(welcomePath(), true);
+    }
+    homeReady = true;
+  }
+
   const backgroundPage = $derived.by(() => {
     switch (shownRoute.name) {
+      case 'welcome':
+        return pages.welcome;
       case 'overview':
         return pages.overview;
       case 'history':
@@ -115,7 +142,7 @@
   });
 
   const showSidebar = $derived(
-    shownRoute.name !== 'new-application' && shownRoute.name !== 'application'
+    !checkingWelcome && !['welcome', 'new-application', 'application'].includes(shownRoute.name)
   );
 
   onMount(() => {
@@ -150,8 +177,12 @@
       tabindex="-1"
       class="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:outline-none"
     >
-      {#if backgroundPage && !backgroundPage.component}
+      {#if checkingWelcome}
+        <PageLoading failed={false} />
+      {:else if backgroundPage && !backgroundPage.component}
         <PageLoading failed={backgroundPage.failed} />
+      {:else if shownRoute.name === 'welcome' && pages.welcome.component}
+        <pages.welcome.component step={shownRoute.step} />
       {:else if shownRoute.name === 'overview' && pages.overview.component}
         <pages.overview.component />
       {:else if shownRoute.name === 'history' && pages.history.component}

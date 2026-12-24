@@ -173,6 +173,15 @@ describe('settings and usage', () => {
     expect(accepts(UpdateSettingsInputSchema, { targetPages: 3 })).toBe(false);
   });
 
+  it('only records the welcome and the first steps as seen, with no date from outside', () => {
+    for (const field of ['welcomeSeen', 'firstStepsDismissed']) {
+      expect(accepts(UpdateSettingsInputSchema, { [field]: true })).toBe(true);
+      expect(accepts(UpdateSettingsInputSchema, { [field]: false })).toBe(false);
+      expect(accepts(UpdateSettingsInputSchema, { [field]: '2026-01-01T00:00:00Z' })).toBe(false);
+    }
+    expect(UpdateSettingsInputSchema.parse({ welcomeSeenAt: null })).toEqual({});
+  });
+
   it('reads a period of one day, and one with times in different zones', () => {
     expect(UsageQuerySchema.parse({ from: '2026-12-01', to: '2026-12-01' }).groupBy).toBe('model');
     expect(

@@ -4,7 +4,8 @@ import {
   SECTION_SLUGS,
   sectionFromSlug
 } from '../../features/profile/state/section-slugs.js';
-import type { ProfileSectionId } from '../../features/profile/state/sections.js';
+import { PROFILE_SECTIONS, type ProfileSectionId } from '../../features/profile/state/sections.js';
+import { buildFilledProfile } from './import/import-fixtures.js';
 
 describe('profile section slugs', () => {
   it('falls back to personal data for missing or unknown slugs', () => {
@@ -23,5 +24,14 @@ describe('profilePath', () => {
       const query = new URLSearchParams(profilePath(id).split('?')[1] ?? '');
       expect(sectionFromSlug(query.get('secao'))).toBe(id);
     }
+  });
+});
+
+describe('the number next to a section', () => {
+  it('counts each skill and language, not the groups of skills', () => {
+    const profile = buildFilledProfile();
+    profile.skillCategories[0]!.skills = ['Node.js', 'Python', 'Go'];
+    const skills = PROFILE_SECTIONS.find(({ id }) => id === 'section-skills')!;
+    expect(skills.getCount!(profile)).toBe(4);
   });
 });

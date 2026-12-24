@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RESUME_SECTION_ORDER, type ResumeSectionKey } from '@vitfolio/shared';
+import {
+  DEFAULT_RESUME_SECTION_ORDER,
+  type ResumeSectionKey,
+  type SettingsResponse
+} from '@vitfolio/shared';
 import { HealthService } from '../../services/health-service.js';
 import { createTestApp, type TestAppContext } from '../test-helpers.js';
 
@@ -160,6 +164,67 @@ describe('Health and settings routes', () => {
       payload: { targetPages: 3 }
     });
     expect(invalid.statusCode).toBe(400);
+  });
+
+  describe('welcome and first steps', () => {
+    const read = async (client = ctx.app): Promise<SettingsResponse> =>
+      (await client.inject({ method: 'GET', url: '/api/settings' })).json();
+    const put = async (payload: object, client = ctx.app) =>
+      await client.inject({ method: 'PUT', url: '/api/settings', payload });
+    const seen = ({ welcomeSeenAt, firstStepsDismissedAt }: SettingsResponse) => ({
+      welcomeSeenAt,
+      firstStepsDismissedAt
+    });
+    const NEVER = { welcomeSeenAt: null, firstStepsDismissedAt: null };
+
+    it('records each one when it happens and keeps both when a preference changes', async () => {
+      const start = Date.now();
+      expect(seen(await read())).toEqual(NEVER);
+
+      const first = await put({ welcomeSeen: true });
+      expect(first.statusCode).toBe(200);
+      const { welcomeSeenAt, firstStepsDismissedAt } = first.json<SettingsResponse>();
+      expect(Date.parse(welcomeSeenAt!)).toBeGreaterThanOrEqual(start);
+      expect(firstStepsDismissedAt).toBeNull();
+
+      const both = seen((await put({ firstStepsDismissed: true })).json());
+      expect(both).toEqual({ welcomeSeenAt, firstStepsDismissedAt: expect.any(String) });
+
+      await put({ targetPages: 1, defaultModel: 'auto', defaultSectionOrder: ['projects'] });
+      await put({ welcomeSeenAt: null, firstStepsDismissedAt: null });
+      const after = await read();
+      expect(seen(after)).toEqual(both);
+      expect(after).toMatchObject({ targetPages: 1, defaultModel: 'auto' });
+    });
+
+    it('belongs to one person and leaves their preferences alone', async () => {
+      const ana = await ctx.signInAs('ana@exemplo.com');
+      await put({ targetPages: 1 }, ana);
+      await put({ welcomeSeen: true, firstStepsDismissed: true });
+      expect(seen(await read(ana))).toEqual(NEVER);
+
+      await put({ welcomeSeen: true }, ana);
+      expect(await read(ana)).toMatchObject({
+        targetPages: 1,
+        welcomeSeenAt: expect.any(String),
+        firstStepsDismissedAt: null
+      });
+    });
+
+    it('refuses anyone without a session and any other value', async () => {
+      const request = {
+        method: 'PUT',
+        url: '/api/settings',
+        payload: { welcomeSeen: true }
+      } as const;
+      const anonymous = await ctx.server.inject({
+        ...request,
+        headers: { origin: ctx.app.headers.origin }
+      });
+      expect(anonymous.statusCode).toBe(401);
+      expect((await put({ welcomeSeen: false })).statusCode).toBe(400);
+      expect(seen(await read())).toEqual(NEVER);
+    });
   });
 
   it('tells which providers work without showing their keys, and ignores admin fields', async () => {

@@ -12,6 +12,44 @@ export interface ProfileReadiness {
   missingLabels: string[];
 }
 
+/** Whether the profile has no experience, project or any other item. The basic data may be filled. */
+export function hasNoItems(profile: FullProfile): boolean {
+  return [
+    profile.experiences,
+    profile.projects,
+    profile.skillCategories,
+    profile.educations,
+    profile.certifications,
+    profile.languages
+  ].every((items) => items.length === 0);
+}
+
+/** What the basic data has, one name for each kind; empty when nothing is filled. */
+export function filledBasics({ basics }: FullProfile): string[] {
+  const kinds: [string, string[]][] = [
+    ['Seu nome', [basics.fullName]],
+    ['Seu cargo', [basics.headline]],
+    [
+      'Seus contatos',
+      [
+        basics.email,
+        basics.phone,
+        basics.location,
+        basics.linkedinUrl,
+        basics.githubUrl,
+        basics.portfolioUrl
+      ]
+    ],
+    ['Seu resumo', [basics.summary]]
+  ];
+  return kinds.filter(([, values]) => values.some((value) => value.trim())).map(([kind]) => kind);
+}
+
+/** Skills of every group, each one counted. */
+export function countSkills(profile: FullProfile): number {
+  return profile.skillCategories.reduce((sum, { skills }) => sum + skills.length, 0);
+}
+
 export function evaluateProfileReadiness(profile: FullProfile | null): ProfileReadiness {
   if (!profile) {
     return {

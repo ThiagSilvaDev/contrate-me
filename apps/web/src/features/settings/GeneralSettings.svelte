@@ -14,7 +14,7 @@
   import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
-  import { router } from '$lib/router.svelte.js';
+  import { router, welcomePath } from '$lib/router.svelte.js';
   import { session } from '$lib/session.svelte.js';
   import { themeStore, type ThemePreference } from '$lib/theme.svelte.js';
   import { toast } from '$lib/toast.svelte.js';
@@ -224,6 +224,26 @@
       onclick={() => void router.navigate('/settings/ai')}
     >
       Gerenciar
+      <ChevronRight class="size-3.5" aria-hidden="true" />
+    </Button>
+  </div>
+
+  <!-- The welcome, for whoever skipped it or wants to see it again -->
+  <div class="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div class="min-w-0">
+      <h3 class="text-foreground text-sm font-medium">Boas-vindas</h3>
+      <p class="text-muted-foreground mt-0.5 text-[0.8125rem]">
+        Ver de novo a apresentação. O que já está no seu perfil continua lá.
+      </p>
+    </div>
+
+    <Button
+      variant="outline"
+      size="sm"
+      class="shrink-0 self-start rounded-lg sm:self-center"
+      onclick={() => void router.navigate(welcomePath())}
+    >
+      Abrir <span class="sr-only">as boas-vindas</span>
       <ChevronRight class="size-3.5" aria-hidden="true" />
     </Button>
   </div>

@@ -1,5 +1,6 @@
 import { Award, Briefcase, FolderGit2, GraduationCap, UserRound, Wrench } from '@lucide/svelte';
 import type { FullProfile } from '@vitfolio/shared';
+import { countSkills } from '../../../lib/readiness.js';
 
 export type ProfileSectionId =
   | 'section-basic'
@@ -42,7 +43,7 @@ export const PROFILE_SECTIONS: readonly ProfileSectionMeta[] = [
     id: 'section-skills',
     label: 'Habilidades',
     icon: Wrench,
-    getCount: (profile) => profile.skillCategories.length + profile.languages.length
+    getCount: (profile) => countSkills(profile) + profile.languages.length
   },
   {
     id: 'section-educations',

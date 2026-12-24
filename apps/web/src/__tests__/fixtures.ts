@@ -1,4 +1,10 @@
-import { DEFAULT_MODEL_CHOICE, type ApplicationDetail, type TailoringPlan } from '@vitfolio/shared';
+import {
+  DEFAULT_MODEL_CHOICE,
+  DEFAULT_RESUME_SECTION_ORDER,
+  type ApplicationDetail,
+  type SettingsResponse,
+  type TailoringPlan
+} from '@vitfolio/shared';
 
 // Mirrors the plan builders in apps/api/src/__tests__/fixtures.ts: web tests can't import the API's
 // test files, and test fixtures don't belong in the shared package's build.
@@ -62,6 +68,21 @@ export function buildApplicationDetail(
     jobAnalysis: null,
     tailoringPlan: null,
     tailoredData: null,
+    ...overrides
+  };
+}
+
+/** The settings of someone who has just signed in for the first time. */
+export function buildSettings(overrides: Partial<SettingsResponse> = {}): SettingsResponse {
+  return {
+    defaultModel: DEFAULT_MODEL_CHOICE.model,
+    defaultReasoning: DEFAULT_MODEL_CHOICE.reasoning,
+    defaultSectionOrder: DEFAULT_RESUME_SECTION_ORDER,
+    targetPages: 2,
+    monthlyLimitUsd: null,
+    providers: { deepseek: true, openai: true },
+    welcomeSeenAt: null,
+    firstStepsDismissedAt: null,
     ...overrides
   };
 }

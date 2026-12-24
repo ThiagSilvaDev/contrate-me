@@ -7,6 +7,7 @@ const TITLES: Record<
   string
 > = {
   overview: 'Início',
+  welcome: 'Boas-vindas',
   analytics: 'Desempenho',
   profile: 'Perfil mestre',
   'profile-import': 'Importar currículo',

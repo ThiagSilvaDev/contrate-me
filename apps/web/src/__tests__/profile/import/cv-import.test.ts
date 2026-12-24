@@ -43,6 +43,15 @@ describe('CvImport', () => {
     ]);
   });
 
+  it('opens on the text field when asked to, also after starting over', () => {
+    const pasting = new CvImport(deps, view, 'paste');
+    expect(pasting.mode).toBe('paste');
+    pasting.setMode('file');
+    pasting.reset();
+    expect(pasting.mode).toBe('paste');
+    expect(flow.mode).toBe('file');
+  });
+
   it('checks the pasted text before sending it', async () => {
     flow.setMode('paste');
     flow.text = 'Bruno';

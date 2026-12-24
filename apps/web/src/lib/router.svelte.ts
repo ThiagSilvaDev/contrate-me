@@ -8,8 +8,24 @@ export function historyPath(tab?: HistoryTab | null): string {
   return tab ? `/applications/${tab}` : '/applications';
 }
 
+/** Screens of the welcome, each at its own URL so that the back button walks through them. */
+export type WelcomeStep = 'hello' | 'start' | 'import' | 'paste' | 'profile' | 'ready';
+const WELCOME_STEPS: readonly WelcomeStep[] = [
+  'hello',
+  'start',
+  'import',
+  'paste',
+  'profile',
+  'ready'
+];
+
+export function welcomePath(step: WelcomeStep = 'hello'): string {
+  return step === 'hello' ? '/welcome' : `/welcome/${step}`;
+}
+
 export type RouteMatch =
   | { name: 'overview' }
+  | { name: 'welcome'; step: WelcomeStep }
   | { name: 'history'; tab?: HistoryTab }
   | { name: 'analytics' }
   | { name: 'new-application' }
@@ -44,6 +60,10 @@ function parsePath(path: string): RouteMatch {
   const section = new URLSearchParams(search).get(PROFILE_SECTION_PARAM) ?? undefined;
   if (clean === '/' || clean === '/overview') {
     return { name: 'overview' };
+  }
+  const step = WELCOME_STEPS.find((candidate) => clean === welcomePath(candidate));
+  if (step) {
+    return { name: 'welcome', step };
   }
   if (clean === '/applications') {
     return { name: 'history' };
@@ -98,6 +118,8 @@ function parsePath(path: string): RouteMatch {
 }
 
 const HISTORY_POSITION = '__vitfolioPosition';
+/** The path an entry was opened from. The browser keeps it when the page is reloaded. */
+const HISTORY_FROM = '__vitfolioFrom';
 
 function historyPosition(state: unknown): number | null {
   if (typeof state !== 'object' || state === null) return null;
@@ -136,6 +158,13 @@ class RouterState {
     return () => {
       this.guards.delete(guard);
     };
+  }
+
+  /** The path one step back in the history, when this entry was opened from inside the app. */
+  get previousPath(): string | null {
+    const state = window.history.state as Record<string, unknown> | null;
+    const from = state?.[HISTORY_FROM];
+    return typeof from === 'string' ? from : null;
   }
 
   /** Asks about unsaved changes, for leaving the app without a navigation (sign-out). */
@@ -250,7 +279,8 @@ class RouterState {
       window.history.replaceState(stateAt(this.position), '', targetPath);
     } else {
       this.position += 1;
-      window.history.pushState(stateAt(this.position), '', targetPath);
+      const state = { ...stateAt(this.position), [HISTORY_FROM]: this.path };
+      window.history.pushState(state, '', targetPath);
     }
     this.path = targetPath;
     this.current = parsePath(targetPath);

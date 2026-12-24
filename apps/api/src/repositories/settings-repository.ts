@@ -140,6 +140,7 @@ export async function getSettingsResponse(
   userId: string
 ): Promise<SettingsResponse> {
   const defaultChoice = await getEffectiveDefaultModel(db, config, userId);
+  const stored = await getUserSettings(db, userId);
   return {
     defaultModel: defaultChoice.model,
     defaultReasoning: defaultChoice.reasoning,
@@ -149,7 +150,9 @@ export async function getSettingsResponse(
     providers: {
       deepseek: Boolean(getConfiguredApiKey(config, 'deepseek')),
       openai: Boolean(getConfiguredApiKey(config, 'openai'))
-    }
+    },
+    welcomeSeenAt: stored?.welcomeSeenAt?.toISOString() ?? null,
+    firstStepsDismissedAt: stored?.firstStepsDismissedAt?.toISOString() ?? null
   };
 }
 
@@ -158,6 +161,8 @@ export async function updateSettings(
   userId: string,
   input: UpdateSettingsInput
 ): Promise<void> {
+  const now = new Date();
+  // Only what came in the input is written, so changing a preference keeps all the others.
   const data = {
     ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
     ...(input.defaultReasoning ? { defaultReasoning: input.defaultReasoning } : {}),
@@ -165,7 +170,9 @@ export async function updateSettings(
       ? { sectionOrderJson: JSON.stringify(normalizeSectionOrder(input.defaultSectionOrder)) }
       : {}),
     ...(input.targetPages !== undefined ? { targetPages: String(input.targetPages ?? NONE) } : {}),
-    updatedAt: new Date().toISOString()
+    ...(input.welcomeSeen ? { welcomeSeenAt: now } : {}),
+    ...(input.firstStepsDismissed ? { firstStepsDismissedAt: now } : {}),
+    updatedAt: now.toISOString()
   };
   await db.userSettings.upsert({
     where: { userId },

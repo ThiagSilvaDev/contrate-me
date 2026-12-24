@@ -15,14 +15,22 @@ export const SettingsResponseSchema = z.object({
   /** The user's monthly AI limit in USD, set by an admin; null means no limit. */
   monthlyLimitUsd: MonthlyBudgetUsdSchema,
   /** Whether each provider has a key configured on the server. */
-  providers: z.object({ deepseek: z.boolean(), openai: z.boolean() })
+  providers: z.object({ deepseek: z.boolean(), openai: z.boolean() }),
+  /** When the person finished or skipped the welcome; null until then. */
+  welcomeSeenAt: z.string().nullable(),
+  /** When the person dismissed the first steps on the start page; null until then. */
+  firstStepsDismissedAt: z.string().nullable()
 });
 
 export const UpdateSettingsInputSchema = z.object({
   defaultModel: AiModelSchema.optional(),
   defaultReasoning: ReasoningEffortSchema.optional(),
   defaultSectionOrder: z.array(ResumeSectionKeySchema).optional(),
-  targetPages: TargetPagesSchema.optional()
+  targetPages: TargetPagesSchema.optional(),
+  /** Records the welcome as finished or skipped now. It cannot be undone. */
+  welcomeSeen: z.literal(true).optional(),
+  /** Records the first steps as dismissed now. It cannot be undone. */
+  firstStepsDismissed: z.literal(true).optional()
 });
 
 export const HealthResponseSchema = z.object({

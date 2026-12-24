@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FullProfile } from '@vitfolio/shared';
-import { evaluateProfileReadiness } from '../../lib/readiness.js';
+import { countSkills, evaluateProfileReadiness, filledBasics } from '../../lib/readiness.js';
 
 function createBaseProfile(overrides: Partial<FullProfile> = {}): FullProfile {
   return {
@@ -157,5 +157,26 @@ describe('evaluateProfileReadiness', () => {
       isReadyForApplications: true,
       missingLabels: []
     });
+  });
+});
+
+describe('what the profile already has', () => {
+  it('names each kind of basic data once, ignoring blanks', () => {
+    const profile = createBaseProfile();
+    expect(filledBasics(profile)).toEqual([]);
+    Object.assign(profile.basics, { fullName: '  ', phone: '(11) 90000-0000', location: 'Santos' });
+    expect(filledBasics(profile)).toEqual(['Seus contatos']);
+    Object.assign(profile.basics, { fullName: 'Ana', headline: 'Analista', summary: 'Resumo.' });
+    expect(filledBasics(profile)).toEqual(['Seu nome', 'Seu cargo', 'Seus contatos', 'Seu resumo']);
+  });
+
+  it('counts the skills of every group', () => {
+    const group = { profileId: 'p', name: 'Grupo', sortOrder: 0 };
+    const skillCategories = [
+      { ...group, id: 'a', skills: ['Excel', 'Canva'] },
+      { ...group, id: 'b', skills: ['SEO'] },
+      { ...group, id: 'c', skills: [] }
+    ];
+    expect(countSkills(createBaseProfile({ skillCategories }))).toBe(3);
   });
 });

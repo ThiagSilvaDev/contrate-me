@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { FullProfile } from '@vitfolio/shared';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
@@ -10,7 +10,7 @@
   import { readCvFile } from './read/read-cv-file.js';
   import { fieldId } from './review/review-sections.js';
   import ReviewStep from './review/ReviewStep.svelte';
-  import { CvImport } from './state/cv-import.svelte.js';
+  import { CvImport, type CvImportMode } from './state/cv-import.svelte.js';
 
   /*
    * The whole import of a CV, for any screen to embed: it knows no route, uses headings from
@@ -22,9 +22,11 @@
     /** The person gave up; what was not saved is already discarded. */
     onCancel: () => void;
     cancelLabel?: string;
+    /** Whether the choice opens on the file or on the text field. */
+    startMode?: CvImportMode;
   }
 
-  let { onDone, onCancel, cancelLabel = 'Cancelar' }: Props = $props();
+  let { onDone, onCancel, cancelLabel = 'Cancelar', startMode }: Props = $props();
 
   let heading = $state<HTMLElement>();
 
@@ -38,7 +40,8 @@
     {
       focusStep: () => void tick().then(() => heading?.focus()),
       focusField: (key) => void tick().then(() => document.getElementById(fieldId(key))?.focus())
-    }
+    },
+    untrack(() => startMode)
   );
 
   const discardOptions = {
@@ -57,16 +60,19 @@
     cancelLabel: 'Esperar'
   };
 
-  const TITLES = {
-    choose: 'Escolha o seu currículo',
+  const TITLES = $derived({
+    choose: flow.mode === 'file' ? 'Escolha o seu currículo' : 'Cole o texto aqui',
     processing: 'Preparando o seu currículo',
     review: 'Confira o que encontramos'
-  } as const;
-  const DESCRIPTIONS = {
-    choose: 'Pode ser o que você já usa hoje. Nós organizamos as informações para você.',
+  });
+  const DESCRIPTIONS = $derived({
+    choose:
+      flow.mode === 'file'
+        ? 'Pode ser o que você já usa hoje. Nós organizamos as informações para você.'
+        : 'Pode ser o do seu currículo ou o do seu perfil no LinkedIn. Nós organizamos para você.',
     processing: '',
     review: 'Corrija o que precisar e desmarque o que não quiser no perfil.'
-  } as const;
+  });
 
   let isGone = false;
 

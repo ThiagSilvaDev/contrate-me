@@ -125,13 +125,17 @@ model Invite {
 
 /// A user's own preferences; an empty column means the app default.
 model UserSettings {
-  userId           String  @id @map("user_id")
-  defaultModel     String? @map("default_model")
-  defaultReasoning String? @map("default_reasoning")
-  sectionOrderJson String? @map("section_order_json")
+  userId                String    @id @map("user_id")
+  defaultModel          String?   @map("default_model")
+  defaultReasoning      String?   @map("default_reasoning")
+  sectionOrderJson      String?   @map("section_order_json")
   /// `1`, `2` or `none`.
-  targetPages      String? @map("target_pages")
-  updatedAt        String  @map("updated_at")
+  targetPages           String?   @map("target_pages")
+  /// When the person finished or skipped the welcome.
+  welcomeSeenAt         DateTime? @map("welcome_seen_at")
+  /// When the person dismissed the first steps on the start page.
+  firstStepsDismissedAt DateTime? @map("first_steps_dismissed_at")
+  updatedAt             String    @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -332,3 +332,21 @@ describe('guarded browser history', () => {
     expect(history.entries.map((entry) => entry.path)).toEqual(['/', '/settings']);
   });
 });
+
+it('knows which path an entry was opened from, also after a reload', async () => {
+  const { history, router } = await setup();
+  expect(router.previousPath).toBeNull();
+  await router.navigate('/profile');
+  await router.navigate('/analytics');
+  expect(router.previousPath).toBe('/profile');
+  // Replacing an entry leaves the one behind it as it was.
+  await router.navigate('/admin', true);
+  expect(router.previousPath).toBe('/profile');
+
+  vi.resetModules();
+  const reloaded = (await import('../../lib/router.svelte.js')).router;
+  expect(reloaded.previousPath).toBe('/profile');
+  history.go(-1);
+  await flush();
+  expect([reloaded.path, reloaded.previousPath]).toEqual(['/profile', '/']);
+});
