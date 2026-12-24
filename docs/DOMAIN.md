@@ -14,6 +14,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Record**                     | An experience or project in the Master Profile. Owns an ordered list of bullets.                                                                                                                                              |
 | **Bullet**                     | One achievement/responsibility sentence belonging to a record. The smallest unit the AI may rewrite.                                                                                                                          |
 | **Skill Category**             | A named group of skills (e.g. "Backend"). The AI may filter or reorder skills inside a category, never add to it.                                                                                                             |
+| **CV Import**                  | Filling the Master Profile from a CV the person already has. The AI organizes the text into a draft, the person reviews it, and only what they keep is added.                                                                 |
 | **Job Posting / Raw Job Text** | The vacancy text, pasted by the user (40–20 000 chars).                                                                                                                                                                       |
 | **Job Analysis**               | Structured extraction of a posting: title, company, location, seniority, summary, must-have and nice-to-have requirements, eligibility conditions, keywords, technologies, responsibilities.                                  |
 | **Requirement**                | A single, atomic must-have (`required`, weight 3) or nice-to-have (`preferred`, weight 1) item from the analysis (`{ text, minYears? }`), given a stable id `requirement-N`.                                                  |
@@ -397,6 +398,16 @@ The materialized content includes edits made for this application. A successful 
 | Recurring gaps        | Assessed jobs, of any date, where a requirement is `missing` or `partial`, over all assessed jobs. Repeated ones first, then those most often required                                               | Desempenho                   |
 | Replies by match tier | Replies over sent applications with a score, of any date, per tier (§4.2). It shows what happened and claims no cause                                                                                | Desempenho                   |
 
+### 4.12 CV import
+
+- **It extracts and never writes.** The step copies what the CV says, in its own language and words. An item whose name is not in the CV, and a skill or technology the CV does not have, are dropped and named to the person (`leftOut`). A date keeps only what the CV has of it, and is marked when that is less than the AI answered; another spelling of the same month is the same date. Any other field, number or word that is not in the CV is marked (`unverified`) for the person to check. What the CV does not say stays empty.
+- **Each item is checked against its own part of the CV**, from the lines that name it to the next item. Roles of one company are told apart even when one title contains the other (“Analista”, “Analista Sênior”). What is only in another part (a figure, a date, the role, “atual”) is kept and marked, never dropped, because the columns of a file can come out in any order.
+- **Personal data stays out of the AI.** Email, phone, web addresses, the city and the name are taken out before the call and put back afterwards. Identity documents, street, postal code, birth date and details such as marital status are discarded and never stored. They are found by pattern, so this is best effort: a name written in an unusual way can still go through. Where a CV has its contacts (the top, a contact section, near the name, a footer with an email and a phone), whatever still looks like one in the end is removed too: a word with “@”, eight or more digits that are not a date or an amount, or a handle made of the name. In the rest of the text only a sure match is removed, so no figure is lost without a word.
+- **Only the person's own contacts are proposed**: those found where contacts are, or whose handle carries the person's name. The email or phone of a reference is hidden from the AI and not proposed, and the address of someone else's GitHub stays a link of its project.
+- **Nothing is kept until the person saves.** The file never leaves the browser. Neither the text nor the draft is stored or logged.
+- **Saving adds.** It never deletes or changes an item. A field of the basic data is filled only when it is empty, or when the person chose to replace it.
+- **Repeated items** start left out of the review, and saving applies the same rules, so saving twice changes nothing. A job is the same when company, role and start match, by month when both have one and by year otherwise; a project or a language, when the name matches; education and certifications also compare degree, course and issuer when both have them. Saving a repeated job or project only adds the bullets it lacks. A skill in any category is not added again.
+
 ---
 
 ## 5. Resume Sections
@@ -430,6 +441,10 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Skill subset, id validity             | `apps/api/src/services/ai/plan-patcher.ts`                                             |
 | Evidence question id validity         | `apps/api/src/services/ai/evidence-questions.ts`                                       |
 | Bullet suggestion grounding           | `apps/api/src/services/ai/bullet-suggestions.ts`                                       |
+| CV personal data redaction            | `redactCv` in `packages/shared/src/domain/cv-contacts.ts`                              |
+| CV import grounding                   | `apps/api/src/services/ai/imported-profile.ts` and `cv-source.ts`                      |
+| Repeated items in a CV import         | `packages/shared/src/domain/profile-import.ts`                                         |
+| Dates written as free text            | `packages/shared/src/domain/resume-date.ts`                                            |
 | Score & gap derivation                | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
 | Text resolution                       | `packages/shared/src/domain/proposal.ts`                                               |
 | Plan → resume materialization         | `packages/shared/src/domain/resume-builder.ts`                                         |

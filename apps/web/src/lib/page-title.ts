@@ -9,6 +9,7 @@ const TITLES: Record<
   overview: 'Início',
   analytics: 'Desempenho',
   profile: 'Perfil mestre',
+  'profile-import': 'Importar currículo',
   admin: 'Administração',
   settings: 'Configurações'
 };

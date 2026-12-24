@@ -20,6 +20,7 @@
     analytics: new LazyComponent(() => import('./pages/AnalyticsPage.svelte')),
     chat: new LazyComponent(() => import('./pages/ApplicationChatPage.svelte')),
     profile: new LazyComponent(() => import('./pages/ProfilePage.svelte')),
+    profileImport: new LazyComponent(() => import('./pages/ProfileImportPage.svelte')),
     admin: new LazyComponent(() => import('./pages/AdminPage.svelte')),
     settings: new LazyComponent(() => import('./pages/SettingsPage.svelte'))
   };
@@ -77,6 +78,8 @@
         return pages.chat;
       case 'profile':
         return pages.profile;
+      case 'profile-import':
+        return pages.profileImport;
       case 'admin':
         return pages.admin;
       default:
@@ -162,6 +165,8 @@
         />
       {:else if shownRoute.name === 'profile' && pages.profile.component}
         <pages.profile.component />
+      {:else if shownRoute.name === 'profile-import' && pages.profileImport.component}
+        <pages.profileImport.component />
       {:else if shownRoute.name === 'admin' && pages.admin.component}
         <pages.admin.component />
       {/if}

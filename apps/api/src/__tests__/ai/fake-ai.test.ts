@@ -11,7 +11,8 @@ import type {
   ChatMessage,
   ChatTurnEvent,
   FullProfile,
-  ModelChoice
+  ModelChoice,
+  ProfileImportDraft
 } from '@vitfolio/shared';
 import { buildApp } from '../../app.js';
 import type { DatabaseHandle } from '../../db/client.js';
@@ -22,6 +23,7 @@ import { grantAccess, updateAccess } from '../../repositories/access-repository.
 import { MAX_PARALLEL_STEPS } from '../../services/ai/budget-guard.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import { seedProfile } from '../../dev/seed-profile.js';
+import { CV_TEXT } from '../cv-fixture.js';
 import {
   provisionTestDatabaseUrl,
   TEST_ADMIN_EMAIL,
@@ -45,6 +47,8 @@ describe('Fake AI server', () => {
   let artifactsDir: string;
   /** Holds each request to the fake provider for as long as a test wants. */
   let slowDown: () => Promise<void>;
+  /** Sees what each request takes to the provider. */
+  let readRequest: (body: unknown) => void;
 
   beforeEach(async () => {
     calls = [];
@@ -52,7 +56,11 @@ describe('Fake AI server', () => {
     provisionedDb = await provisionTestDatabaseUrl();
     fakeAi = createFakeAi({ slowDelayMs: 0, log: (line) => calls.push(line) });
     slowDown = async () => {};
-    fakeAi.addHook('preHandler', () => slowDown());
+    readRequest = () => {};
+    fakeAi.addHook('preHandler', async ({ body }) => {
+      readRequest(body);
+      await slowDown();
+    });
     const url = await fakeAi.listen({ port: 0, host: '127.0.0.1' });
     inbox = new CodeInbox();
     ({ app, dbHandle } = await buildApp({
@@ -101,6 +109,34 @@ describe('Fake AI server', () => {
     expect(cards(messages, 'questions')).toHaveLength(1);
     return `/api/applications/${messages[0]!.applicationId}/chat`;
   }
+
+  it('imports a CV without sending personal data to the provider', async () => {
+    const sent: string[] = [];
+    readRequest = (body) => sent.push(JSON.stringify(body));
+    const draft = async (text: string) =>
+      await admin.inject({ method: 'POST', url: '/api/profile/import/draft', payload: { text } });
+
+    const res = await draft(CV_TEXT);
+    expect(res.statusCode).toBe(200);
+    const { basics, experiences, projects } = res.json<ProfileImportDraft>();
+    expect(basics).toMatchObject({ fullName: 'Bruno Lima Castro', email: 'bruno@exemplo.com' });
+    expect(experiences.map(({ company }) => company)).toEqual(['Acme Tech', 'Beta Sistemas']);
+    expect(projects[0]).toMatchObject({ repoUrl: 'https://github.com/brunolc/rotas' });
+    expect(calls).toEqual(['[fake-ai] importProfile → deepseek-flash (off)']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('Reduziu o tempo');
+    expect(sent[0]).not.toMatch(/bruno|castro|exemplo\.com|98765|123\.456|51020|github\.com/i);
+
+    const invented = (await draft(`${CV_TEXT}\n/inventar`)).json<ProfileImportDraft>();
+    expect(invented.leftOut).toEqual(['Blockchain']);
+    expect(invented.experiences[0]!.bullets.at(-1)!.unverified).toContain('87%');
+
+    // An error of the provider is explained, and trying again works.
+    const failed = await draft(`${CV_TEXT}\n/erro`);
+    expect(failed.statusCode).toBeGreaterThanOrEqual(400);
+    expect(failed.body).not.toContain('Acme');
+    expect((await draft(`${CV_TEXT}\n/erro`)).statusCode).toBe(200);
+  });
 
   it('stops the AI for a member over their limit, and only for them', async () => {
     const email = 'bruno@exemplo.com';

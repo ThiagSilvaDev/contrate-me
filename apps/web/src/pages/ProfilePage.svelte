@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { FileUp } from '@lucide/svelte';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { onMount } from 'svelte';
   import { normalizeLookupKey, type FullProfile } from '@vitfolio/shared';
@@ -77,6 +79,21 @@
       (category) => editor?.type !== 'skillCategory' || category.id !== editor.item?.id
     ) ?? []
   );
+
+  /** Nothing filled in yet: importing a CV is the quickest way to start. */
+  const isEmpty = $derived(
+    data !== null &&
+      Object.values(basic).every((value) => !value.trim()) &&
+      [
+        data.experiences,
+        data.projects,
+        data.skillCategories,
+        data.educations,
+        data.certifications,
+        data.languages
+      ].every((items) => !items.length)
+  );
+  const openImport = () => void router.navigate('/profile/import');
 
   function syncFromProfile(profileData: FullProfile) {
     appState.setProfile(profileData);
@@ -207,6 +224,12 @@
       {#snippet actions()}
         <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
         <ProfileBackupControls />
+        {#if !isEmpty || activeSection !== 'section-basic'}
+          <Button variant="outline" size="sm" onclick={openImport}>
+            <FileUp aria-hidden="true" />
+            Importar currículo
+          </Button>
+        {/if}
       {/snippet}
     </PageHeader>
   </div>
@@ -258,7 +281,11 @@
 
     <fieldset disabled={mutating} class="min-w-0">
       {#if activeSection === 'section-basic'}
-        <BasicProfileSection {basic} onEdit={openEditBasicModal} />
+        <BasicProfileSection
+          {basic}
+          onEdit={openEditBasicModal}
+          onImport={isEmpty ? openImport : undefined}
+        />
       {:else if activeSection === 'section-experiences'}
         <ExperiencesSection
           experiences={data.experiences}

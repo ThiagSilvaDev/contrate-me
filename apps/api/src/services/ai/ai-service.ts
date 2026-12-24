@@ -54,6 +54,11 @@ import {
   validateEvidenceSuggestion
 } from './evidence-questions.js';
 import {
+  groundImportedProfile,
+  importedProfileSchema,
+  type ImportedProfile
+} from './imported-profile.js';
+import {
   JsonCompletion,
   rejectedRewrites,
   type ChatClient,
@@ -90,6 +95,7 @@ import {
   chatQuestionPrompt,
   evidenceQuestionsPrompt,
   improveBulletsPrompt,
+  importProfilePrompt,
   noChatChangesFeedback,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
@@ -213,6 +219,18 @@ export class AiService implements AiClient {
   /** Citable years of experience, from the same projected profile the guard checks. */
   private timelineEvidence(masterProfile: ProjectedProfile, jobAnalysis: JobAnalysis): Evidence[] {
     return timelineEvidence(masterProfile, this.now(), timelineTerms(masterProfile, jobAnalysis));
+  }
+
+  async importProfile(redactedCvText: string, model: ModelChoice): Promise<ImportedProfile> {
+    const { data } = await this.completeJson({
+      step: 'importProfile',
+      model,
+      systemPrompt: importProfilePrompt,
+      userPrompt: JSON.stringify({ cvText: redactedCvText }),
+      schema: importedProfileSchema,
+      longAnswer: true
+    });
+    return groundImportedProfile(data, redactedCvText);
   }
 
   async analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis> {

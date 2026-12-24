@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FullProfile } from '@vitfolio/shared';
-import { parseResumeMonth, profileTimeline, timelineEvidence } from '../../services/ai/timeline.js';
+import { profileTimeline, timelineEvidence } from '../../services/ai/timeline.js';
 
 function experience(
   id: string,
@@ -51,23 +51,6 @@ function profileWith(experiences: ReturnType<typeof experience>[]): FullProfile 
     languages: []
   } as FullProfile;
 }
-
-describe('parseResumeMonth', () => {
-  it.each([
-    ['2023', { year: 2023, month: null }],
-    ['Mar 2023', { year: 2023, month: 3 }],
-    ['março de 2023', { year: 2023, month: 3 }],
-    ['Setembro/2021', { year: 2021, month: 9 }],
-    ['03/2023', { year: 2023, month: 3 }],
-    ['15/11/2020', { year: 2020, month: 11 }],
-    ['2023-07', { year: 2023, month: 7 }],
-    ['Dec 2019', { year: 2019, month: 12 }],
-    ['Atual', null],
-    ['', null]
-  ])('reads %j', (text, expected) => {
-    expect(parseResumeMonth(text)).toEqual(expected);
-  });
-});
 
 describe('profileTimeline', () => {
   const now = new Date(2026, 11, 4);

@@ -37,6 +37,12 @@ export {
   proposalSchema,
   type PlanPatch
 } from './plan-patcher.js';
+export {
+  groundImportedProfile,
+  importedProfileSchema,
+  type ImportedProfile,
+  type RawImportedProfile
+} from './imported-profile.js';
 export { candidateAnswers, withAnswerEvidence, type CandidateAnswer } from './candidate-answers.js';
 export { bulletSuggestions, checkBulletSuggestions } from './bullet-suggestions.js';
 export {
@@ -51,6 +57,7 @@ export {
   assessFitPrompt,
   evidenceQuestionsPrompt,
   improveBulletsPrompt,
+  importProfilePrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,

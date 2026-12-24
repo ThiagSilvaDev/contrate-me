@@ -121,6 +121,9 @@ it('keeps the profile section in the route and replaces it without filling the h
 
   await router.navigate('/profile/evidence/typescript');
   expect(router.current).toMatchObject({ name: 'profile', requirement: 'typescript' });
+
+  await router.navigate('/profile/import');
+  expect(router.current).toEqual({ name: 'profile-import' });
 });
 
 it('opens the section-order settings tab from the legacy template URL and guards tab changes', async () => {

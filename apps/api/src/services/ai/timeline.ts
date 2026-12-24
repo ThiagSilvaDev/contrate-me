@@ -2,7 +2,9 @@ import {
   TIMELINE_EVIDENCE_PREFIX,
   normalizeLookupKey,
   normalizeSearchText,
-  type FullProfile
+  parseResumeMonth,
+  type FullProfile,
+  type ResumeMonth
 } from '@vitfolio/shared';
 import { containsEquivalentTerm, type Evidence } from './evidence-guard.js';
 
@@ -13,52 +15,6 @@ import { containsEquivalentTerm, type Evidence } from './evidence-guard.js';
  * not become résumé claims. `timelineEvidence` derives the citable part, whole
  * years that are a guaranteed lower bound.
  */
-
-export interface ResumeMonth {
-  year: number;
-  /** 1–12, or null when the text gives only the year. */
-  month: number | null;
-}
-
-const MONTHS: Record<string, number> = {
-  jan: 1,
-  fev: 2,
-  feb: 2,
-  mar: 3,
-  abr: 4,
-  apr: 4,
-  mai: 5,
-  may: 5,
-  jun: 6,
-  jul: 7,
-  ago: 8,
-  aug: 8,
-  set: 9,
-  sep: 9,
-  out: 10,
-  oct: 10,
-  nov: 11,
-  dez: 12,
-  dec: 12
-};
-
-/** Reads dates such as "2023", "Mar 2023", "março de 2023", "03/2023" or "2023-03". */
-export function parseResumeMonth(value: string): ResumeMonth | null {
-  const text = normalizeSearchText(value);
-  const yearMatch = text.match(/\b(?:19|20)\d{2}\b/);
-  if (!yearMatch) return null;
-  const year = Number(yearMatch[0]);
-
-  const numeric = text.match(/\b\d{4}[-/.](\d{1,2})\b/) ?? text.match(/\b(\d{1,2})[-/.]\d{4}\b/);
-  const numericMonth = numeric ? Number(numeric[1]) : NaN;
-  if (numericMonth >= 1 && numericMonth <= 12) return { year, month: numericMonth };
-
-  const named = (text.match(/[a-z]+/g) ?? [])
-    .filter((word) => word.length >= 3)
-    .map((word) => MONTHS[word.slice(0, 3)])
-    .find((month) => month !== undefined);
-  return { year, month: named ?? null };
-}
 
 /** Months since year 0; a year without a month counts as `fallbackMonth` (mid-year by default). */
 function monthIndex({ year, month }: ResumeMonth, fallbackMonth = 7): number {

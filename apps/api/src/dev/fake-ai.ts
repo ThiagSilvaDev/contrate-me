@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ImproveBulletsInput, JobAnalysis } from '@vitfolio/shared';
 import { containsTerm, type ProjectedProfile } from '../services/ai/evidence-guard.js';
+import { fakeImportedProfile } from './fake-profile-import.js';
 import {
   analyzeJobPrompt,
   assessFitPrompt,
@@ -8,6 +9,7 @@ import {
   chatQuestionPrompt,
   evidenceQuestionsPrompt,
   improveBulletsPrompt,
+  importProfilePrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt
@@ -42,6 +44,7 @@ interface PlanRecord {
 
 /** The fields the app's steps put in the user message; each step sends some of them. */
 interface Payload {
+  cvText?: string;
   jobDescription: string;
   jobAnalysis: JobAnalysis;
   masterProfile: ProjectedProfile;
@@ -417,6 +420,10 @@ function chatQuestion(payload: Payload) {
 }
 
 const STEPS = new Map<string, { name: string; respond: (payload: Payload) => object }>([
+  [
+    importProfilePrompt,
+    { name: 'importProfile', respond: ({ cvText = '' }) => fakeImportedProfile(cvText) }
+  ],
   [analyzeJobPrompt, { name: 'analyzeJob', respond: analyzeJob }],
   [
     assessFitPrompt,
@@ -496,7 +503,8 @@ export function createFakeAi({
       const payload = JSON.parse(body.messages[1]?.content ?? '{}') as Payload;
       log(`[fake-ai] ${step.name} → ${body.model} (${body.reasoning_effort ?? 'off'})`);
 
-      const typed = payload.userMessage ?? payload.jobDescription ?? payload.notes ?? '';
+      const typed =
+        payload.userMessage ?? payload.jobDescription ?? payload.cvText ?? payload.notes ?? '';
       const pause = typed.includes('/lento') ? slowDelayMs : delayMs;
       await new Promise((resolve) => setTimeout(resolve, pause));
       if (typed.includes('/erro') && !failed.has(typed)) {

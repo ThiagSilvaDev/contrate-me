@@ -72,7 +72,7 @@
       label: 'Perfil mestre',
       path: '/profile',
       icon: UserRound,
-      active: router.current.name === 'profile'
+      active: ['profile', 'profile-import'].includes(router.current.name)
     },
     ...(session.isAdmin
       ? [

@@ -48,6 +48,7 @@ export const MODEL_INFO: Readonly<Record<AiModel, ModelInfo>> = {
 };
 
 export const AI_STEPS = [
+  'importProfile',
   'analyzeJob',
   'assessFit',
   'askEvidenceQuestions',
@@ -66,6 +67,7 @@ export type AiStep = (typeof AI_STEPS)[number];
  * the mechanical steps and for chat turns, which resend the whole context.
  */
 const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
+  importProfile: { model: 'deepseek-flash', reasoning: 'off' },
   analyzeJob: { model: 'deepseek-flash', reasoning: 'off' },
   assessFit: { model: 'gpt-6.2-sol', reasoning: 'medium' },
   askEvidenceQuestions: { model: 'deepseek-flash', reasoning: 'high' },

@@ -55,6 +55,7 @@ export function modelDisplayName(key: string): string {
 }
 
 const STEP_LABELS: Readonly<Record<AiStep, string>> = {
+  importProfile: 'Importação do currículo',
   analyzeJob: 'Análise da vaga',
   assessFit: 'Diagnóstico',
   askEvidenceQuestions: 'Perguntas de evidência',

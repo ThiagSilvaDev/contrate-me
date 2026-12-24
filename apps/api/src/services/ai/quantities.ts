@@ -1,3 +1,4 @@
+import { parseResumeMonth } from '@vitfolio/shared';
 import {
   APPROXIMATE,
   CURRENCIES,
@@ -16,7 +17,6 @@ import {
   SHORT_SCALES,
   TIME_UNITS
 } from './quantity-words.js';
-import { parseResumeMonth } from './timeline.js';
 
 /*
  * Reads the quantities of a text in Portuguese or English. The text is split into tokens; at

@@ -82,7 +82,8 @@ describe('routePattern', () => {
     ['/settings/ai', '/settings/ai'],
     ['/applications/tracking', '/applications/tracking'],
     ['/applications/8f14e45f', '/applications/:id'],
-    ['/profile/evidence/React%20Native', '/profile/evidence/:id']
+    ['/profile/evidence/React%20Native', '/profile/evidence/:id'],
+    ['/profile/import', '/profile/import']
   ])('turns %s into %s', (pathname, pattern) => {
     expect(routePattern(pathname)).toBe(pattern);
   });

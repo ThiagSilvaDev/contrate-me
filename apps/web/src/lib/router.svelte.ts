@@ -15,6 +15,7 @@ export type RouteMatch =
   | { name: 'new-application' }
   | { name: 'application'; id: string }
   | { name: 'profile'; requirement?: string; section?: string }
+  | { name: 'profile-import' }
   | { name: 'admin' }
   | { name: 'settings'; tab: SettingsTab };
 
@@ -71,6 +72,9 @@ function parsePath(path: string): RouteMatch {
   }
   if (clean === '/profile') {
     return { name: 'profile', section };
+  }
+  if (clean === '/profile/import') {
+    return { name: 'profile-import' };
   }
   if (clean === '/admin') {
     return { name: 'admin' };

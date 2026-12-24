@@ -18,9 +18,11 @@
   interface Props {
     basic: ProfileInput;
     onEdit: () => void;
+    /** Offered first while the whole profile is empty. */
+    onImport?: () => void;
   }
 
-  let { basic, onEdit }: Props = $props();
+  let { basic, onEdit, onImport }: Props = $props();
 
   const fields = $derived([
     { label: 'Nome completo', value: basic.fullName, icon: UserRound },
@@ -55,13 +57,25 @@
     <Empty.Root class="py-8">
       <Empty.Header>
         <Empty.Media variant="icon"><UserRound aria-hidden="true" /></Empty.Media>
-        <Empty.Title>Comece pelos seus dados</Empty.Title>
-        <Empty.Description>
-          Nome e contato aparecem no topo de todo currículo. O resumo pode ficar para depois.
-        </Empty.Description>
+        {#if onImport}
+          <Empty.Title>Já tem um currículo?</Empty.Title>
+          <Empty.Description>
+            Importe o arquivo e nós organizamos as informações. Você revisa tudo antes de salvar.
+          </Empty.Description>
+        {:else}
+          <Empty.Title>Comece pelos seus dados</Empty.Title>
+          <Empty.Description>
+            Nome e contato aparecem no topo de todo currículo. O resumo pode ficar para depois.
+          </Empty.Description>
+        {/if}
       </Empty.Header>
-      <Empty.Content>
-        <Button size="lg" class="px-4" onclick={onEdit}>Preencher meus dados</Button>
+      <Empty.Content class="flex-row flex-wrap justify-center">
+        {#if onImport}
+          <Button size="lg" class="px-4" onclick={onImport}>Importar currículo</Button>
+        {/if}
+        <Button size="lg" class="px-4" variant={onImport ? 'outline' : 'default'} onclick={onEdit}>
+          Preencher meus dados
+        </Button>
       </Empty.Content>
     </Empty.Root>
   {:else}

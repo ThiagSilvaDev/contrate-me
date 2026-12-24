@@ -16,6 +16,7 @@ import type {
 } from '@vitfolio/shared';
 import type { CandidateAnswer } from './candidate-answers.js';
 import type { RewriteRejection } from './evidence-guard.js';
+import type { ImportedProfile } from './imported-profile.js';
 import type { CHAT_EDIT_ACTIONS } from './prompts.js';
 
 export interface ResumeSizeTarget {
@@ -81,6 +82,11 @@ export interface ChatQuestionResult {
  * `AiService` implements it; tests and `dev/fake-ai.ts` stand in for the providers.
  */
 export interface AiClient {
+  /**
+   * Organizes the text of a CV into profile sections, copying what it says. Takes the text
+   * after `redactCv`: contact data never reaches a provider.
+   */
+  importProfile(redactedCvText: string, model: ModelChoice): Promise<ImportedProfile>;
   analyzeJob(rawJobText: string, model: ModelChoice): Promise<JobAnalysis>;
   /** Diagnoses each job requirement against the profile, without rewriting the resume. */
   assessFit(

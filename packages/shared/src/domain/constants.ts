@@ -20,6 +20,10 @@ export const MAX_WRITING_QUESTIONS = 3;
 /** New bullets suggested in each round, besides the rewrites. */
 export const MAX_NEW_BULLET_SUGGESTIONS = 5;
 
+// Text of an existing CV imported into the Master Profile ("Importar currículo").
+export const MIN_CV_TEXT_LENGTH = 80;
+export const MAX_CV_TEXT_LENGTH = 30_000;
+
 // Imported SKILL.md instruction files ("Skills de IA"), unrelated to résumé skills above.
 export const MAX_INSTRUCTION_SKILL_CONTENT_LENGTH = 10_000;
 export const MAX_INSTRUCTION_SKILL_NAME_LENGTH = 80;

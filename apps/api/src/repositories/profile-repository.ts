@@ -62,6 +62,12 @@ export async function getProfileId(db: AppDatabase, userId: string): Promise<str
   return (await ensureProfile(db, userId)).id;
 }
 
+/** Keeps the profile locked until the transaction ends, so two imports at once take turns. */
+export async function lockProfile(db: AppDatabase, userId: string): Promise<void> {
+  const profileId = await getProfileId(db, userId);
+  await db.$queryRaw`SELECT id FROM profiles WHERE id = ${profileId} FOR UPDATE`;
+}
+
 export async function getFullProfile(db: AppDatabase, userId: string): Promise<FullProfile> {
   const profileRow = await ensureProfile(db, userId);
 

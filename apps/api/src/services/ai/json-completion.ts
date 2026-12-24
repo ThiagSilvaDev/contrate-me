@@ -67,6 +67,10 @@ export type StepRunner = <T>(step: () => Promise<T>) => Promise<T>;
  */
 export const MAX_PROMPT_LENGTH = 200_000;
 
+/** A long answer already has the larger limits, and none of it can be left out. */
+const LONG_ANSWER_TRUNCATED =
+  'The previous response was cut off because it was too long. Redo the whole task as compact JSON: no indentation or line breaks, and nothing besides the requested fields.';
+
 export interface JsonCompletionOptions {
   getApiKey: (provider: AiProvider) => string | Promise<string>;
   baseUrls: Readonly<Record<AiProvider, string>>;
@@ -86,6 +90,8 @@ export interface JsonStep<T extends z.ZodTypeAny> {
   systemPrompt: string;
   userPrompt: string;
   schema: T;
+  /** The answer repeats most of the input, so it gets the larger output and time limits at once. */
+  longAnswer?: boolean;
   /** Inspects the first valid answer and may ask the model once for a better one. */
   retryFeedback?: (data: z.infer<T>) => RetryFeedback | undefined;
 }
@@ -202,13 +208,14 @@ export class JsonCompletion {
     systemPrompt,
     userPrompt,
     schema,
+    longAnswer = false,
     retryFeedback
   }: JsonStep<T>): Promise<JsonResult<z.infer<T>>> {
     const { logUsage, policy } = this.options;
     const model = stepModel(step, choice);
     const adapter = adapterFor(model.model);
     const client = await this.client(adapter.provider);
-    const limits = adapter.thinks(model) ? policy.thinking : policy.direct;
+    const limits = longAnswer || adapter.thinks(model) ? policy.thinking : policy.direct;
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
@@ -222,12 +229,17 @@ export class JsonCompletion {
     for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
       let sent: Awaited<ReturnType<typeof this.send>>;
       try {
-        sent = await this.send(client, adapter.buildRequest(model, messages, truncated), limits, {
-          step,
-          provider: adapter.provider,
-          ...model,
-          attempt: attempt + 1
-        });
+        sent = await this.send(
+          client,
+          adapter.buildRequest(model, messages, longAnswer || truncated),
+          limits,
+          {
+            step,
+            provider: adapter.provider,
+            ...model,
+            attempt: attempt + 1
+          }
+        );
       } catch (err) {
         // Only the improvement failed, unless the person stopped it.
         if (first && !requestSignal.getStore()?.aborted) return first;
@@ -254,7 +266,11 @@ export class JsonCompletion {
           retryReason: parsed.reason,
           ...(parsed.reason === 'schema' ? { schemaIssues: parsed.detail } : {})
         });
-        messages.push(assistant, { role: 'user', content: parsed.modelFeedback });
+        const shorten = longAnswer && parsed.reason === 'truncated';
+        messages.push(assistant, {
+          role: 'user',
+          content: shorten ? LONG_ANSWER_TRUNCATED : parsed.modelFeedback
+        });
         continue;
       }
 

@@ -17,11 +17,18 @@ import { buildApp, type BuildAppOptions } from '../app.js';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
 import { withTransaction } from '../db/transaction.js';
+import { fakeImportedProfile } from '../dev/fake-profile-import.js';
 import { CodeInbox, signIn, type ApiClient } from '../dev/sign-in.js';
 import { grantAccess, updateAccess } from '../repositories/access-repository.js';
 import { ApplicationService } from '../services/application-service.js';
 import type { PdfExporter } from '../services/documents/pdf-export.js';
-import type { ChatEditContext, ChatTurnContext, AiClient } from '../services/ai/index.js';
+import {
+  groundImportedProfile,
+  importedProfileSchema,
+  type AiClient,
+  type ChatEditContext,
+  type ChatTurnContext
+} from '../services/ai/index.js';
 import { buildPlan, FIXED_TIMESTAMP } from './fixtures.js';
 
 const TEMPLATE_CLONE_LOCK_KEY = 728391042;
@@ -184,6 +191,9 @@ export async function createTestApp(
     const config: AppConfig = { ...base, auth: { ...base.auth, ...options.auth } };
 
     const ai: AiClient = {
+      importProfile: vi.fn(async (cvText: string) =>
+        groundImportedProfile(importedProfileSchema.parse(fakeImportedProfile(cvText)), cvText)
+      ),
       analyzeJob: vi.fn(async () => ({
         title: 'Engenheiro Full-Stack',
         company: 'Empresa Teste',

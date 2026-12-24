@@ -28,6 +28,7 @@ const WITHHELD_MESSAGE = 'Message withheld';
 /** Path segments that are part of the app's own routes; any other is replaced. */
 const ROUTE_SEGMENTS = new Set([
   ...['overview', 'login', 'analytics', 'template', 'profile', 'evidence', 'settings'],
+  'import',
   ...['applications', 'new', 'preparation', 'tracking', 'closed', 'attention'],
   ...['ai', 'usage', 'section-order', 'instruction-skills', 'admin']
 ]);

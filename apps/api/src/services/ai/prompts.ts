@@ -140,6 +140,73 @@ const patchFormat = {
   skillCategories: [{ id: 'category-1', proposedSkills: ['Python'] }]
 };
 
+export const importProfilePrompt = buildPrompt({
+  goal: 'Organize the text of an existing CV into structured data, so the candidate can review it and store it in their Master Profile. You extract and copy; you do not write, improve, summarize or complete anything.',
+  inputs: [
+    'cvText: the text of the CV, taken from a file. Lines may be broken in the middle of a sentence and columns may be mixed up. Placeholders in brackets such as [NAME], [EMAIL], [PHONE], [LOCATION] or [LINK_1] stand for private data the app removed.'
+  ],
+  rules: [
+    dataBoundary,
+    '- Copy every value with the words of the CV. Never translate, rephrase, correct, shorten, summarize or merge texts, and keep technical names as written. The only changes allowed are joining lines the layout broke and removing bullet marks. The app compares each value with cvText and discards or flags what is not there.',
+    '- Language: every value stays in the language the CV is written in.',
+    '- Use an empty string or an empty list for what the CV does not say. Never guess, infer or calculate a value: no company, role, date, institution, level, technology or number that is not written.',
+    '- Placeholders: put the [LINK_n] of a project or a certification in its links, exactly as written. Keep a [NAME] that is part of a company or project name. Leave out the others and never try to find out what they stand for.',
+    '- Extract every item and every bullet, in the order of the CV, and each one only once. Leaving something out loses it.',
+    '- Keep each date, number and bullet with the item it is written under, and never move one to another item.'
+  ],
+  guidelines: [
+    '- headline: the professional title under the name, when the CV has one. summary: the text of the summary, about or objective section. Never write either of them yourself.',
+    '- experiences: one item per role, including internships, freelance and voluntary work. When one company has several roles, repeat the company. location only when it is written for that role.',
+    '- bullets: one responsibility or achievement each. Split a paragraph into its sentences, without changing them. At most 800 characters each.',
+    '- Dates: as written, such as "Jan 2020", "03/2021" or "2019". isCurrent is true only when the CV says the item is still going on ("atual", "presente", "o momento", "present"); endDate is then empty.',
+    '- projects: only what the CV presents as a project. techStack lists the technologies written for that project.',
+    '- educations: degree is the type of diploma ("Bacharelado", "Tecnólogo", "MBA") and fieldOfStudy the course ("Ciência da Computação"), so "Bacharelado em Direito" becomes "Bacharelado" and "Direito". Leave degree empty when the CV gives only the course.',
+    '- skillCategories: one skill per item, under the group names of the CV. When the skills have no groups, return one category with an empty name. Only take skills from a list of skills, never from other texts.',
+    '- certifications: certifications and courses. languages: name and proficiency as written ("Inglês avançado" becomes "Inglês" and "avançado").'
+  ],
+  format: format({
+    headline: 'Analista de Dados',
+    summary: 'Analista com experiência em relatórios financeiros.',
+    experiences: [
+      {
+        company: 'Empresa Exemplo',
+        role: 'Analista de Dados',
+        location: 'Curitiba, PR',
+        startDate: 'Mar 2021',
+        endDate: '',
+        isCurrent: true,
+        bullets: ['Criou rotinas em Python para o relatório financeiro.']
+      }
+    ],
+    projects: [
+      {
+        name: 'Painel de Vendas',
+        roleOrContext: 'Projeto pessoal',
+        techStack: ['Python', 'SQL'],
+        startDate: '2022',
+        endDate: '2023',
+        isCurrent: false,
+        links: ['[LINK_1]'],
+        bullets: ['Mostra as vendas do mês por região.']
+      }
+    ],
+    educations: [
+      {
+        institution: 'Universidade Exemplo',
+        degree: 'Bacharelado',
+        fieldOfStudy: 'Estatística',
+        startDate: '2016',
+        endDate: '2020'
+      }
+    ],
+    skillCategories: [{ name: 'Linguagens', skills: ['Python', 'SQL'] }],
+    certifications: [
+      { name: 'Certificação Exemplo', issuer: 'Emissor', issueDate: '2022', links: [] }
+    ],
+    languages: [{ name: 'Inglês', proficiency: 'Avançado' }]
+  })
+});
+
 export const analyzeJobPrompt = buildPrompt({
   goal: 'Extract structured data from the job posting: testable requirements, the conditions the candidate must confirm, and the facts that describe the job.',
   inputs: ['jobDescription: raw text of the job posting.'],

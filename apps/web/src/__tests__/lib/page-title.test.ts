@@ -5,6 +5,7 @@ describe('pageTitle', () => {
   it('names each page before the app', () => {
     expect(pageTitle({ name: 'overview' })).toBe('Início · Vitfolio');
     expect(pageTitle({ name: 'profile', section: 'projetos' })).toBe('Perfil mestre · Vitfolio');
+    expect(pageTitle({ name: 'profile-import' })).toBe('Importar currículo · Vitfolio');
     expect(pageTitle({ name: 'settings', tab: 'usage' })).toBe('Configurações · Vitfolio');
   });
 
