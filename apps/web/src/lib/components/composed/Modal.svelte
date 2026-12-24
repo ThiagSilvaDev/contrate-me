@@ -31,6 +31,7 @@
     children
   }: Props = $props();
 
+  /** Only asks to close: the owner may first confirm, and the modal stays until `open` changes. */
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen && !disabled) {
       onClose();
@@ -38,7 +39,7 @@
   }
 </script>
 
-<Dialog.Root {open} onOpenChange={handleOpenChange}>
+<Dialog.Root bind:open={() => open, handleOpenChange}>
   <Dialog.Content
     showCloseButton={false}
     aria-labelledby={titleId}

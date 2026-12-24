@@ -1,6 +1,7 @@
 import { applicationsApi } from './applications.js';
 import { chatApi } from './chat.js';
 import { profileApi } from './profile.js';
+import { profileWritingApi } from './profile-writing.js';
 import { settingsApi } from './settings.js';
 import { instructionSkillsApi } from './instruction-skills.js';
 import { adminApi } from './admin.js';
@@ -12,6 +13,7 @@ export { ApiError } from './http.js';
 export const api = {
   ...settingsApi,
   ...profileApi,
+  ...profileWritingApi,
   ...applicationsApi,
   ...chatApi,
   ...instructionSkillsApi,

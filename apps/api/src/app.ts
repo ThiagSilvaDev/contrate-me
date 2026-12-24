@@ -31,6 +31,7 @@ import type { ForUser } from './services/for-user.js';
 import { HealthService } from './services/health-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
 import { ProfileService } from './services/profile-service.js';
+import { ProfileWritingService } from './services/profile-writing-service.js';
 import { SettingsService } from './services/settings-service.js';
 import { purgeUsageOlderThanMonths, UsageService } from './services/usage-service.js';
 import { ChatService } from './services/chat/chat-service.js';
@@ -41,6 +42,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerProfileRoutes } from './routes/profile.js';
+import { registerProfileWritingRoutes } from './routes/profile-writing.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
 import { registerUsageRoutes } from './routes/usage.js';
@@ -258,6 +260,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAuthRoutes(app, authService);
   registerAdminRoutes(app, adminService);
   registerProfileRoutes(app, (userId) => new ProfileService(db, userId));
+  registerProfileWritingRoutes(
+    app,
+    (userId) => new ProfileWritingService({ db, config, ai, userId })
+  );
   registerSettingsRoutes(
     app,
     new HealthService({ db }),

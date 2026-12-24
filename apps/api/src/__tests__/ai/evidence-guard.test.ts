@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   containsTerm,
+  expandKnownTerms,
   extractNumericTokens,
   patchGroundedText,
   type Evidence,
@@ -15,6 +16,7 @@ describe('containsTerm', () => {
     ['APIs em C++ e .NET', '.NET'],
     ['Experiência com NODE.JS', 'Node.js'],
     ['Uso de Google   Cloud', 'google cloud'],
+    ['Análises em R, com gráficos', 'R'],
     // The same accents, written as one character or as letter and mark.
     ['Inteligência Artificial'.normalize('NFD'), 'Inteligência'.normalize('NFC')]
   ])('finds in %j the term %j', (text, term) => {
@@ -24,6 +26,7 @@ describe('containsTerm', () => {
   it.each([
     ['JavaScript e TypeScript', 'Java'],
     ['Interfaces em React', 'R'],
+    ['Economizou R$ 500 e US$ 20', 'R'],
     // The dot is a dot, not any character.
     ['Nodexjs', 'Node.js'],
     ['Qualquer texto', '  ']
@@ -41,6 +44,39 @@ describe('extractNumericTokens', () => {
       '3'
     ]);
     expect(extractNumericTokens('Sem números')).toEqual([]);
+  });
+});
+
+describe('a dotted name in a rewrite', () => {
+  const terms = expandKnownTerms(['JavaScript', 'Node.js', 'Next.js']);
+  const rejected = (proposed: string, source: string) => {
+    const reject = vi.fn<(rejection: RewriteRejection) => void>();
+    patchGroundedText(
+      { ...planText('Fez a API.'), evidenceIds: [] },
+      { proposed, evidenceIds: ['b'] },
+      [{ id: 'b', text: source }],
+      terms,
+      reject
+    );
+    return reject.mock.calls.flatMap(([rejection]) =>
+      'values' in rejection ? rejection.values : []
+    );
+  };
+
+  it('does not claim JavaScript when the source has the same name', () => {
+    expect(rejected('Criou a API em Node.js.', 'API em NodeJS')).toEqual([]);
+    expect(rejected('Criou o site em Next.js.', 'Site em NextJS')).toEqual([]);
+  });
+
+  it('is still refused when the source does not have it', () => {
+    expect(rejected('Criou a API em Node.js.', 'API da loja')).toContain('node.js');
+    // Not a known term: only its "js" gives it away.
+    expect(rejected('Criou a API em Express.js.', 'API da loja')).toEqual(['js']);
+    expect(rejected('Criou a API em Node.js e JS.', 'API em NodeJS')).toEqual(['js']);
+  });
+
+  it('still supports a claim of JavaScript', () => {
+    expect(rejected('Criou a API em JavaScript.', 'API em Node.js')).toEqual([]);
   });
 });
 

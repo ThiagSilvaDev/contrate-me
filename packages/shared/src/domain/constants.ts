@@ -7,6 +7,19 @@ export const MAX_AI_HEADLINE_LENGTH = 120;
 export const MAX_BULLET_CONTENT_LENGTH = 800;
 export const MAX_SKILL_LENGTH = 80;
 
+// The writing helper of the experience and project editors ("Melhorar com IA").
+export const MAX_WRITING_NOTES_LENGTH = 3000;
+/** Bullets of one record the helper reads at a time. */
+export const MAX_WRITING_BULLETS = 30;
+export const MAX_WRITING_QUESTION_LENGTH = 300;
+export const MAX_WRITING_ANSWER_LENGTH = 1000;
+/** Answers one request may carry; the ones of earlier rounds still count as facts. */
+export const MAX_WRITING_ANSWERS = 12;
+/** Questions asked in each round. */
+export const MAX_WRITING_QUESTIONS = 3;
+/** New bullets suggested in each round, besides the rewrites. */
+export const MAX_NEW_BULLET_SUGGESTIONS = 5;
+
 // Imported SKILL.md instruction files ("Skills de IA"), unrelated to résumé skills above.
 export const MAX_INSTRUCTION_SKILL_CONTENT_LENGTH = 10_000;
 export const MAX_INSTRUCTION_SKILL_NAME_LENGTH = 80;

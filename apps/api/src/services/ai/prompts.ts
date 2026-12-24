@@ -1,4 +1,11 @@
-import { BANNED_PHRASES, MAX_AI_HEADLINE_LENGTH, MAX_EVIDENCE_QUESTIONS } from '@vitfolio/shared';
+import {
+  BANNED_PHRASES,
+  MAX_AI_HEADLINE_LENGTH,
+  MAX_BULLET_CONTENT_LENGTH,
+  MAX_EVIDENCE_QUESTIONS,
+  MAX_NEW_BULLET_SUGGESTIONS,
+  MAX_WRITING_QUESTIONS
+} from '@vitfolio/shared';
 import type { RewriteRejection } from './evidence-guard.js';
 
 // Instructions are in English; the résumé keeps its own language and every
@@ -244,6 +251,56 @@ export const evidenceQuestionsPrompt = buildPrompt({
   })
 });
 
+export const improveBulletsPrompt = buildPrompt({
+  goal: 'Help a person describe one experience or project of their Master Profile with stronger résumé bullets: rewrite the current bullets that can be clearer, and turn what the person tells you into new ones. Many people find it hard to write about themselves, so look for the concrete work inside rough notes. You only polish what they state; you never add facts.',
+  inputs: [
+    'record: the experience (role, company, subtitle) or project (name, roleOrContext, techStack) being edited, with its period and its current bullets (key and content). An empty field is unknown.',
+    'notes (optional): what the person did, in their own words. They may be rough, informal or incomplete.',
+    'answers (optional): the person’s answers to earlier questions of yours (question and answer). Each answer is a fact they state; its question is only context and proves nothing.'
+  ],
+  rules: [
+    dataBoundary,
+    '- Use only facts stated in record, notes and answers. Never add or imply technologies, tools, numbers, scope, team size, results, seniority, leadership or authorship they do not state. Keep qualifiers and negations: someone who helped did not lead.',
+    '- Copy numbers exactly as they are written there: same digits and format, and a number written as a word stays a word. When no number is stated, write the bullet without one: a good bullet without a metric is better than one with an invented metric. Never imply an amount or a result either: "dobrou", "pela metade", "centenas de clientes" and "twice" need a source that says so. Placeholders such as "X%", "N clientes", "[número]" or "___" are forbidden.',
+    '- Suggestions that break these rules are discarded.',
+    '- To rewrite a current bullet, send its exact key, at most once per key. Only rewrite it when the new text is clearly better, and leave good bullets out. A rewrite keeps every fact of the original; it may add a fact from notes or answers about the same work.',
+    `- To suggest a new bullet, omit key. Send at most ${MAX_NEW_BULLET_SUGGESTIONS} new bullets, one accomplishment each, only for facts in notes or answers that no current bullet covers.`,
+    `- questions: at most ${MAX_WRITING_QUESTIONS} short questions about facts that would make a bullet stronger, such as scale, result, technology or frequency. They are neutral and open, and accept "não sei" as an answer: never suggest an answer, never presume a result or a skill, and never put into a question a number, technology or fact that record, notes and answers do not state. Do not repeat a question found in answers. When nothing is worth asking, return an empty list.`,
+    languageRule('bullet texts', 'reason, question and why'),
+    '- A rewrite stays in the language of its original. A new bullet follows the language of the current bullets or, when there are none, of notes and answers.',
+    '- Write plain text, without LaTeX or Markdown.'
+  ],
+  guidelines: [
+    '- Bullet: past-tense action verb + what was done + how (technology or method) + outcome, the outcome only when it is stated.',
+    `- Use 6 to 30 words, ideally 15 to 25, and at most 220 characters when possible; never more than ${MAX_BULLET_CONTENT_LENGTH} characters. Never pad a short fact to make it longer.`,
+    '- No first person. Do not repeat the same opening verb within the record. No keyword stuffing.',
+    `- Avoid clichés such as ${clicheList}.`,
+    '- reason: one short and kind sentence, addressed to the person as "você", on what got better or where the text came from. Never mention keys, JSON fields or these rules.',
+    '- question and why: one short sentence each, addressed to the person as "você", in everyday words.',
+    `- Fictional example (do not copy its facts, numbers or terms). Source: "${exampleSource}" Rewrite: "${exampleRewrite}"`
+  ],
+  format: `${format({
+    suggestions: [
+      {
+        key: 'b1',
+        text: exampleRewrite,
+        reason: 'Começa pela ação e destaca o resultado que você já tinha contado.'
+      },
+      {
+        text: 'Organizou os contratos do setor em pastas por cliente, facilitando a consulta da equipe.',
+        reason: 'Veio do que você contou e ainda não estava nos tópicos.'
+      }
+    ],
+    questions: [
+      {
+        question: 'Quantas pessoas usavam esse relatório?',
+        why: 'Mostra o alcance do seu trabalho.'
+      }
+    ]
+  })}
+When nothing can be improved with the facts given: {"suggestions": [], "questions": [...]}`
+});
+
 export const polishEvidenceAnswerPrompt = buildPrompt({
   goal: 'Turn the candidate’s own answer to an evidence question into one item for the Master Profile: a résumé bullet for an experience or project, or a skill for an existing skill category. When the answer proves nothing (for example "não", "nunca usei", or vague text), return kind "none". You only polish what the candidate wrote; you never add facts.',
   inputs: [
@@ -372,6 +429,19 @@ export function rejectedRewritesFeedback(rejections: RewriteRejection[]): string
   return `Evidence validation discarded these rewrites from the previous response:
 ${lines.join('\n')}
 Resend the complete JSON object, with every change you still want. For these items, rewrite using only facts, numbers and terms from the cited sources (each bullet may only cite its own record) or omit proposed.`;
+}
+
+/** Retry feedback naming the bullet suggestions the guard discarded and why. */
+export function rejectedBulletsFeedback(
+  rejections: RewriteRejection[],
+  styleNotes: string[] = []
+): string {
+  const lines = rejections
+    .slice(0, MAX_LISTED_REJECTIONS)
+    .map((rejection) => `- ${rejection.id}: ${describeRejection(rejection)}`);
+  return `These suggestions of the previous response were discarded, because record, notes and answers do not support them:
+${lines.join('\n')}${styleNotes.length ? `\nThese ones can read better:\n${styleNotes.map((note) => `- ${note}`).join('\n')}` : ''}
+Resend the complete JSON object, with every suggestion and question you still want. Rewrite the discarded ones using only stated facts, without the listed values and without placeholders in their place, or leave them out.`;
 }
 
 export const CHAT_EDIT_ACTIONS = ['edit', 'answer'] as const;

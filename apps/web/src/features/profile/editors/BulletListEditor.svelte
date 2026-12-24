@@ -4,6 +4,8 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
+  import BulletWritingHelper from '../writing/BulletWritingHelper.svelte';
+  import type { WritingContext } from '../writing/state/bullet-writer.svelte.js';
 
   interface Props {
     bullets: T[];
@@ -14,6 +16,8 @@
     minBullets?: number;
     spacingClass?: string;
     readonly?: boolean;
+    /** The record these bullets describe; with it, the AI can help to write them. */
+    writing?: WritingContext;
   }
 
   let {
@@ -24,7 +28,8 @@
     contentPlaceholder = '',
     minBullets = 0,
     spacingClass = 'mt-4 space-y-2',
-    readonly = false
+    readonly = false,
+    writing
   }: Props = $props();
 
   async function removeBullet(bullet: T) {
@@ -36,12 +41,24 @@
     if (!confirmed) return;
     bullets = bullets.filter((item) => item !== bullet);
   }
+
+  const isBlank = ({ content }: T) => !content.trim();
+
+  /** Fills a blank row, such as the one a new record starts with, before adding another. */
+  function addText(text: string) {
+    if (!bullets.some(isBlank)) onAdd?.();
+    const blank = bullets.find(isBlank);
+    if (blank) blank.content = text;
+  }
 </script>
 
 <div class={spacingClass}>
-  {#if label}
-    <div class="flex items-center justify-between">
+  {#if label || writing}
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="text-muted-foreground text-xs font-semibold">{label}</span>
+      {#if writing && !readonly}
+        <BulletWritingHelper context={writing} {bullets} onAdd={addText} />
+      {/if}
     </div>
   {/if}
 

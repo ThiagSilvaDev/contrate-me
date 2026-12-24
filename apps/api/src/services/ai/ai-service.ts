@@ -8,10 +8,12 @@ import {
   planFitFields,
   withPlanHeadline,
   type AiProvider,
+  type BulletSuggestions,
   type EvidenceQuestion,
   type EvidenceSuggestion,
   type FitAssessment,
   type FullProfile,
+  type ImproveBulletsInput,
   type JobAnalysis,
   type ModelChoice,
   type TailoringPlan
@@ -25,6 +27,12 @@ import type {
   ProposeTailoringInput
 } from './ai-client.js';
 import type { AiCallUsage } from './ai-usage.js';
+import {
+  bulletSuggestions,
+  bulletSuggestionsSchema,
+  checkBulletSuggestions,
+  styleNotes
+} from './bullet-suggestions.js';
 import {
   candidateAnswers,
   candidateAnswersField,
@@ -67,6 +75,7 @@ import {
 import {
   applyPlanPatch,
   basePlan,
+  collectKnownTerms,
   diagnosedProposalSchema,
   fitSchema,
   planPatchSchema,
@@ -80,10 +89,12 @@ import {
   chatEditPrompt,
   chatQuestionPrompt,
   evidenceQuestionsPrompt,
+  improveBulletsPrompt,
   noChatChangesFeedback,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
-  proposeTailoringPrompt
+  proposeTailoringPrompt,
+  rejectedBulletsFeedback
 } from './prompts.js';
 import { resolveRequestPolicy, type AiRequestPolicyOverrides } from './request-policy.js';
 import {
@@ -345,6 +356,38 @@ export class AiService implements AiClient {
       }
     });
     return validateEvidenceSuggestion(data, question, profile, this.now().toISOString());
+  }
+
+  async improveBullets(
+    { profile, record, notes, answers }: ImproveBulletsInput & { profile: FullProfile },
+    model: ModelChoice
+  ): Promise<BulletSuggestions> {
+    const facts = { record, notes, answers };
+    const knownTerms = collectKnownTerms(projectProfile(profile), []);
+    const now = this.now();
+    const { data, previous } = await this.completeJson({
+      step: 'improveBullets',
+      model,
+      systemPrompt: improveBulletsPrompt,
+      // The profile stays out of the payload: a suggestion may only use this record.
+      userPrompt: JSON.stringify({
+        record,
+        ...(notes ? { notes } : {}),
+        ...(answers.length ? { answers } : {})
+      }),
+      schema: bulletSuggestionsSchema,
+      retryFeedback: (raw) => {
+        const { suggestions, rejections } = checkBulletSuggestions(raw, facts, knownTerms, now);
+        return rejections.length
+          ? {
+              reason: 'rejected_rewrites',
+              message: rejectedBulletsFeedback(rejections, styleNotes(suggestions)),
+              rejections
+            }
+          : undefined;
+      }
+    });
+    return bulletSuggestions(data, previous, facts, knownTerms, now);
   }
 
   async proposeTailoring(input: ProposeTailoringInput, model: ModelChoice): Promise<TailoringPlan> {

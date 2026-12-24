@@ -113,7 +113,8 @@ export function containsTerm(text: string, term: string): boolean {
   const escaped = normalizeLookupKey(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return (
     Boolean(escaped) &&
-    new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'u').test(
+    // "$" ends no word: "R$" and "US$" are currencies, not the skill "R".
+    new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}$])`, 'u').test(
       normalizeLookupKey(text)
     )
   );
@@ -125,6 +126,21 @@ export function containsTerm(text: string, term: string): boolean {
  */
 export function containsEquivalentTerm(text: string, term: string): boolean {
   return equivalentTerms(term).some((alias) => containsTerm(text, alias));
+}
+
+const DOTTED_NAME = /[\p{L}\p{N}]+\.(?:js|io|ai)(?![\p{L}\p{N}])/giu;
+
+/**
+ * Whether a rewrite names the term without support in the sources. The end of a dotted name
+ * they do support is not a term of its own: writing "Node.js" for a stated "NodeJS" claims no
+ * "JS". In a name they do not support ("Express.js"), it still counts.
+ */
+export function namesUnstatedTerm(text: string, term: string, sources: string): boolean {
+  if (!containsTerm(text, term) || containsEquivalentTerm(sources, term)) return false;
+  const rest = text.replace(DOTTED_NAME, (name) =>
+    containsEquivalentTerm(sources, name) ? ' ' : name
+  );
+  return containsTerm(rest, term);
 }
 
 /**
@@ -182,9 +198,7 @@ export function patchGroundedText<T extends TailoringPlan['summary']>(
     return next;
   }
 
-  const newTerms = knownTerms.filter(
-    (term) => containsTerm(proposed, term) && !containsEquivalentTerm(citedFacts, term)
-  );
+  const newTerms = knownTerms.filter((term) => namesUnstatedTerm(proposed, term, citedFacts));
   if (newTerms.length) {
     reject({ id, reason: 'term', values: newTerms });
     return next;

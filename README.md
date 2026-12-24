@@ -8,7 +8,7 @@ A workbench for tailoring résumés with AI. Give it a job posting (pasted text)
 
 - **Sign-in without passwords**: Google, or a 6-digit code sent by email, for invited people only.
 - **People and limits**: an admin invites and removes people, sets a monthly AI limit in USD for each person and for the whole app, and can delete the data of someone who left.
-- **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages.
+- **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages. "Melhorar com IA" turns rough notes into stronger bullets, using only what you told it.
 - **Paste-only job input**: you paste the text of the posting. The app never opens job links or collects content from job sites.
 - **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
 - **Guided chat**: one conversation per application, with buttons for each step and text only where it matters. The AI reads the job, compares it with your profile, asks what could prove more, drafts the résumé and applies the changes you ask for, with every version kept in the history.

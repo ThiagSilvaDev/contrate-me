@@ -52,6 +52,7 @@ export const AI_STEPS = [
   'assessFit',
   'askEvidenceQuestions',
   'polishEvidenceAnswer',
+  'improveBullets',
   'proposeTailoring',
   'chatEdit',
   'chatQuestion'
@@ -69,6 +70,7 @@ const AUTO_STEP_MODELS: Readonly<Record<AiStep, StepModel>> = {
   assessFit: { model: 'gpt-6.2-sol', reasoning: 'medium' },
   askEvidenceQuestions: { model: 'deepseek-flash', reasoning: 'high' },
   polishEvidenceAnswer: { model: 'deepseek-flash', reasoning: 'low' },
+  improveBullets: { model: 'deepseek-flash', reasoning: 'low' },
   proposeTailoring: { model: 'gpt-6.2-sol', reasoning: 'high' },
   chatEdit: { model: 'deepseek-flash', reasoning: 'high' },
   chatQuestion: { model: 'deepseek-flash', reasoning: 'high' }

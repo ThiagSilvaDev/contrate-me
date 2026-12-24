@@ -38,6 +38,7 @@ export {
   type PlanPatch
 } from './plan-patcher.js';
 export { candidateAnswers, withAnswerEvidence, type CandidateAnswer } from './candidate-answers.js';
+export { bulletSuggestions, checkBulletSuggestions } from './bullet-suggestions.js';
 export {
   evidenceQuestionsSchema,
   unsupportedSuggestionNumbers,
@@ -49,6 +50,7 @@ export {
   analyzeJobPrompt,
   assessFitPrompt,
   evidenceQuestionsPrompt,
+  improveBulletsPrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt,

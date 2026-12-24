@@ -119,7 +119,7 @@
         {#if editor.type === 'experience'}
           <AddExperienceForm bind:draft={editor.draft} />
         {:else if editor.type === 'project'}
-          <AddProjectForm bind:draft={editor.draft} />
+          <AddProjectForm bind:draft={editor.draft} item={editor.item} />
         {:else if editor.type === 'education'}
           <AddEducationForm bind:draft={editor.draft} />
         {:else if editor.type === 'skillCategory'}

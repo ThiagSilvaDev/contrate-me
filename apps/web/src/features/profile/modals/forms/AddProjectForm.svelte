@@ -1,14 +1,17 @@
 <script lang="ts">
   import { CodeXml, FolderGit2, GitBranch, Globe } from '@lucide/svelte';
   import BulletListEditor from '../../editors/BulletListEditor.svelte';
-  import type { ProjectDraft } from '../../state/mappers.js';
+  import type { Project } from '@vitfolio/shared';
+  import { splitCsv, type ProjectDraft } from '../../state/mappers.js';
   import ProfileTextField from './ProfileTextField.svelte';
 
   interface Props {
     draft: ProjectDraft;
+    /** The saved project being edited; it has fields this form does not show. */
+    item?: Project | null;
   }
 
-  let { draft = $bindable<ProjectDraft>() }: Props = $props();
+  let { draft = $bindable<ProjectDraft>(), item = null }: Props = $props();
 </script>
 
 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -48,6 +51,15 @@
   addLabel="Adicionar outro tópico"
   contentPlaceholder="Descrição do impacto técnico"
   minBullets={1}
+  writing={{
+    kind: 'project',
+    name: draft.name,
+    roleOrContext: item?.roleOrContext ?? '',
+    techStack: splitCsv(draft.techStackText),
+    startDate: item?.startDate ?? '',
+    endDate: item?.endDate ?? '',
+    isCurrent: item?.isCurrent ?? false
+  }}
   onAdd={() => {
     draft.bullets = [...draft.bullets, { content: '' }];
   }}

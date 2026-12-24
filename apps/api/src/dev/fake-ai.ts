@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { JobAnalysis } from '@vitfolio/shared';
+import type { ImproveBulletsInput, JobAnalysis } from '@vitfolio/shared';
 import { containsTerm, type ProjectedProfile } from '../services/ai/evidence-guard.js';
 import {
   analyzeJobPrompt,
@@ -7,6 +7,7 @@ import {
   chatEditPrompt,
   chatQuestionPrompt,
   evidenceQuestionsPrompt,
+  improveBulletsPrompt,
   polishEvidenceAnswerPrompt,
   proposeFromFitPrompt,
   proposeTailoringPrompt
@@ -59,6 +60,10 @@ interface Payload {
   question: { recordId?: string };
   answer: string;
   userMessage?: string;
+  /** The writing helper of the profile editors; `answers` has the ones to its questions. */
+  record?: ImproveBulletsInput['record'];
+  notes?: string;
+  answers?: ImproveBulletsInput['answers'];
 }
 
 const KNOWN_TECHNOLOGIES = [
@@ -168,6 +173,77 @@ function askQuestions({ masterProfile, requirements = [] }: Payload) {
           ]
         : [])
     ]
+  };
+}
+
+const WRITING_QUESTIONS = [
+  {
+    question: 'Quem usava ou recebia o resultado desse trabalho?',
+    why: 'Mostra para quem o seu trabalho fazia diferença.'
+  },
+  {
+    question: 'O que mudou depois que você fez isso?',
+    why: 'Um resultado, mesmo simples, deixa o tópico mais forte.'
+  },
+  {
+    question: 'Com que frequência você fazia isso?',
+    why: 'Ajuda a mostrar o tamanho da responsabilidade.'
+  },
+  {
+    question: 'Que ferramentas ou métodos você usou?',
+    why: 'Mostra como você trabalha.'
+  }
+];
+
+/** "eu fui responsável por organizar…" becomes "Organizar…": the text without its weak start. */
+function strongStart(text: string): string {
+  const start = /^(?:eu\s+)?(?:(?:(?:fui|era|sou)\s+)?(?:[oa]\s+)?respons[áa]vel\s+por\s+)?/i;
+  const rest = text
+    .trim()
+    .replace(start, '')
+    .replace(/[.\s]+$/, '');
+  return `${rest.charAt(0).toLocaleUpperCase('pt-BR')}${rest.slice(1)}`;
+}
+
+/**
+ * Rewrites the first bullets with a fact of the record itself and turns each sentence the
+ * person wrote into a new one, so the guard accepts all of it. With "impressionante" in the
+ * notes it also invents a result, which the guard refuses.
+ */
+function improveBullets({ record, notes = '', answers = [] }: Payload) {
+  if (!record) return {};
+  const place =
+    record.kind === 'experience'
+      ? record.company && `na ${record.company}`
+      : record.name && `no projeto ${record.name}`;
+  const told = [notes, ...answers.map(({ answer }) => answer)]
+    .flatMap((text) => text.split(/(?<=[.!?;])\s+|\n+/))
+    .map((sentence) => strongStart(sentence))
+    .filter((sentence) => sentence.split(/\s+/).length >= 3);
+  const [first] = record.bullets;
+  return {
+    suggestions: [
+      ...record.bullets.slice(0, 2).map(({ key, content }) => ({
+        key,
+        text: `${strongStart(content)}${place && !content.includes(place) ? `, ${place}` : ''}.`,
+        reason: 'Começa pela ação e diz onde foi (modo de teste).'
+      })),
+      ...told.slice(0, 5).map((sentence) => ({
+        text: `${sentence}.`,
+        reason: 'Veio do que você contou (modo de teste).'
+      })),
+      ...(/impressionante/i.test(notes)
+        ? [
+            {
+              text: `${strongStart(first?.content ?? notes)}, com 80% de economia.`,
+              reason: 'Resultado inventado (modo de teste).'
+            }
+          ]
+        : [])
+    ],
+    questions: WRITING_QUESTIONS.filter(
+      ({ question }) => !answers.some((answered) => answered.question === question)
+    ).slice(0, 3)
   };
 }
 
@@ -365,6 +441,7 @@ const STEPS = new Map<string, { name: string; respond: (payload: Payload) => obj
       })
     }
   ],
+  [improveBulletsPrompt, { name: 'improveBullets', respond: improveBullets }],
   [
     proposeTailoringPrompt,
     {
@@ -419,7 +496,7 @@ export function createFakeAi({
       const payload = JSON.parse(body.messages[1]?.content ?? '{}') as Payload;
       log(`[fake-ai] ${step.name} → ${body.model} (${body.reasoning_effort ?? 'off'})`);
 
-      const typed = payload.userMessage ?? payload.jobDescription ?? '';
+      const typed = payload.userMessage ?? payload.jobDescription ?? payload.notes ?? '';
       const pause = typed.includes('/lento') ? slowDelayMs : delayMs;
       await new Promise((resolve) => setTimeout(resolve, pause));
       if (typed.includes('/erro') && !failed.has(typed)) {

@@ -59,6 +59,7 @@ const STEP_LABELS: Readonly<Record<AiStep, string>> = {
   assessFit: 'Diagnóstico',
   askEvidenceQuestions: 'Perguntas de evidência',
   polishEvidenceAnswer: 'Polir resposta',
+  improveBullets: 'Melhorar tópicos do perfil',
   proposeTailoring: 'Rascunho do currículo',
   chatEdit: 'Edição no chat',
   chatQuestion: 'Pergunta no chat'

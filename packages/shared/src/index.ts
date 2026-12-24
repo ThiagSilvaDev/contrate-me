@@ -29,6 +29,7 @@ export * from './schemas/ai-usage.js';
 export * from './schemas/job-analysis.js';
 export * from './schemas/plan.js';
 export * from './schemas/evidence.js';
+export * from './schemas/profile-writing.js';
 export * from './schemas/tracking.js';
 export * from './schemas/application.js';
 export * from './schemas/settings.js';

@@ -139,7 +139,7 @@ export function basePlan(profile: FullProfile): TailoringPlan {
 }
 
 /** Job terms, profile skills and tech stacks, plus their equivalent spellings. */
-function collectKnownTerms(profile: ProjectedProfile, jobKeywords: string[]): string[] {
+export function collectKnownTerms(profile: ProjectedProfile, jobKeywords: string[]): string[] {
   return expandKnownTerms([
     ...jobKeywords,
     ...profile.skillCategories.flatMap(({ skills }) => skills),

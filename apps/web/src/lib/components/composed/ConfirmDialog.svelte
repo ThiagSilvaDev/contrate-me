@@ -14,6 +14,7 @@
   }
 </script>
 
+<!-- Alert dialogs stack above the other dialogs: the question is often about one of them. -->
 <AlertDialog.Root open={isOpen} onOpenChange={handleOpenChange}>
   <AlertDialog.Content
     class="border-border bg-card text-card-foreground max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] gap-0 overflow-auto rounded-2xl border p-0 shadow-xl ring-0 sm:max-w-md"

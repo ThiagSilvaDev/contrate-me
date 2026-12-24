@@ -32,6 +32,7 @@
   } from '../features/profile/state/mappers.js';
   import { profilePath, sectionFromSlug } from '../features/profile/state/section-slugs.js';
   import type { AddModalType, ProfileSectionId } from '../features/profile/state/sections.js';
+  import { trackTypedText } from '../features/profile/writing/state/typed-text.js';
   import { api } from '../lib/api/index.js';
   import { appState } from '../lib/app-state.svelte.js';
   import { confirmDialog } from '../lib/confirm.svelte.js';
@@ -61,9 +62,10 @@
   let editor = $state<ItemEditor | null>(null);
   let initialDraft = $state('');
   let initialBasic = $state('');
+  const helperHasText = trackTypedText();
   const isDirty = () =>
     (editingBasic && JSON.stringify(basicDraft) !== initialBasic) ||
-    (editor !== null && JSON.stringify(editor.draft) !== initialDraft);
+    (editor !== null && (JSON.stringify(editor.draft) !== initialDraft || helperHasText()));
   const discardOptions = {
     title: 'Descartar alterações?',
     message: 'As alterações não salvas serão perdidas.'

@@ -6,7 +6,13 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { inject, vi } from 'vitest';
-import type { ApplicationDetail, FullProfile, ModelChoice, TailoringPlan } from '@vitfolio/shared';
+import type {
+  ApplicationDetail,
+  FullProfile,
+  ImproveBulletsInput,
+  ModelChoice,
+  TailoringPlan
+} from '@vitfolio/shared';
 import { buildApp, type BuildAppOptions } from '../app.js';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { createDatabase, type AppDatabase, type DatabaseHandle } from '../db/client.js';
@@ -243,6 +249,14 @@ export async function createTestApp(
           createdAt: FIXED_TIMESTAMP
         })
       ),
+      improveBullets: vi.fn(async ({ record }: ImproveBulletsInput) => ({
+        suggestions: record.bullets.slice(0, 1).map(({ key }) => ({
+          bulletKey: key,
+          text: 'Construiu APIs com alta disponibilidade.',
+          reason: 'Começa pela ação.'
+        })),
+        questions: [{ question: 'Quem usava as APIs?', why: 'Mostra o alcance.' }]
+      })),
       proposeTailoring: vi.fn(
         async ({ profile }: { profile: FullProfile }): Promise<TailoringPlan> =>
           buildPlan({

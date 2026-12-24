@@ -1,4 +1,5 @@
 import type {
+  BulletSuggestions,
   ChatReference,
   ChatRole,
   DensityPreset,
@@ -6,6 +7,7 @@ import type {
   EvidenceSuggestion,
   FitAssessment,
   FullProfile,
+  ImproveBulletsInput,
   JobAnalysis,
   ModelChoice,
   RequirementFocus,
@@ -108,6 +110,15 @@ export interface AiClient {
     fit: FitAssessment | null,
     model: ModelChoice
   ): Promise<EvidenceSuggestion>;
+  /**
+   * Suggests clearer bullets for one record of the Master Profile, as it is in the editor,
+   * from that record and what the person tells about it. The rest of the profile only says
+   * which terms need a source.
+   */
+  improveBullets(
+    input: ImproveBulletsInput & { profile: FullProfile },
+    model: ModelChoice
+  ): Promise<BulletSuggestions>;
   /** The first draft of the résumé plan. */
   proposeTailoring(input: ProposeTailoringInput, model: ModelChoice): Promise<TailoringPlan>;
   /** Carries out a résumé change asked in the chat: the reply and the patched plan. */

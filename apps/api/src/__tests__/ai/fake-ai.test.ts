@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { applicationStage } from '@vitfolio/shared';
 import type {
   ApplicationSummary,
+  BulletSuggestions,
   ChatCard,
   ChatMessage,
   ChatTurnEvent,
@@ -273,6 +274,47 @@ describe('Fake AI server', () => {
     const edited = cards(messages, 'changes')[0]!;
     expect(edited.changes).toHaveLength(1);
     expect(edited.rejected).toHaveLength(1);
+  });
+
+  it('improves bullets from the draft, the notes and the answers', async () => {
+    const ask = async (input: object) => {
+      const res = await admin.inject({
+        method: 'POST',
+        url: '/api/profile/bullet-suggestions',
+        payload: input
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json<BulletSuggestions>();
+    };
+    const record = {
+      kind: 'experience',
+      company: 'Padaria Sol',
+      bullets: [{ key: 'b1', content: 'Fui responsável por fechar o caixa.' }]
+    };
+    const first = await ask({ record, notes: 'Organizei o estoque com 2 colegas.' });
+    expect(first.suggestions).toMatchObject([
+      { bulletKey: 'b1', text: 'Fechar o caixa, na Padaria Sol.' },
+      { text: 'Organizei o estoque com 2 colegas.' }
+    ]);
+    expect(first.questions).toHaveLength(3);
+    expect(calls).toEqual(['[fake-ai] improveBullets → deepseek-flash (off)']);
+
+    const { question } = first.questions[0]!;
+    const second = await ask({ record, answers: [{ question, answer: 'Os donos da padaria.' }] });
+    expect(second.suggestions.at(-1)!.text).toBe('Os donos da padaria.');
+    expect(second.questions.map((item) => item.question)).not.toContain(question);
+  });
+
+  it('shows how the guard refuses an invented result', async () => {
+    const res = await admin.inject({
+      method: 'POST',
+      url: '/api/profile/bullet-suggestions',
+      payload: { record: { kind: 'project' }, notes: 'Quero algo impressionante sobre o site.' }
+    });
+    expect(res.json<BulletSuggestions>().suggestions).toHaveLength(1);
+    expect(res.body).not.toContain('80%');
+    // The first answer and the retry.
+    expect(calls).toHaveLength(2);
   });
 
   it('fails once with /erro, so a retry works, and always with /invalido', async () => {

@@ -72,6 +72,15 @@
   addLabel="Adicionar outro tópico"
   contentPlaceholder="Realização ou resultado…"
   minBullets={1}
+  writing={{
+    kind: 'experience',
+    role: draft.role,
+    company: draft.company,
+    subtitle: draft.subtitle,
+    startDate: draft.startDate,
+    endDate: draft.endDate,
+    isCurrent: draft.isCurrent
+  }}
   onAdd={() => {
     draft.bullets = [...draft.bullets, { content: '' }];
   }}

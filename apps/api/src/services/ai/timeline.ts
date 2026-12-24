@@ -117,6 +117,22 @@ function todayOf(now: Date): ResumeMonth {
   return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
+/**
+ * How long a record lasted, in months, in each way a person may tell it: with or without its
+ * last month, and in whole years ("Mar 2019 – Dez 2021" is 33 or 34 months, or 2 years).
+ * With only years on both dates, it is the years between them. Empty when the dates do not
+ * settle it: a year against a month, no end, or a current record and no `now`.
+ */
+export function periodMonths(record: DatedRecord, now?: Date): number[] {
+  const start = parseResumeMonth(record.startDate);
+  const end = record.isCurrent ? now && todayOf(now) : parseResumeMonth(record.endDate);
+  if (!start || !end || (start.month === null) !== (end.month === null)) return [];
+  const passed = monthIndex(end) - monthIndex(start);
+  if (passed < 0) return [];
+  const counts = start.month === null ? [passed] : [passed, passed + 1];
+  return [...new Set(counts.flatMap((count) => [count, count - (count % 12)]))].filter(Boolean);
+}
+
 export function profileTimeline(profile: FullProfile, now: Date) {
   const today = todayOf(now);
   const describe = (records: FullProfile['experiences'] | FullProfile['projects']) =>
