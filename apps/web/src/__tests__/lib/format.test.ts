@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  compareText,
   formatDayLongMonth,
   formatDayMonth,
   formatDayMonthTime,
@@ -28,8 +27,7 @@ describe('pt-BR formatting', () => {
     }
   });
 
-  it('formats relative time and compares text the pt-BR way', () => {
+  it('formats relative time the pt-BR way', () => {
     expect(formatRelative(-1, 'day')).toBe('ontem');
-    expect(['Zebra', 'Árvore', 'abelha'].sort(compareText)).toEqual(['abelha', 'Árvore', 'Zebra']);
   });
 });

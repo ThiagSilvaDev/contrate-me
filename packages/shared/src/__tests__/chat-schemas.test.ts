@@ -71,6 +71,15 @@ describe('ChatTurnInputSchema', () => {
   });
 });
 
+describe('ChatTurnInputSchema source', () => {
+  it('takes where the job was found, only from the known list', () => {
+    const start = (source: unknown) => ChatTurnInputSchema.safeParse({ text: 'Vaga', source });
+    expect(start('linkedin').data).toMatchObject({ source: 'linkedin' });
+    expect(start(undefined).success).toBe(true);
+    expect(start('https://linkedin.com').success).toBe(false);
+  });
+});
+
 describe('ChatApplicationTurnInputSchema', () => {
   it.each([
     ['an edit', { text: 'Encurte o resumo', intent: 'edit', turnId: TURN_ID }],
@@ -130,6 +139,11 @@ describe('ChatApplicationTurnInputSchema', () => {
       'evidence outside add_evidence',
       { command: 'generate', evidence: { requirementId: 'r-1', answer: 'Sim' } },
       'Conte a sua experiência com o requisito.'
+    ],
+    [
+      'a source after the application exists',
+      { command: 'generate', source: 'gupy' },
+      'A origem da vaga é alterada no acompanhamento da candidatura.'
     ]
   ])('rejects %s', (_name, input, message) => {
     expect(issues(ChatApplicationTurnInputSchema, input)).toEqual([{ path: '', message }]);

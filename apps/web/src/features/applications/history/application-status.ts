@@ -8,7 +8,7 @@ import {
   type ApplicationTracking,
   type ApplicationTrackingStatus
 } from '@vitfolio/shared';
-import { getMatchPresentation, STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
+import { STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
 import { formatRelative } from '$lib/format.js';
 
 /** One tab per list: three phases plus failures, which sit inside preparation. */
@@ -28,7 +28,6 @@ export interface HistoryStats {
   tracking: number;
   closed: number;
   attention: number;
-  avgMatch: number | null;
 }
 
 /** Failed generations are the only thing in preparation that needs the user's attention. */
@@ -49,10 +48,6 @@ export function getApplicationStatusMeta(
   };
 }
 
-export function getMatchBadgeClass(score: number): string {
-  return getMatchPresentation(score).tone.badge;
-}
-
 /** The tab shown when none was picked: the first list that has applications. */
 export function defaultHistoryTab(
   stats: Pick<HistoryStats, 'preparation' | 'tracking' | 'closed'>
@@ -67,19 +62,13 @@ export function computeHistoryStats(items: readonly ApplicationSummary[]): Histo
   const count = (phase: ReturnType<typeof applicationPhase>) =>
     items.filter((item) => applicationPhase(item) === phase).length;
   const attention = items.filter(needsAttention).length;
-  const scored = items.filter((a) => a.matchScore !== null);
-  const avgMatch =
-    scored.length > 0
-      ? Math.round(scored.reduce((sum, a) => sum + (a.matchScore ?? 0), 0) / scored.length)
-      : null;
 
   return {
     total,
     preparation: count('preparation'),
     tracking: count('tracking'),
     closed: count('closed'),
-    attention,
-    avgMatch
+    attention
   };
 }
 

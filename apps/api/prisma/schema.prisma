@@ -325,6 +325,8 @@ model Application {
   offerAt               String? @map("offer_at")
   outcome               String?
   outcomeAt             String? @map("outcome_at")
+  /// Where the user found the job (`ApplicationSource`); null when they did not say.
+  source                String?
   /// Skills chosen at creation, frozen as `[{ id, name, body }]`.
   instructionSkillsJson String? @map("instruction_skills_json")
   createdAt             String  @map("created_at")

@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
+  import type {
+    ApplicationSource,
+    ApplicationSummary,
+    ApplicationTrackingStatus
+  } from '@vitfolio/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
@@ -104,6 +108,15 @@
       toast.success('Acompanhamento atualizado.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
+    }
+  }
+
+  async function updateSource(id: string, source: ApplicationSource | null) {
+    try {
+      await appState.updateApplicationSource(id, source);
+      toast.success(source ? 'Origem da vaga salva.' : 'Origem da vaga removida.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar a origem da vaga');
     }
   }
 
@@ -291,6 +304,7 @@
             onOpen={(id) => router.navigate(`/applications/${id}`)}
             onDelete={removeItem}
             onTrack={updateTracking}
+            onSource={updateSource}
           />
         {/if}
       </Tabs.Content>

@@ -4,12 +4,14 @@
     normalizeLookupKey,
     requirementQuestion,
     type ApplicationDetail,
+    type ApplicationSource,
     type ChatCommand,
     type RequirementFocus
   } from '@vitfolio/shared';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+  import SourceSelect from '../../applications/SourceSelect.svelte';
   import DeclareEvidenceDialog from '../dialogs/DeclareEvidenceDialog.svelte';
   import FitScoreSummary from './FitScoreSummary.svelte';
   import { FIT_STATUS, hasAnswersOutsideProfile, requirementGroups } from './fit-presentation.js';
@@ -28,6 +30,7 @@
     prioritiesPending: boolean;
     onApplyPriorities: () => void;
     onDeclare: (requirementId: string, answer: string) => void;
+    onSource: (source: ApplicationSource | null) => Promise<void>;
   }
 
   let {
@@ -40,7 +43,8 @@
     onFocus,
     prioritiesPending,
     onApplyPriorities,
-    onDeclare
+    onDeclare,
+    onSource
   }: Props = $props();
 
   const FOCUS_OPTIONS: { value: RequirementFocus; label: string }[] = [
@@ -84,6 +88,7 @@
         Editar vaga
       </Button>
     </div>
+    <SourceSelect value={application.source} onchange={onSource} />
     {#if blockedReason}
       <p class="text-muted-foreground text-xs">{blockedReason}</p>
     {/if}

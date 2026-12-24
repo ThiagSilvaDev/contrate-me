@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   AppliedInstructionSkillSnapshotSchema,
   ApplicationOutcomeSchema,
+  ApplicationSourceSchema,
   DEFAULT_MODEL_CHOICE,
   AiModelSchema,
   EvidenceQuestionSetSchema,
@@ -15,6 +16,7 @@ import type {
   AppliedInstructionSkillSnapshot,
   ApplicationDetail,
   ApplicationOutcome,
+  ApplicationSource,
   FitAssessment,
   ApplicationStatus,
   ApplicationSummary,
@@ -115,6 +117,11 @@ function parseOutcome(value: string | null): ApplicationOutcome | null {
   return parsed.success ? parsed.data : null;
 }
 
+function parseSource(value: string | null): ApplicationSource | null {
+  const parsed = ApplicationSourceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 /** The columns a summary is built from, so the list query skips the large JSON ones. */
 const summarySelect = {
   id: true,
@@ -135,6 +142,7 @@ const summarySelect = {
   offerAt: true,
   outcome: true,
   outcomeAt: true,
+  source: true,
   createdAt: true,
   updatedAt: true
 } as const satisfies Prisma.ApplicationSelect;
@@ -164,6 +172,7 @@ export function toSummary(row: SummaryRow): ApplicationSummary {
       outcome: parseOutcome(row.outcome),
       outcomeAt: row.outcomeAt
     },
+    source: parseSource(row.source),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   };

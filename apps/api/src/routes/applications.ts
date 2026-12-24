@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   AddEvidenceAnswerInputSchema,
+  ApplicationSourceInputSchema,
   ApplicationTrackingInputSchema,
   CreateApplicationInputSchema
 } from '@vitfolio/shared';
@@ -30,6 +31,15 @@ export function registerApplicationRoutes(
       'Situação inválida'
     );
     return service(request).updateTracking(request.params.id, status);
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/applications/:id/source', async (request) => {
+    const { source } = parseBodyOrThrow(
+      ApplicationSourceInputSchema,
+      request.body,
+      'Origem inválida'
+    );
+    return service(request).updateSource(request.params.id, source);
   });
 
   app.get<{ Params: { id: string } }>('/api/applications/:id', async (request) => {

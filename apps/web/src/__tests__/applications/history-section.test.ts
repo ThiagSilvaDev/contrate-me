@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { ApplicationSummary } from '@vitfolio/shared';
 import HistorySection from '../../features/applications/history/HistorySection.svelte';
+import { api } from '../../lib/api/index.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';
 
@@ -30,6 +31,7 @@ function summary(overrides: Partial<ApplicationSummary>): ApplicationSummary {
     hasPdf: true,
     hasDocx: true,
     tracking: NOT_SENT,
+    source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides
@@ -108,6 +110,65 @@ describe('HistorySection', () => {
     button('Limpar busca')?.click();
     flushSync();
     expect(document.body.textContent).toContain('Pessoa Desenvolvedora Back-End');
+  });
+
+  it('sets, shows and clears where a job was found from the status menu', async () => {
+    Element.prototype.getAnimations ??= () => [];
+    Element.prototype.scrollIntoView ??= () => {};
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
+    const save = vi
+      .spyOn(api, 'updateApplicationSource')
+      .mockImplementation(async (_id, source) => ({ source }));
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      flushSync();
+    };
+    const press = async (target: Element, key: string) => {
+      (target as HTMLElement).focus();
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      await settle();
+    };
+    const choose = async (label: string) => {
+      await press(document.querySelector('td [aria-label*="Alterar status"]')!, 'Enter');
+      await press(document.querySelector('[data-slot="dropdown-menu-sub-trigger"]')!, 'ArrowRight');
+      const options = [...document.querySelectorAll('[role="menuitemradio"]')];
+      await press(options.find((item) => item.textContent?.trim() === label)!, 'Enter');
+    };
+    await render('tracking');
+
+    await choose('Indicação');
+    expect(save).toHaveBeenLastCalledWith('app-2', 'referral');
+    expect(document.querySelector('td p')?.textContent?.trim()).toBe('Loja Exemplo · Indicação');
+
+    await choose('Não informar');
+    expect(save).toHaveBeenLastCalledWith('app-2', null);
+    expect(document.querySelector('td p')?.textContent?.trim()).toBe('Loja Exemplo');
+
+    // A failed save keeps what was there, and the same choice can be made again.
+    save.mockRejectedValueOnce(new Error('Sem conexão'));
+    await choose('Gupy');
+    expect(document.querySelector('td p')?.textContent?.trim()).toBe('Loja Exemplo');
+    await choose('Gupy');
+    expect(save.mock.calls.slice(-2)).toEqual([
+      ['app-2', 'gupy'],
+      ['app-2', 'gupy']
+    ]);
+    expect(document.querySelector('td p')?.textContent?.trim()).toBe('Loja Exemplo · Gupy');
+
+    // Nothing else can be chosen until the save ends.
+    let saved!: () => void;
+    save.mockReturnValueOnce(new Promise((resolve) => (saved = () => resolve({ source: null }))));
+    await choose('Não informar');
+    const trigger = document.querySelector<HTMLButtonElement>('td [aria-label*="Alterar status"]')!;
+    expect(trigger.disabled).toBe(true);
+    saved();
+    await settle();
+    expect(trigger.disabled).toBe(false);
   });
 
   it('shows cards instead of the table on a phone', async () => {

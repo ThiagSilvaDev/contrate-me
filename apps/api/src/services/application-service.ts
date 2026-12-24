@@ -6,6 +6,8 @@ import {
   MIN_JOB_TEXT_LENGTH,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
+  type ApplicationSource,
+  type ApplicationSourceInput,
   type ApplicationStatus,
   type ApplicationSummary,
   type ApplicationTracking,
@@ -300,6 +302,21 @@ export class ApplicationService {
     return tracking;
   }
 
+  /**
+   * Where the job was found, or null to clear it. Like tracking, it leaves `updatedAt` alone:
+   * that date says how long a résumé has been waiting.
+   */
+  async updateSource(
+    id: string,
+    source: ApplicationSource | null
+  ): Promise<ApplicationSourceInput> {
+    const updated = await applicationRepo.updateById(this.deps.db, this.deps.userId, id, {
+      source
+    });
+    if (!updated) throw new HttpError(404, APPLICATION_NOT_FOUND_MESSAGE);
+    return { source };
+  }
+
   async getById(id: string): Promise<ApplicationDetail> {
     const detail = await applicationRepo.findDetailById(this.deps.db, this.deps.userId, id);
     if (!detail) {
@@ -341,6 +358,7 @@ export class ApplicationService {
       rawJobText,
       jobAnalysisJson: JSON.stringify(analysis),
       instructionSkillsJson: JSON.stringify(skills),
+      source: input.source ?? null,
       ...modelColumns(model),
       densityPreset: 'normal',
       status: 'analyzed',

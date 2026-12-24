@@ -8,6 +8,7 @@ import {
   type FullProfile,
   type SettingsResponse
 } from '@vitfolio/shared';
+import { setPendingChatStart } from '../../features/chat/state/chat-launch.js';
 import {
   ChatSession,
   RECONNECT_DELAYS_MS,
@@ -321,5 +322,69 @@ describe('ChatSession without a provider key', () => {
     signIn.user = { id: 'u1', email: 'ana@example.com', name: '', role };
     const session = new ChatSession({ routeId: () => null, view });
     expect(session.blockedReason).toContain(message);
+  });
+});
+
+describe('ChatSession job source', () => {
+  it('sends the chosen source with the job, and keeps it when nothing was stored', async () => {
+    setPendingChatStart('Vaga de desenvolvimento', 'gupy');
+    const startChat = vi.spyOn(api, 'startChat').mockRejectedValue(new ApiError('Sem saldo', 402));
+    const session = new ChatSession({ routeId: () => null, view });
+    await session.load(null);
+    await vi.waitFor(() => expect(session.localError?.message).toBe('Sem saldo'));
+    expect(startChat.mock.calls[0]![0]).toMatchObject({
+      text: 'Vaga de desenvolvimento',
+      source: 'gupy'
+    });
+    expect(session.jobSource).toBe('gupy');
+
+    session.jobSource = null;
+    await session.send('job', 'Vaga de desenvolvimento');
+    expect(startChat.mock.calls[1]![0]).not.toHaveProperty('source');
+  });
+
+  it('saves a change on an existing application, and only shows what was saved', async () => {
+    const save = vi
+      .spyOn(api, 'updateApplicationSource')
+      .mockResolvedValueOnce({ source: 'linkedin' })
+      .mockRejectedValueOnce(new Error('Sem conexão'));
+    const failed = vi.spyOn(toast, 'error').mockReturnValue(1);
+    const { session } = await sessionFollowingTurn(async () => {}, [
+      { messages: [question, answer], checkpoints: [] }
+    ]);
+    await session.setSource('linkedin');
+    expect(save).toHaveBeenCalledWith('app', 'linkedin');
+    expect(session.application?.source).toBe('linkedin');
+
+    await session.setSource(null);
+    expect(failed).toHaveBeenCalledWith('Sem conexão');
+    expect(session.application?.source).toBe('linkedin');
+  });
+
+  it('saves quick choices one after the other and keeps the last one', async () => {
+    const answers: (() => void)[] = [];
+    const save = vi
+      .spyOn(api, 'updateApplicationSource')
+      .mockImplementation(
+        (_id, source) => new Promise((resolve) => answers.push(() => resolve({ source })))
+      );
+    const { session } = await sessionFollowingTurn(async () => {}, [
+      { messages: [question, answer], checkpoints: [] }
+    ]);
+    const first = session.setSource('gupy');
+    // Back to what is still saved: not a repeated choice, because the first is on its way.
+    const second = session.setSource(null);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    expect(save.mock.calls).toEqual([['app', 'gupy']]);
+    answers[0]!();
+    await first;
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!();
+    await second;
+    expect(save.mock.calls).toEqual([
+      ['app', 'gupy'],
+      ['app', null]
+    ]);
+    expect(session.application?.source).toBeNull();
   });
 });

@@ -216,6 +216,7 @@
     [data-slot='toggle-group-item'],
     [data-slot='dropdown-menu-item'],
     [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger'],
     [data-slot='sidebar-menu-button'],
     [data-slot='sidebar-menu-sub-button'],
     [data-slot='tabs-trigger'] {

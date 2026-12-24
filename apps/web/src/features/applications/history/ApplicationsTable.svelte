@@ -1,6 +1,10 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/svelte';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
+  import type {
+    ApplicationSource,
+    ApplicationSummary,
+    ApplicationTrackingStatus
+  } from '@vitfolio/shared';
   import * as Select from '$lib/components/ui/select/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
@@ -19,10 +23,11 @@
     items: readonly ApplicationSummary[];
     onOpen: (id: string) => void;
     onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
+    onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, caption, items, onOpen, onTrack, onDelete }: Props = $props();
+  let { variant, caption, items, onOpen, onTrack, onSource, onDelete }: Props = $props();
 
   const isMobile = new IsMobile();
 
@@ -110,7 +115,7 @@
   {/if}
   <ul class="panel divide-border divide-y" aria-label={caption}>
     {#each sortedItems as item (item.id)}
-      <ApplicationCard {item} {variant} {onOpen} {onTrack} {onDelete} />
+      <ApplicationCard {item} {variant} {onOpen} {onTrack} {onSource} {onDelete} />
     {/each}
   </ul>
 {:else}
@@ -151,7 +156,7 @@
       </Table.Header>
       <Table.Body>
         {#each sortedItems as item (item.id)}
-          <ApplicationRow {item} {variant} {onOpen} {onTrack} {onDelete} />
+          <ApplicationRow {item} {variant} {onOpen} {onTrack} {onSource} {onDelete} />
         {/each}
       </Table.Body>
     </Table.Root>

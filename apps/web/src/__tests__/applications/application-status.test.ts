@@ -5,7 +5,6 @@ import {
   defaultHistoryTab,
   filterApplications,
   formatRelativeTime,
-  getMatchBadgeClass,
   sortApplications,
   statusMenuModel,
   trackingChangeLoss
@@ -43,6 +42,7 @@ function createSummary(
     status,
     hasPdf: status === 'generated',
     tracking: trackingOf({ submittedAt: null, respondedAt: null, interviewAt: null }),
+    source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides
@@ -78,24 +78,21 @@ describe('application-status helpers', () => {
     })
   ];
 
-  it('computes history stats and rounds average match score across scored entries only', () => {
+  it('counts applications by phase and the ones that need attention', () => {
     expect(computeHistoryStats([])).toEqual({
       total: 0,
       preparation: 0,
       tracking: 0,
       closed: 0,
-      attention: 0,
-      avgMatch: null
+      attention: 0
     });
 
-    // (92 + 75 + 55) / 3 = 74
     expect(computeHistoryStats(sampleItems)).toEqual({
       total: 5,
       preparation: 5,
       tracking: 0,
       closed: 0,
-      attention: 1,
-      avgMatch: 74
+      attention: 1
     });
   });
 
@@ -200,13 +197,6 @@ describe('application-status helpers', () => {
       'Entrevista',
       'Recusada'
     ]);
-  });
-
-  it('selects match badge classes for score boundaries', () => {
-    expect(getMatchBadgeClass(80)).toContain('text-success');
-    expect(getMatchBadgeClass(79)).toContain('text-primary');
-    expect(getMatchBadgeClass(60)).toContain('text-primary');
-    expect(getMatchBadgeClass(59)).toContain('text-warning');
   });
 });
 

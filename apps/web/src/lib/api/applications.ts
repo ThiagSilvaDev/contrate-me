@@ -1,10 +1,12 @@
 import {
+  ApplicationAnalyticsSchema,
   ApplicationDetailSchema,
+  ApplicationSourceInputSchema,
   ApplicationSummaryListSchema,
   EvidenceAnswerAddedResultSchema,
   OkResponseSchema,
   type AddEvidenceAnswerInput,
-  type ApplicationAnalytics,
+  type ApplicationSource,
   type ApplicationTracking,
   type ApplicationTrackingStatus,
   type ModelChoice
@@ -36,11 +38,19 @@ export const applicationsApi = {
   getPdfDownloadUrl,
 
   listApplications: () => request('/api/applications', undefined, ApplicationSummaryListSchema),
-  getApplicationAnalytics: () => request<ApplicationAnalytics>('/api/applications/analytics'),
+  getApplicationAnalytics: () =>
+    request('/api/applications/analytics', undefined, ApplicationAnalyticsSchema),
   updateApplicationTracking: (id: string, status: ApplicationTrackingStatus) =>
     patchJson<ApplicationTracking>(`/api/applications/${encodeURIComponent(id)}/tracking`, {
       status
     }),
+  /** Where the job was found; null clears it. */
+  updateApplicationSource: (id: string, source: ApplicationSource | null) =>
+    patchJson(
+      `/api/applications/${encodeURIComponent(id)}/source`,
+      { source },
+      ApplicationSourceInputSchema
+    ),
   getApplication: (id: string) =>
     request(`/api/applications/${id}`, undefined, ApplicationDetailSchema),
   deleteApplication: (id: string) =>

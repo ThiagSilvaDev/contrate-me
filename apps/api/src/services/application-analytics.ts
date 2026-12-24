@@ -31,6 +31,21 @@ const SENIORITY_LABELS: Record<string, string> = {
 
 const EVIDENCE_RANK = { missing: 0, partial: 1, supported: 2 };
 
+/** The most common gaps are the useful ones; the tail only makes the response bigger. */
+const MAX_GAPS = 50;
+
+type RequirementGap = ApplicationAnalytics['requirements'][number];
+
+/** Gaps that repeat first, then the ones more jobs ask for as must-haves, then the most common. */
+function byImportance(a: RequirementGap, b: RequirementGap): number {
+  return (
+    Number(b.gaps > 1) - Number(a.gaps > 1) ||
+    b.required - a.required ||
+    b.gaps - a.gaps ||
+    a.label.localeCompare(b.label, 'pt-BR')
+  );
+}
+
 function distinctRequirements(assessments: RequirementAssessment[]) {
   const byText = new Map<string, RequirementAssessment>();
   for (const item of assessments) {
@@ -54,7 +69,7 @@ export async function applicationAnalytics(
   db: AppDatabase,
   userId: string
 ): Promise<ApplicationAnalytics> {
-  const requirements = new Map<string, ApplicationAnalytics['requirements'][number]>();
+  const requirements = new Map<string, RequirementGap>();
   const seniorities = new Map<string, { label: string; scored: number; total: number }>();
   let assessedApplications = 0;
 
@@ -82,18 +97,15 @@ export async function applicationAnalytics(
     if (distinct.size > 0) assessedApplications++;
 
     for (const [key, item] of distinct) {
+      if (item.status === 'supported') continue;
       const group = requirements.get(key) ?? {
         label: item.text.trim(),
-        evaluated: 0,
+        gaps: 0,
         required: 0,
-        missing: 0,
         partial: 0
       };
-      group.evaluated++;
-      if (item.priority === 'required') {
-        group.required++;
-        if (item.status === 'missing') group.missing++;
-      }
+      group.gaps++;
+      if (item.priority === 'required') group.required++;
       if (item.status === 'partial') group.partial++;
       requirements.set(key, group);
     }
@@ -102,7 +114,7 @@ export async function applicationAnalytics(
   return {
     applications: await listSummaries(db, userId),
     assessedApplications,
-    requirements: [...requirements.values()].filter(({ missing, partial }) => missing || partial),
+    requirements: [...requirements.values()].sort(byImportance).slice(0, MAX_GAPS),
     seniorities: [...seniorities.values()]
       .map(({ label, scored, total }) => ({ label, scored, average: Math.round(total / scored) }))
       .sort((a, b) => b.scored - a.scored || a.label.localeCompare(b.label, 'pt-BR'))

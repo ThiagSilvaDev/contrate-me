@@ -35,6 +35,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **Monthly AI Budget**          | Optional monthly spend cap in USD for the whole app (`monthlyBudgetUsd`), set by an admin and evaluated against estimated spend in the current UTC calendar month. Warns at 80% and blocks new calls at 100%.                 |
 | **User Limit**                 | Monthly AI spend cap in USD of one user: the default (`defaultUserLimitUsd`), an amount of their own, or none. Behaves like the Monthly AI Budget.                                                                            |
 | **User**                       | Someone who signed in at least once. Owns one Master Profile and everything made from it.                                                                                                                                     |
+| **Job Source**                 | Optional label for where the user found the job (§4.11).                                                                                                                                                                      |
 | **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`. Cancelling a pending one deletes it.                                                      |
 | **Admin / Member**             | The two roles. An admin also manages invites, limits and the app budget.                                                                                                                                                      |
 
@@ -141,6 +142,7 @@ An **Application** is one attempt to apply to one job. It aggregates, as JSON co
 | `docxPath`, `pdfPath`, `pageCount`                      | Document export                            | disk / ints / text    |
 | `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                   | enums                 |
 | `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)   | `[{id, name, body}]`  |
+| `source`                                                | user, optional (§4.11)                     | enum / null           |
 
 ### 2.3 Tailoring Plan
 
@@ -368,6 +370,31 @@ The materialized content includes edits made for this application. A successful 
 - **Admins** manage invites, roles, limits and the app budget, and see each person's account name, last access and month spend. They cannot read other people's profiles or applications in the app. Nobody can remove or demote themselves, nor the `ADMIN_EMAIL` account.
 - **Ownership**: profile, applications (with their chat, versions and files), instruction skills, preferences and AI usage belong to one user. For anyone else they do not exist: reads and changes answer 404.
 
+### 4.11 Job source and search metrics
+
+**Source** (`source`, nullable): `linkedin`, `gupy`, `indeed`, `infojobs`, `catho`, `company_site`, `referral`, `recruiter` or `other`. The user may choose it when starting an application and set, change or clear it later from the status menu. It is only a label: nothing is ever fetched from it, and changing it does not change `updatedAt`.
+
+**Rules for every number**:
+
+- A **reply** is `respondedAt` or, without it, `outcomeAt` of a rejection (`replyAt`). `no_response` and `withdrawn` are not replies. It is derived when read; the stored dates stay as the user registered them.
+- Only sent applications (`submittedAt`) enter a denominator, and each one counts in every stage it ever reached, even if it was rejected later.
+- Counts are always shown. A percentage needs at least 10 applications in its denominator (`MIN_RATE_SAMPLE`).
+- A period is the last 30 or 90 local days by send date, today included, or everything.
+- The dates are when the user registered each step, so the UI says "registrado" where that matters. A wait is shown in local calendar days: something from last night is one day old.
+
+| Metric                | Definition                                                                                                                                                                                           | Where                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Next actions          | In this order, longest wait first within each: interview registered at least 1 full day ago, résumé generated but not sent, sent more than 7 days ago without a reply, draft to review, job to draft | Início                       |
+| Sent / waiting        | Sent in the period / of those, without a reply and not closed                                                                                                                                        | Início (30 days), Desempenho |
+| Replies, interviews   | Applications that got a reply / reached an interview, over those sent in the period                                                                                                                  | Início (30 days), Desempenho |
+| Offers                | Applications sent in the period that reached an offer                                                                                                                                                | Desempenho                   |
+| Stage conversion      | Interviews over replies, offers over interviews                                                                                                                                                      | Desempenho                   |
+| Time to first reply   | Median days from send to reply. Skips pairs with the same instant (a move straight to a later stage fills both) and needs 3 valid ones                                                               | Desempenho                   |
+| Trend                 | Difference in percentage points from the previous period of the same length, only when both have at least 10 sent applications                                                                       | Desempenho                   |
+| Results by source     | Sent, replies and interviews per source, applications without one last                                                                                                                               | Desempenho                   |
+| Recurring gaps        | Assessed jobs, of any date, where a requirement is `missing` or `partial`, over all assessed jobs. Repeated ones first, then those most often required                                               | Desempenho                   |
+| Replies by match tier | Replies over sent applications with a score, of any date, per tier (§4.2). It shows what happened and claims no cause                                                                                | Desempenho                   |
+
 ---
 
 ## 5. Resume Sections
@@ -410,6 +437,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | AI usage contracts & queries          | `packages/shared/src/schemas/ai-usage.ts`                                              |
 | Non-blocking AI call persistence      | `apps/api/src/services/ai-usage-recorder.ts`                                           |
 | Monthly AI caps (user and app)        | `apps/api/src/services/ai/budget-guard.ts`                                             |
+| Search metrics and next actions       | `packages/shared/src/domain/application-metrics.ts`                                    |
 | Session, admin and same-origin checks | `apps/api/src/routes/access-guard.ts`                                                  |
 | Invite required to sign in            | `databaseHooks` in `apps/api/src/services/auth-service.ts`                             |
 | Ownership of every record             | `userId` filters in `apps/api/src/repositories/*`; `isolation.routes.test.ts`          |

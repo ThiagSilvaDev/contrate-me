@@ -94,7 +94,7 @@ describe('applicationAnalytics', () => {
     ]);
   });
 
-  it('counts each requirement once per application, keeping its strongest version', async () => {
+  it('counts each gap once per application, keeping the strongest version', async () => {
     await add({
       matchScore: 70,
       fit: [
@@ -120,11 +120,40 @@ describe('applicationAnalytics', () => {
     const analytics = await applicationAnalytics(handle.db, handle.userId);
     expect(analytics.assessedApplications).toBe(2);
     // Fully supported requirements are left out; labels come from the first application.
-    expect([...analytics.requirements].sort((a, b) => a.label.localeCompare(b.label))).toEqual([
-      { label: 'Docker', evaluated: 2, required: 2, missing: 1, partial: 1 },
-      { label: 'Inglês', evaluated: 2, required: 1, missing: 1, partial: 1 },
-      { label: 'Kubernetes', evaluated: 1, required: 1, missing: 0, partial: 1 }
+    expect(analytics.requirements).toEqual([
+      { label: 'Docker', gaps: 2, required: 2, partial: 1 },
+      { label: 'Inglês', gaps: 2, required: 1, partial: 1 },
+      { label: 'Kubernetes', gaps: 1, required: 1, partial: 1 }
     ]);
+  });
+
+  it('counts only the jobs where a requirement is a gap, must-haves first', async () => {
+    const fit = (...items: [string, Priority, Status][]) =>
+      add({ fit: items.map((item) => requirement(...item)) });
+    await fit(['Scrum', 'preferred', 'missing'], ['Kafka', 'required', 'missing']);
+    await fit(['Scrum', 'preferred', 'missing'], ['Kafka', 'required', 'supported']);
+    await fit(['Scrum', 'preferred', 'partial'], ['Kafka', 'preferred', 'missing']);
+    await fit(['Go', 'required', 'missing'], ['Kafka', 'required', 'supported']);
+
+    const analytics = await applicationAnalytics(handle.db, handle.userId);
+    expect(analytics.assessedApplications).toBe(4);
+    // Kafka repeats as a gap and is a must-have; Go is a must-have seen only once.
+    expect(analytics.requirements).toEqual([
+      { label: 'Kafka', gaps: 2, required: 1, partial: 0 },
+      { label: 'Scrum', gaps: 3, required: 0, partial: 1 },
+      { label: 'Go', gaps: 1, required: 1, partial: 0 }
+    ]);
+  });
+
+  it('sends only the most important gaps', async () => {
+    await add({
+      fit: Array.from({ length: 60 }, (_, index) =>
+        requirement(`Requisito ${index}`, index === 59 ? 'required' : 'preferred', 'missing')
+      )
+    });
+    const { requirements } = await applicationAnalytics(handle.db, handle.userId);
+    expect(requirements).toHaveLength(50);
+    expect(requirements[0]!.label).toBe('Requisito 59');
   });
 
   it('prefers the stored diagnosis over the plan copy and falls back to the plan', async () => {
@@ -138,8 +167,8 @@ describe('applicationAnalytics', () => {
     const analytics = await applicationAnalytics(handle.db, handle.userId);
     expect(analytics.assessedApplications).toBe(2);
     expect(analytics.requirements).toEqual([
-      { label: 'Go', evaluated: 1, required: 1, missing: 1, partial: 0 },
-      { label: 'Rust', evaluated: 1, required: 1, missing: 0, partial: 1 }
+      { label: 'Go', gaps: 1, required: 1, partial: 0 },
+      { label: 'Rust', gaps: 1, required: 1, partial: 1 }
     ]);
   });
 

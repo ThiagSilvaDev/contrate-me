@@ -5,6 +5,7 @@ import {
   PROVIDER_LABELS,
   undoneChanges,
   type ApplicationDetail,
+  type ApplicationSource,
   type ApplicationTrackingStatus,
   type ApplicationUsageSummary,
   type ChatCheckpoint,
@@ -124,6 +125,8 @@ export class ChatSession {
 
   model = $state<ModelChoice>(DEFAULT_MODEL_CHOICE);
   drafts = $state<TextDrafts>(emptyDrafts());
+  /** Where the job of a new chat was found, sent with its text. */
+  jobSource = $state<ApplicationSource | null>(null);
   /** What was typed about a résumé passage, by item. */
   passageDrafts = $state<Record<string, Record<ChatIntent, string>>>({});
   /** The text field open over the actions, if any. */
@@ -288,7 +291,9 @@ export class ChatSession {
     const typed = $state.snapshot({
       texts: this.drafts,
       answers: this.answerDrafts,
-      passages: this.passageDrafts
+      passages: this.passageDrafts,
+      // It belongs to the job text: alone, it would be proposed for the next job.
+      source: this.loadedId === null && this.drafts.job.trim() ? this.jobSource : null
     });
     if (!this.loading && !this.loadError) saveDrafts(this.loadedId, typed);
   }
@@ -312,6 +317,7 @@ export class ChatSession {
     this.messages = [];
     this.checkpoints = [];
     this.drafts = emptyDrafts();
+    this.jobSource = null;
     this.openIntent = null;
     this.answerDrafts = {};
     this.passageDrafts = {};
@@ -364,6 +370,7 @@ export class ChatSession {
         this.drafts = { ...emptyDrafts(), ...typed.texts };
         this.answerDrafts = typed.answers;
         this.passageDrafts = typed.passages;
+        this.jobSource = typed.source ?? null;
       }
     } catch (err) {
       failed = err instanceof Error ? err.message : 'Erro ao carregar a candidatura.';
@@ -378,16 +385,18 @@ export class ChatSession {
       void this.followTurn(activeTurnId);
     } else if (!id) {
       const pending = takePendingChatStart();
+      if (pending) this.jobSource = pending.source;
       if (start?.applicationId && !pending) {
         void router.navigate(`/applications/${encodeURIComponent(start.applicationId)}`, true);
       } else if (start && !pending) {
         this.pendingText = start.text;
+        this.jobSource = start.source ?? null;
         rememberRunningStart(start);
         void this.followTurn(start.turnId, start.text);
       } else if (pending && !this.blockedReason) {
-        void this.send('job', pending);
+        void this.send('job', pending.text);
       } else {
-        if (pending) this.drafts.job = pending;
+        if (pending) this.drafts.job = pending.text;
         await tick();
         this.#view.focusComposer();
       }
@@ -516,7 +525,9 @@ export class ChatSession {
     const turnId = crypto.randomUUID();
     const id = this.loadedId;
     const body = { ...payload, turnId };
-    if (!id) rememberRunningStart({ turnId, text: payload.text ?? '' });
+    if (!id) {
+      rememberRunningStart({ turnId, text: payload.text ?? '', source: payload.source ?? null });
+    }
     return this.#trackTurn(turnId, payload, (onEvent, signal) =>
       id ? api.sendChat(id, body, onEvent, signal) : api.startChat(body, onEvent, signal)
     );
@@ -716,7 +727,11 @@ export class ChatSession {
     if (mode === 'job') {
       this.pendingText = text;
       await this.#view.scrollToBottom();
-      await this.runTurn({ text, ...this.model });
+      await this.runTurn({
+        text,
+        ...(this.jobSource ? { source: this.jobSource } : {}),
+        ...this.model
+      });
       await tick();
       if (document.activeElement !== document.body) return;
       if (this.loadedId) this.#view.focusAction();
@@ -1050,6 +1065,19 @@ export class ChatSession {
       toast.success('Acompanhamento atualizado.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
+    }
+  }
+
+  /** Where the job was found. It stays editable while the AI works: no turn depends on it. */
+  async setSource(source: ApplicationSource | null) {
+    const target = this.application;
+    if (!target) return;
+    try {
+      await appState.updateApplicationSource(target.id, source);
+      if (this.application?.id === target.id) this.application = { ...this.application, source };
+      toast.success(source ? 'Origem da vaga salva.' : 'Origem da vaga removida.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar a origem da vaga');
     }
   }
 

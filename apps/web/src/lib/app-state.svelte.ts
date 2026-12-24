@@ -1,6 +1,7 @@
 import {
   modelProviders,
   type AiProvider,
+  type ApplicationSource,
   type ApplicationSummary,
   type ApplicationTracking,
   type ApplicationTrackingStatus,
@@ -41,6 +42,8 @@ class AppStateStore {
   private healthRequest: Promise<HealthResponse> | null = null;
 
   private applicationsRequest: Promise<void> | null = null;
+  /** The latest save of each job's source still under way, by application. */
+  private readonly sourceSaves = new Map<string, Promise<void>>();
 
   loadApplications(refresh = false): Promise<void> {
     if (!refresh && this.applicationsRequest) return this.applicationsRequest;
@@ -65,6 +68,28 @@ class AppStateStore {
     this.applicationsRequest = null;
     this.applications = this.applications.map((item) =>
       item.id === id ? { ...item, tracking } : item
+    );
+  }
+
+  /**
+   * Saves of the same application go one after the other, from whichever control they come,
+   * so the last choice is the one that stays.
+   */
+  async updateApplicationSource(id: string, source: ApplicationSource | null): Promise<void> {
+    const previous = this.sourceSaves.get(id);
+    const save = (async () => {
+      await previous?.catch(() => {});
+      await api.updateApplicationSource(id, source);
+    })();
+    this.sourceSaves.set(id, save);
+    try {
+      await save;
+    } finally {
+      if (this.sourceSaves.get(id) === save) this.sourceSaves.delete(id);
+    }
+    this.applicationsRequest = null;
+    this.applications = this.applications.map((item) =>
+      item.id === id ? { ...item, source } : item
     );
   }
 

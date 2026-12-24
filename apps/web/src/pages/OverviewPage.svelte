@@ -7,15 +7,34 @@
     Eye,
     MessageCircle,
     PencilLine,
-    Send
+    Send,
+    Users
   } from '@lucide/svelte';
-  import { MIN_JOB_TEXT_LENGTH, type ApplicationSummary } from '@vitfolio/shared';
+  import {
+    MIN_JOB_TEXT_LENGTH,
+    nextActions,
+    searchResults,
+    type ApplicationSource,
+    type ApplicationSummary,
+    type NextActionKind
+  } from '@vitfolio/shared';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
+  import HelpTip from '$lib/components/composed/HelpTip.svelte';
+  import {
+    countText,
+    METRIC_HELP,
+    percentText
+  } from '../features/analytics/metrics-presentation.js';
+  import {
+    followUpText,
+    NEXT_ACTION_LABEL,
+    waitingText
+  } from '../features/applications/history/next-actions.js';
+  import SourceSelect from '../features/applications/SourceSelect.svelte';
   import { setPendingChatStart } from '../features/chat/state/chat-launch.js';
-  import { formatRelativeTime } from '../features/applications/history/application-status.js';
-  import { monthlyOutcomes, nextActions } from '../features/applications/history/next-actions.js';
   import { appState } from '$lib/app-state.svelte.js';
+  import { formatNumber } from '$lib/format.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
@@ -28,6 +47,7 @@
   let busyIds = $state<string[]>([]);
   let followUpOpen = $state(false);
   let quickStart = $state('');
+  let quickStartSource = $state<ApplicationSource | null>(null);
   let quickStartError = $state('');
   let quickStartField = $state<HTMLTextAreaElement | null>(null);
   let queueExpanded = $state(false);
@@ -35,19 +55,33 @@
   let followUpPath = $state('');
   let followUpJobUrl = $state<string | null>(null);
 
-  type NextAction = ReturnType<typeof nextActions>[number]['action'];
-
-  /** How many actions show before "Mostrar mais", so the month's summary stays in sight. */
+  /** How many actions show before "Mostrar mais", so the rest of the page stays in sight. */
   const QUEUE_PREVIEW = 5;
 
-  const queue = $derived(
-    nextActions(appState.applications).flatMap(({ action, label, items }) =>
-      items.map((item) => ({ action, label, item }))
-    )
-  );
+  const queue = $derived(nextActions(appState.applications, new Date()));
   const visibleQueue = $derived(queueExpanded ? queue : queue.slice(0, QUEUE_PREVIEW));
   const hiddenCount = $derived(queue.length - visibleQueue.length);
-  const results = $derived(monthlyOutcomes(appState.applications));
+  const results = $derived(searchResults(appState.applications, 30, new Date()));
+  const summary = $derived([
+    {
+      label: 'Respostas',
+      value: countText(results.replies),
+      percent: percentText(results.replies),
+      help: METRIC_HELP.replies
+    },
+    {
+      label: 'Entrevistas',
+      value: countText(results.interviews),
+      percent: percentText(results.interviews),
+      help: METRIC_HELP.interviews
+    },
+    {
+      label: 'Aguardando',
+      value: formatNumber(results.waiting),
+      percent: null,
+      help: METRIC_HELP.waiting
+    }
+  ]);
   const onboarding = $derived([
     {
       label: 'Preencha seu perfil',
@@ -90,19 +124,19 @@
       quickStartField?.focus();
       return;
     }
-    setPendingChatStart(quickStart);
+    setPendingChatStart(quickStart, quickStartSource);
     void router.navigate('/applications/new');
   }
 
-  async function runAction(item: ApplicationSummary, action: NextAction) {
+  async function runAction(item: ApplicationSummary, action: NextActionKind) {
     const path = applicationPath(item);
     // The chat writes the draft, so the change card and its undo exist from the first version.
     if (action === 'review' || action === 'generate') {
       await router.navigate(path);
       return;
     }
-    if (action === 'follow-up') {
-      followUpMessage = `Olá! Enviei minha candidatura para a vaga de ${item.jobTitle} e gostaria de saber se há novidades sobre o processo seletivo. Continuo com interesse na oportunidade e fico à disposição para conversar. Obrigado pela atenção!`;
+    if (action === 'follow-up' || action === 'interview-follow-up') {
+      followUpMessage = followUpText(action, item.jobTitle);
       followUpPath = path;
       followUpJobUrl = item.jobUrl && /^https?:\/\//i.test(item.jobUrl) ? item.jobUrl : null;
       followUpOpen = true;
@@ -129,7 +163,8 @@
     }
   }
 
-  const ACTION_ICON: Record<NextAction, typeof Eye> = {
+  const ACTION_ICON: Record<NextActionKind, typeof Eye> = {
+    'interview-follow-up': Users,
     review: Eye,
     generate: PencilLine,
     submit: Send,
@@ -204,45 +239,14 @@
     title="Início"
     description={isNewcomer
       ? 'Conte sua experiência uma vez e adapte o currículo a cada vaga.'
-      : 'Cole uma vaga para adaptar seu currículo ou avance nas candidaturas em andamento.'}
+      : 'Veja o que precisa de você agora ou cole uma vaga para adaptar seu currículo.'}
   />
 
-  <!-- The AI has nothing to work with until the profile exists, so its steps come first. -->
+  <!-- What to do now comes first: the queue, or the first steps before there is one. The AI has
+       nothing to work with until the profile exists. -->
   {#if isNewcomer}
     {@render firstSteps()}
-  {/if}
-
-  <form class="panel space-y-3 p-5" aria-label="Nova candidatura" novalidate onsubmit={startChat}>
-    <label for="quick-start" class="section-title block">Nova candidatura</label>
-    <Textarea
-      id="quick-start"
-      bind:ref={quickStartField}
-      bind:value={quickStart}
-      rows={3}
-      autosize
-      placeholder="Cole o texto da vaga"
-      class="bg-card max-h-60 text-base md:text-sm"
-      aria-invalid={quickStartError ? true : undefined}
-      aria-describedby={quickStartError ? 'quick-start-error' : 'quick-start-hint'}
-      oninput={() => (quickStartError = '')}
-    />
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      {#if quickStartError}
-        <p id="quick-start-error" role="alert" class="text-danger min-w-0 flex-1 text-sm">
-          {quickStartError}
-        </p>
-      {:else}
-        <p id="quick-start-hint" class="text-muted-foreground min-w-0 flex-1 basis-56 text-xs">
-          A IA compara a vaga com o seu Perfil mestre e prepara um rascunho para você revisar.
-        </p>
-      {/if}
-      <Button type="submit" variant={isNewcomer ? 'outline' : 'default'} size="lg" class="px-4">
-        Começar conversa
-      </Button>
-    </div>
-  </form>
-
-  {#if loading && !appState.applications.length}
+  {:else if loading && !appState.applications.length}
     <div aria-busy="true">
       <p role="status" class="sr-only">Carregando candidaturas…</p>
       <div class="panel divide-border divide-y" aria-hidden="true">
@@ -270,11 +274,13 @@
             {queue.length}<span class="sr-only">{queue.length === 1 ? ' ação' : ' ações'}</span>
           </span>
         {/if}
+        <HelpTip label="Próximas ações" text={METRIC_HELP.nextActions} />
       </div>
       {#if queue.length}
         <ul class="divide-border border-border divide-y border-t">
-          {#each visibleQueue as { action, label, item } (item.id)}
-            {@const Icon = ACTION_ICON[action]}
+          {#each visibleQueue as action (action.item.id)}
+            {@const { kind, item } = action}
+            {@const Icon = ACTION_ICON[kind]}
             <li class="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4">
               <div class="flex min-w-0 flex-1 items-center gap-3">
                 <span
@@ -295,14 +301,10 @@
                   >
                     {item.jobTitle}
                   </a>
-                  <p class="text-muted-foreground mt-0.5 truncate text-xs">
+                  <p class="text-muted-foreground mt-0.5 text-xs wrap-break-word">
                     {#if item.companyName}{item.companyName} ·
                     {/if}
-                    {#if action === 'follow-up' && item.tracking.submittedAt}
-                      Enviada {formatRelativeTime(item.tracking.submittedAt)}
-                    {:else}
-                      Atualizada {formatRelativeTime(item.updatedAt)}
-                    {/if}
+                    {waitingText(action)}
                   </p>
                 </div>
               </div>
@@ -311,9 +313,9 @@
                 size="sm"
                 class="sm:min-w-40"
                 disabled={busyIds.includes(item.id)}
-                onclick={() => runAction(item, action)}
+                onclick={() => runAction(item, kind)}
               >
-                {busyIds.includes(item.id) ? 'Processando…' : label}
+                {busyIds.includes(item.id) ? 'Processando…' : NEXT_ACTION_LABEL[kind]}
                 <span class="sr-only">: {item.jobTitle}</span>
               </Button>
             </li>
@@ -333,10 +335,50 @@
         </p>
       {/if}
     </section>
+  {/if}
 
-    <section aria-labelledby="month-summary" class="panel p-5">
+  <form class="panel space-y-3 p-5" aria-label="Nova candidatura" novalidate onsubmit={startChat}>
+    <label for="quick-start" class="section-title block">Nova candidatura</label>
+    <Textarea
+      id="quick-start"
+      bind:ref={quickStartField}
+      bind:value={quickStart}
+      rows={3}
+      autosize
+      placeholder="Cole o texto da vaga"
+      class="bg-card max-h-60 text-base md:text-sm"
+      aria-invalid={quickStartError ? true : undefined}
+      aria-describedby={quickStartError ? 'quick-start-error' : 'quick-start-hint'}
+      oninput={() => (quickStartError = '')}
+    />
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      {#if quickStartError}
+        <p id="quick-start-error" role="alert" class="text-danger min-w-0 flex-1 text-sm">
+          {quickStartError}
+        </p>
+      {:else}
+        <p id="quick-start-hint" class="text-muted-foreground min-w-0 flex-1 basis-56 text-xs">
+          A IA compara a vaga com o seu Perfil mestre e prepara um rascunho para você revisar.
+        </p>
+      {/if}
+      <div class="flex flex-wrap items-center gap-2">
+        <SourceSelect
+          value={quickStartSource}
+          onchange={(source) => {
+            quickStartSource = source;
+          }}
+        />
+        <Button type="submit" variant={isNewcomer ? 'outline' : 'default'} size="lg" class="px-4">
+          Começar conversa
+        </Button>
+      </div>
+    </div>
+  </form>
+
+  {#if appState.applications.length && !loadFailed}
+    <section aria-labelledby="recent-results" class="panel p-5">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
-        <h2 id="month-summary" class="section-title">Resumo do mês</h2>
+        <h2 id="recent-results" class="section-title">Últimos 30 dias</h2>
         <Button
           variant="link"
           size="sm"
@@ -347,18 +389,36 @@
           <ArrowRight class="size-4" aria-hidden="true" />
         </Button>
       </div>
-      <dl class="divide-border grid grid-cols-3 divide-x">
-        {#each [{ label: 'Enviadas', value: results.submitted }, { label: 'Entrevistas', value: results.interviews }, { label: 'Conversão em entrevista', value: results.interviewRate === null ? '—' : `${results.interviewRate}%` }] as metric (metric.label)}
-          <div class="flex flex-col justify-between px-3 first:pl-0 last:pr-0 sm:px-5">
-            <dt class="text-muted-foreground text-xs font-medium">{metric.label}</dt>
-            <dd
-              class="font-display text-foreground mt-1 text-2xl font-bold tracking-tight sm:text-3xl"
+      {#if results.sent}
+        <!-- One row each on a phone: three columns have no room for the 40px help buttons. -->
+        <dl class="divide-border grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {#each summary as metric (metric.label)}
+            <div
+              class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 sm:flex-col sm:items-stretch sm:px-5 sm:py-0 sm:first:pl-0 sm:last:pr-0"
             >
-              {metric.value}
-            </dd>
-          </div>
-        {/each}
-      </dl>
+              <dt class="text-muted-foreground flex items-center gap-0.5 text-xs font-medium">
+                {metric.label}
+                <HelpTip label={metric.label} text={metric.help} />
+              </dt>
+              <dd class="shrink-0 sm:mt-1">
+                <span
+                  class="font-display text-foreground text-xl font-bold tracking-tight sm:text-2xl"
+                >
+                  {metric.value}
+                </span>
+                {#if metric.percent}
+                  <span class="text-muted-foreground text-xs tabular-nums">{metric.percent}</span>
+                {/if}
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      {:else}
+        <p class="text-muted-foreground text-sm">
+          Nenhum envio registrado neste período. Ao marcar uma candidatura como enviada, as
+          respostas aparecem aqui.
+        </p>
+      {/if}
     </section>
   {/if}
 

@@ -1,4 +1,4 @@
-import type { ChatIntent } from '@vitfolio/shared';
+import type { ApplicationSource, ChatIntent } from '@vitfolio/shared';
 import type { TextMode } from './chat-model.js';
 
 /** Everything typed in one chat and not sent yet. */
@@ -8,6 +8,8 @@ export interface ChatDrafts {
   answers: Record<string, Record<string, string>>;
   /** By résumé item. */
   passages: Record<string, Record<ChatIntent, string>>;
+  /** Where the job of a new chat was found, kept with its text. */
+  source?: ApplicationSource | null;
 }
 
 const STORAGE_KEY = 'vitfolio:chat-drafts';

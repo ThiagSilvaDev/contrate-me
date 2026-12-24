@@ -1,17 +1,25 @@
+import type { ApplicationSource } from '@vitfolio/shared';
+
+/** A job typed outside the chat, and where it was found when the user said so. */
+export interface PendingChatStart {
+  text: string;
+  source: ApplicationSource | null;
+}
+
 /**
  * A first message typed outside the chat (the overview's quick start). The new
  * chat page takes it once and sends it as soon as it opens.
  */
-let pending: string | null = null;
+let pending: PendingChatStart | null = null;
 
-export function setPendingChatStart(text: string): void {
-  pending = text.trim() || null;
+export function setPendingChatStart(text: string, source: PendingChatStart['source'] = null): void {
+  pending = text.trim() ? { text: text.trim(), source } : null;
 }
 
-export function takePendingChatStart(): string | null {
-  const text = pending;
+export function takePendingChatStart(): PendingChatStart | null {
+  const start = pending;
   pending = null;
-  return text;
+  return start;
 }
 
 /**
@@ -21,6 +29,8 @@ export function takePendingChatStart(): string | null {
 export interface RunningStart {
   turnId: string;
   text: string;
+  /** Sent again with the text if the turn fails. Missing in one kept by an older version. */
+  source?: ApplicationSource | null;
   /** Known from the first stored message on. */
   applicationId?: string;
 }

@@ -16,6 +16,7 @@
   } from '@lucide/svelte';
   import {
     applicationStage,
+    type ApplicationSource,
     type ApplicationStage,
     type ApplicationSummary,
     type ApplicationTrackingStatus
@@ -23,11 +24,19 @@
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { confirmDialog } from '../../lib/confirm.svelte.js';
   import { statusMenuModel, trackingChangeLoss } from './history/application-status.js';
-  import { STAGE_PRESENTATION } from './presentation.js';
+  import {
+    NO_SOURCE,
+    SOURCE_OPTIONS,
+    sourceFromValue,
+    sourceLabel,
+    STAGE_PRESENTATION
+  } from './presentation.js';
 
   interface Props {
-    item: Pick<ApplicationSummary, 'status' | 'tracking' | 'hasPdf' | 'hasDocx'>;
+    item: Pick<ApplicationSummary, 'status' | 'tracking' | 'hasPdf' | 'hasDocx' | 'source'>;
     onTrack: (status: ApplicationTrackingStatus) => Promise<void>;
+    /** Saves where the job was found; null clears it. */
+    onSource: (source: ApplicationSource | null) => Promise<void>;
     /** Without the stage's color, where a list does not need it to be told apart. */
     quiet?: boolean;
     /** The files no longer match the résumé, so it is not ready to send. */
@@ -36,7 +45,14 @@
     compact?: boolean;
   }
 
-  let { item, onTrack, quiet = false, outdated = false, compact = false }: Props = $props();
+  let {
+    item,
+    onTrack,
+    onSource,
+    quiet = false,
+    outdated = false,
+    compact = false
+  }: Props = $props();
 
   const stageIcons: Record<ApplicationStage, typeof Pencil> = {
     draft: Pencil,
@@ -52,7 +68,15 @@
     no_response: Clock,
     withdrawn: Ban
   };
+  /**
+   * A phone has no room for the source list beside the menu, so it opens over it. Only on touch:
+   * under a mouse, the list would open below the pointer and take the click.
+   */
+  const NARROW_TOUCH = '(max-width: 639px) and (pointer: coarse)';
+  const SOURCE_LIST_OVERLAP_PX = 140;
+
   let busy = $state(false);
+  let overlapSourceList = $state(false);
 
   const stage = $derived(applicationStage(item));
   const presentation = $derived(STAGE_PRESENTATION[stage]);
@@ -77,9 +101,15 @@
       });
       if (!confirmed) return;
     }
+    await save(() => onTrack(target));
+  }
+
+  /** One change at a time: the menu does not open again until it is saved. */
+  async function save(change: () => Promise<void>) {
+    if (busy) return;
     busy = true;
     try {
-      await onTrack(target);
+      await change();
     } finally {
       busy = false;
     }
@@ -87,7 +117,9 @@
 </script>
 
 {#if model.interactive}
-  <DropdownMenu.Root>
+  <DropdownMenu.Root
+    onOpenChange={() => (overlapSourceList = window.matchMedia?.(NARROW_TOUCH).matches ?? false)}
+  >
     <DropdownMenu.Trigger
       class="hover:bg-muted -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 disabled:opacity-60"
       disabled={busy}
@@ -125,6 +157,28 @@
           </DropdownMenu.RadioGroup>
         </DropdownMenu.Group>
       {/each}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Sub>
+        <DropdownMenu.SubTrigger>
+          {item.source ? `Origem: ${sourceLabel(item.source)}` : 'Onde encontrou a vaga?'}
+        </DropdownMenu.SubTrigger>
+        <DropdownMenu.SubContent
+          class="max-h-(--bits-dropdown-menu-content-available-height) min-w-44 overflow-y-auto"
+          sideOffset={overlapSourceList ? -SOURCE_LIST_OVERLAP_PX : 0}
+          collisionPadding={8}
+        >
+          <DropdownMenu.RadioGroup
+            value={item.source ?? NO_SOURCE}
+            onValueChange={(value) => void save(() => onSource(sourceFromValue(value)))}
+          >
+            {#each SOURCE_OPTIONS as option (option.value)}
+              <DropdownMenu.RadioItem value={option.value} closeOnSelect>
+                {option.label}
+              </DropdownMenu.RadioItem>
+            {/each}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Sub>
       {#if model.canReset}
         <DropdownMenu.Separator />
         <DropdownMenu.Item onSelect={() => void choose('untracked')}>

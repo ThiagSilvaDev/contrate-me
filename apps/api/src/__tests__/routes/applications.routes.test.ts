@@ -5,6 +5,7 @@ import {
   type ResumeSectionKey,
   type TailoringPlan
 } from '@vitfolio/shared';
+import { JOB_TEXT, messagesOf, runTurn } from '../chat-helpers.js';
 import {
   createTestApp,
   idOf,
@@ -119,7 +120,7 @@ describe('Applications routes', () => {
     const analytics = ApplicationAnalyticsSchema.parse(response.json());
     expect(analytics.assessedApplications).toBe(2);
     expect(analytics.requirements).toEqual([
-      expect.objectContaining({ evaluated: 2, required: 2, missing: 1, partial: 1 })
+      expect.objectContaining({ gaps: 2, required: 2, partial: 1 })
     ]);
     expect(analytics.seniorities).toEqual([{ label: 'Sênior', scored: 2, average: 25 }]);
     expect(analytics.applications.find(({ id }) => id === target.application.id)).toMatchObject({
@@ -128,6 +129,61 @@ describe('Applications routes', () => {
       updatedAt: target.application.updatedAt
     });
     expect((await setStatus('untracked')).json()).toEqual(empty);
+  });
+
+  it('saves, changes and clears where the job was found, and refuses anything else', async () => {
+    await populateTestProfile(ctx.app);
+    const create = (payload: object) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/api/applications',
+        payload: { rawJobText: JOB_TEXT, ...payload }
+      });
+    expect((await create({ source: 'orkut' })).statusCode).toBe(400);
+    expect((await create({})).json()).toMatchObject({ source: null });
+    const created = (await create({ source: 'gupy' })).json();
+    expect(created).toMatchObject({ source: 'gupy' });
+
+    const url = `/api/applications/${created.id}`;
+    const setSource = (payload: object) =>
+      ctx.app.inject({ method: 'PATCH', url: `${url}/source`, payload });
+    const stored = async () => (await ctx.app.inject({ method: 'GET', url })).json();
+
+    const changed = await setSource({ source: 'referral' });
+    expect([changed.statusCode, changed.json()]).toEqual([200, { source: 'referral' }]);
+    // The label is not a change to the résumé, so it does not restart how long it has waited.
+    expect(await stored()).toMatchObject({ source: 'referral', updatedAt: created.updatedAt });
+
+    for (const payload of [{ source: 'https://gupy.io/vaga' }, { source: '' }, {}]) {
+      expect((await setSource(payload)).statusCode).toBe(400);
+    }
+    expect(await stored()).toMatchObject({ source: 'referral' });
+
+    expect((await setSource({ source: null })).json()).toEqual({ source: null });
+    expect(await stored()).toMatchObject({ source: null });
+
+    const unknown = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/applications/nao-existe/source',
+      payload: { source: 'gupy' }
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('keeps the source sent with the first message of the chat', async () => {
+    await populateTestProfile(ctx.app);
+    const url = '/api/applications/chat';
+    const payload = { text: JOB_TEXT, source: 'linkedin' };
+    const [message] = messagesOf(await runTurn(ctx.app, url, payload));
+    const [listed] = (await ctx.app.inject({ method: 'GET', url: '/api/applications' })).json();
+    expect(listed).toMatchObject({ id: message!.applicationId, source: 'linkedin' });
+
+    const invalid = await ctx.app.inject({
+      method: 'POST',
+      url,
+      payload: { ...payload, source: 'orkut' }
+    });
+    expect(invalid.statusCode).toBe(400);
   });
 
   it('runs complete flow: populate profile -> create application -> propose -> generate -> download', async () => {

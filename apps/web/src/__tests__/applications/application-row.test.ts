@@ -26,6 +26,7 @@ function createSummary(overrides: Partial<ApplicationSummary> = {}): Application
       outcome: null,
       outcomeAt: null
     },
+    source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides
@@ -37,6 +38,7 @@ let component: ReturnType<typeof mount> | null = null;
 function renderRow(overrides: Partial<ApplicationSummary> = {}) {
   const onOpen = vi.fn();
   const onTrack = vi.fn(async () => {});
+  const onSource = vi.fn(async () => {});
   const onDelete = vi.fn();
   const table = document.createElement('table');
   const tbody = document.createElement('tbody');
@@ -44,7 +46,14 @@ function renderRow(overrides: Partial<ApplicationSummary> = {}) {
   document.body.append(table);
   component = mount(ApplicationRow, {
     target: tbody,
-    props: { variant: 'preparation', item: createSummary(overrides), onOpen, onTrack, onDelete }
+    props: {
+      variant: 'preparation',
+      item: createSummary(overrides),
+      onOpen,
+      onTrack,
+      onSource,
+      onDelete
+    }
   });
   flushSync();
   const row = tbody.querySelector('tr');

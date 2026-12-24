@@ -4,9 +4,11 @@
  * from here, so a label or color is changed in one place.
  */
 import {
+  ApplicationSourceSchema,
   matchTier,
   MATCH_TIER_THRESHOLDS,
   type ApplicationDetail,
+  type ApplicationSource,
   type ApplicationStage,
   type ApplicationStatus,
   type MatchTier
@@ -127,6 +129,37 @@ export const STAGE_PRESENTATION: Record<ApplicationStage, ApplicationStatusPrese
 };
 
 export const NEUTRAL_TONE = TONES.neutral;
+
+/* --------------------------------- source --------------------------------- */
+
+const SOURCE_LABELS: Record<ApplicationSource, string> = {
+  linkedin: 'LinkedIn',
+  gupy: 'Gupy',
+  indeed: 'Indeed',
+  infojobs: 'InfoJobs',
+  catho: 'Catho',
+  company_site: 'Site da empresa',
+  referral: 'Indicação',
+  recruiter: 'Recrutador',
+  other: 'Outro'
+};
+
+/** The value menus use for "not informed", because theirs cannot be null. */
+export const NO_SOURCE = 'none';
+
+export const SOURCE_OPTIONS = [
+  ...ApplicationSourceSchema.options.map((value) => ({ value, label: SOURCE_LABELS[value] })),
+  { value: NO_SOURCE, label: 'Não informar' }
+];
+
+export function sourceLabel(source: ApplicationSource | null): string {
+  return source ? SOURCE_LABELS[source] : 'Sem origem informada';
+}
+
+/** The source behind a menu value; `NO_SOURCE` clears it. */
+export function sourceFromValue(value: string): ApplicationSource | null {
+  return ApplicationSourceSchema.safeParse(value).data ?? null;
+}
 
 /* ------------------------------- AI skills -------------------------------- */
 

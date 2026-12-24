@@ -10,6 +10,7 @@
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import ModelSelector from '$lib/components/composed/ModelSelector.svelte';
   import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
+  import SourceSelect from '../features/applications/SourceSelect.svelte';
   import ExportCheckDialog from '../features/chat/dialogs/ExportCheckDialog.svelte';
   import ChatSidePanel from '../features/chat/panel/ChatSidePanel.svelte';
   import {
@@ -139,8 +140,19 @@
       prioritiesPending={session.prioritiesPending}
       onApplyPriorities={() => void session.applyPriorities()}
       onDeclare={(requirementId, answer) => void session.declareEvidence(requirementId, answer)}
+      onSource={(source) => session.setSource(source)}
     />
   {/if}
+{/snippet}
+
+{#snippet jobSourceField()}
+  <SourceSelect
+    value={session.jobSource}
+    onchange={(source) => {
+      session.jobSource = source;
+    }}
+    class="border-0"
+  />
 {/snippet}
 
 <div
@@ -217,6 +229,7 @@
               outdated={documentsStale(session.application)}
               item={session.application}
               onTrack={(status) => session.trackApplication(status)}
+              onSource={(source) => session.setSource(source)}
             />
           </div>
         {/if}
@@ -430,6 +443,7 @@
                 blockedReason={session.blockedReason}
                 onSend={(text) => void session.send(textMode, text)}
                 onClose={textMode === 'job' ? undefined : () => void session.closeText()}
+                extra={textMode === 'job' ? jobSourceField : undefined}
               />
             {/key}
           {:else if !session.loading}

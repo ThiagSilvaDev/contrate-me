@@ -1,4 +1,9 @@
-import type { ApplicationSummary, ChatTurnEvent, ChatTurnInput } from '@vitfolio/shared';
+import type {
+  ApplicationSource,
+  ApplicationSummary,
+  ChatTurnEvent,
+  ChatTurnInput
+} from '@vitfolio/shared';
 import type { AppDatabase, DatabaseHandle } from '../db/client.js';
 import type { ApiClient } from './sign-in.js';
 
@@ -13,6 +18,7 @@ interface Sample {
   location: string;
   about: string;
   requirements: string;
+  source?: ApplicationSource;
   /** Chat turns after the job is analyzed. */
   turns: Partial<ChatTurnInput>[];
   /** All dates are counted in days before today. */
@@ -60,6 +66,7 @@ const SAMPLES: Sample[] = [
     location: 'Remoto',
     about: 'Loja on-line de livros com foco em acessibilidade.',
     requirements: 'React, TypeScript, JavaScript, Svelte e GraphQL',
+    source: 'company_site',
     turns: [DRAFT, FILES],
     created: 4
   },
@@ -69,6 +76,7 @@ const SAMPLES: Sample[] = [
     location: 'Ribeirão Preto, SP',
     about: 'Sistema de gestão para cooperativas agrícolas.',
     requirements: 'Python, PostgreSQL, React, Docker e Azure',
+    source: 'linkedin',
     turns: [DRAFT, FILES],
     created: 8,
     submitted: 6
@@ -79,6 +87,7 @@ const SAMPLES: Sample[] = [
     location: 'Remoto',
     about: 'Infraestrutura interna para times de produto e de dados.',
     requirements: 'Kubernetes, Docker, AWS, Terraform, Go e Python',
+    source: 'gupy',
     turns: [DRAFT, { text: 'Oculte um item', intent: 'edit' }, FILES],
     created: 17,
     submitted: 15
@@ -89,6 +98,7 @@ const SAMPLES: Sample[] = [
     location: 'Campinas, SP (híbrido)',
     about: 'Agendamento, prontuário e teleconsulta para clínicas.',
     requirements: 'Node.js, TypeScript, React, PostgreSQL, AWS e Docker',
+    source: 'linkedin',
     turns: [DRAFT, FILES],
     created: 20,
     submitted: 19,
@@ -100,6 +110,7 @@ const SAMPLES: Sample[] = [
     location: 'Remoto',
     about: 'Meios de pagamento para lojas virtuais.',
     requirements: 'TypeScript, Node.js, PostgreSQL, Redis, Docker e Kubernetes',
+    source: 'referral',
     turns: [DRAFT, { text: 'Deixe o currículo em 1 página.', intent: 'edit' }, FILES],
     created: 27,
     submitted: 26,
@@ -112,6 +123,7 @@ const SAMPLES: Sample[] = [
     location: 'São Paulo, SP',
     about: 'Plataforma de ensino a distância para escolas públicas.',
     requirements: 'React, Node.js, TypeScript, PostgreSQL e GraphQL',
+    source: 'recruiter',
     turns: [DRAFT, FILES],
     created: 41,
     submitted: 40,
@@ -125,6 +137,7 @@ const SAMPLES: Sample[] = [
     location: 'Curitiba, PR',
     about: 'Modernização dos sistemas de apólices e sinistros.',
     requirements: 'Java, Angular, Kafka, Azure, Docker e MySQL',
+    source: 'gupy',
     turns: [DRAFT, FILES],
     created: 34,
     submitted: 33,
@@ -137,6 +150,7 @@ const SAMPLES: Sample[] = [
     location: 'Remoto',
     about: 'Sites e aplicativos para campanhas de marcas.',
     requirements: 'JavaScript, Vue, React e MongoDB',
+    source: 'linkedin',
     turns: [DRAFT, FILES],
     created: 50,
     submitted: 48,
@@ -209,7 +223,10 @@ export async function seedApplications(
   const samples = [...SAMPLES].sort((a, b) => b.created - a.created);
   for (const [index, sample] of samples.entries()) {
     log(`[seed] ${index + 1}/${samples.length} ${sample.title} · ${sample.company}`);
-    const id = await send('/api/applications/chat', { text: jobText(sample) });
+    const id = await send('/api/applications/chat', {
+      text: jobText(sample),
+      ...(sample.source ? { source: sample.source } : {})
+    });
     for (const turn of sample.turns) await send(`/api/applications/${id}/chat`, turn);
     await moveToPast(db, id, sample);
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { ArrowUp, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
@@ -13,6 +14,8 @@
     onSend: (text: string) => void;
     /** Goes back to the actions; absent when typing is the only thing to do. */
     onClose?: () => void;
+    /** An optional field next to the send button; it takes the place of the keyboard hint. */
+    extra?: Snippet;
   }
 
   let {
@@ -21,7 +24,8 @@
     placeholder,
     blockedReason,
     onSend,
-    onClose
+    onClose,
+    extra
   }: Props = $props();
 
   let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -79,10 +83,14 @@
     autosize
     class="max-h-52 min-h-13 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-4 pt-3 pb-2 text-base leading-6 shadow-none focus-visible:ring-0 focus-visible:outline-none sm:text-[15px] dark:bg-transparent"
   />
-  <div class="flex items-center justify-between gap-3 pr-2 pb-2 pl-4">
-    <p class="text-muted-foreground hidden text-xs sm:block">
-      Enter envia, Shift+Enter quebra a linha
-    </p>
+  <div class={['flex items-center justify-between gap-3 pr-2 pb-2', extra ? 'pl-2' : 'pl-4']}>
+    {#if extra}
+      <div class="min-w-0">{@render extra()}</div>
+    {:else}
+      <p class="text-muted-foreground hidden text-xs sm:block">
+        Enter envia, Shift+Enter quebra a linha
+      </p>
+    {/if}
     <Button
       size="icon"
       class="disabled:bg-muted disabled:text-muted-foreground ml-auto disabled:opacity-100"

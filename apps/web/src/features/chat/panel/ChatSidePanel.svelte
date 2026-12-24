@@ -6,6 +6,7 @@
   import { tick, untrack } from 'svelte';
   import type {
     ApplicationDetail,
+    ApplicationSource,
     ChatCheckpoint,
     ChatCommand,
     ChatIntent,
@@ -70,6 +71,8 @@
     prioritiesPending: boolean;
     onApplyPriorities: () => void;
     onDeclare: (requirementId: string, answer: string) => void;
+    /** Where the job was found; null clears it. */
+    onSource: (source: ApplicationSource | null) => Promise<void>;
     class?: string;
   }
 
@@ -101,6 +104,7 @@
     prioritiesPending,
     onApplyPriorities,
     onDeclare,
+    onSource,
     class: className
   }: Props = $props();
 
@@ -314,6 +318,7 @@
             {prioritiesPending}
             {onApplyPriorities}
             {onDeclare}
+            {onSource}
           />
         {:else}
           <p class="text-muted-foreground py-10 text-center text-sm">

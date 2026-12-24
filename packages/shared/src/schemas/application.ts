@@ -6,7 +6,7 @@ import { FullProfileSchema } from './profile.js';
 import { FitAssessmentSchema, JobAnalysisSchema } from './job-analysis.js';
 import { TailoredResumeDataSchema, TailoringPlanSchema } from './plan.js';
 import { EvidenceQuestionSetSchema } from './evidence.js';
-import { ApplicationTrackingSchema } from './tracking.js';
+import { ApplicationSourceSchema, ApplicationTrackingSchema } from './tracking.js';
 
 export const DensityPresetSchema = z.enum(['normal', 'compact']);
 export const ApplicationStatusSchema = z.enum([
@@ -34,7 +34,8 @@ export const CreateApplicationInputSchema = z.preprocess(
         .default(''),
       model: AiModelSchema.optional(),
       reasoning: ReasoningEffortSchema.optional(),
-      instructionSkillIds: InstructionSkillIdsSchema.optional()
+      instructionSkillIds: InstructionSkillIdsSchema.optional(),
+      source: ApplicationSourceSchema.optional()
     })
     .refine((data) => Boolean(data.rawJobText), {
       message: 'Cole o texto da descrição da vaga.'
@@ -55,22 +56,29 @@ export const ApplicationSummarySchema = z.object({
   hasPdf: z.boolean(),
   hasDocx: z.boolean().optional(),
   tracking: ApplicationTrackingSchema,
+  /** Where the user found the job; null when they did not say. */
+  source: ApplicationSourceSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string()
 });
 
-const RequirementFrequencySchema = z.object({
+/** A requirement the profile does not fully prove, and in how many assessed jobs. */
+const RequirementGapSchema = z.object({
   label: z.string(),
-  evaluated: z.number(),
+  /** Jobs where the evidence is missing or only partial. */
+  gaps: z.number(),
+  /** How many of those jobs ask for it as a must-have. */
   required: z.number(),
-  missing: z.number(),
+  /** How many of those jobs found partial evidence. */
   partial: z.number()
 });
 
 export const ApplicationAnalyticsSchema = z.object({
   applications: z.array(ApplicationSummarySchema),
+  /** Applications with at least one assessed requirement: the base of every gap count. */
   assessedApplications: z.number(),
-  requirements: z.array(RequirementFrequencySchema),
+  /** Gaps that repeat first, must-haves before the rest. */
+  requirements: z.array(RequirementGapSchema),
   seniorities: z.array(
     z.object({
       label: z.string(),

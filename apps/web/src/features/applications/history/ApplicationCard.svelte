@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
+  import type {
+    ApplicationSource,
+    ApplicationSummary,
+    ApplicationTrackingStatus
+  } from '@vitfolio/shared';
   import { formatShortDate } from '$lib/format.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';
+  import { sourceLabel } from '../presentation.js';
   import ApplicationActions from './ApplicationActions.svelte';
   import { formatRelativeTime } from './application-status.js';
 
@@ -11,10 +16,11 @@
     item: ApplicationSummary;
     onOpen: (id: string) => void;
     onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
+    onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, item, onOpen, onTrack, onDelete }: Props = $props();
+  let { variant, item, onOpen, onTrack, onSource, onDelete }: Props = $props();
 
   const date = $derived(variant === 'sent' ? item.tracking.submittedAt : item.updatedAt);
 </script>
@@ -32,6 +38,7 @@
       </button>
       <p class="text-muted-foreground mt-0.5 text-xs wrap-break-word">
         {#if item.companyName}{item.companyName} ·{/if}
+        {#if item.source}{sourceLabel(item.source)} ·{/if}
         {#if date}
           {variant === 'sent' ? 'Enviada' : 'Atualizada'}
           <time datetime={date} title={formatShortDate(date)}>{formatRelativeTime(date)}</time>
@@ -45,7 +52,11 @@
     {/if}
   </div>
   <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-    <ApplicationStatusMenu {item} onTrack={(status) => onTrack(item.id, status)} />
+    <ApplicationStatusMenu
+      {item}
+      onTrack={(status) => onTrack(item.id, status)}
+      onSource={(source) => onSource(item.id, source)}
+    />
     <MatchMeter score={item.matchScore} />
   </div>
   {#if variant === 'preparation'}

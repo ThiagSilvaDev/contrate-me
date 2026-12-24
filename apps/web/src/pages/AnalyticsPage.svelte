@@ -1,76 +1,41 @@
 <script lang="ts">
-  import { Badge } from '$lib/components/ui/badge/index.js';
   import { onMount } from 'svelte';
+  import { ChartColumn, Plus } from '@lucide/svelte';
   import {
-    ArrowUpRight,
-    ChartColumn,
-    MessageSquareReply,
-    ChartNoAxesCombined,
-    CircleCheck,
-    Plus
-  } from '@lucide/svelte';
-  import { applicationStage, type ApplicationAnalytics } from '@vitfolio/shared';
-  import ApplicationFunnel from '../features/analytics/ApplicationFunnel.svelte';
-  import { responseOutcomes, trackedOutcomes } from '../features/analytics/application-activity.js';
-  import ApplicationInsights from '../features/analytics/ApplicationInsights.svelte';
-  import { computeAnalyticsMetrics } from '../features/analytics/analytics-metrics.js';
-  import { getMatchBadgeClass } from '../features/applications/history/application-status.js';
-  import { STAGE_PRESENTATION } from '../features/applications/presentation.js';
+    repliesByMatchTier,
+    resultsBySource,
+    searchResults,
+    type ApplicationAnalytics
+  } from '@vitfolio/shared';
+  import MatchReplies from '../features/analytics/MatchReplies.svelte';
+  import { PERIOD_OPTIONS } from '../features/analytics/metrics-presentation.js';
+  import RequirementGaps from '../features/analytics/RequirementGaps.svelte';
+  import SearchResults from '../features/analytics/SearchResults.svelte';
+  import SeniorityMatch from '../features/analytics/SeniorityMatch.svelte';
+  import SourceBreakdown from '../features/analytics/SourceBreakdown.svelte';
+  import WeeklyActivity from '../features/analytics/WeeklyActivity.svelte';
   import { api } from '../lib/api/index.js';
   import PageHeader from '../layout/PageHeader.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
-  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
   import * as Empty from '$lib/components/ui/empty/index.js';
+  import { Skeleton } from '$lib/components/ui/skeleton/index.js';
+  import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
   import { router } from '../lib/router.svelte.js';
 
   let data = $state<ApplicationAnalytics | null>(null);
   let loading = $state(true);
   let loadError = $state('');
+  /** Three months: long enough for most hiring processes to answer. */
+  let periodValue = $state('90');
 
-  const metrics = $derived(computeAnalyticsMetrics(data?.applications ?? []));
-
-  const outcomes = $derived(trackedOutcomes(data?.applications ?? []));
-  const responses = $derived(responseOutcomes(data?.applications ?? []));
-
-  type Kpi = {
-    label: string;
-    value: string;
-    hint: string;
-    detail?: string;
-    icon: typeof ChartColumn;
-  };
-
-  const kpis: Kpi[] = $derived([
-    {
-      label: 'Taxa de resposta',
-      value: responses.responseRate !== null ? `${responses.responseRate}%` : '—',
-      hint: responses.submitted
-        ? `${responses.responded} de ${responses.submitted} enviadas`
-        : 'Registre o primeiro envio em Candidaturas',
-      detail: responses.awaiting ? `${responses.awaiting} aguardando resposta` : undefined,
-      icon: MessageSquareReply
-    },
-    {
-      label: 'Taxa de entrevista',
-      value: outcomes.interviewRate !== null ? `${outcomes.interviewRate}%` : '—',
-      hint: outcomes.submitted
-        ? `${outcomes.interviews} de ${outcomes.submitted} enviadas`
-        : 'Registre o primeiro envio em Candidaturas',
-      icon: CircleCheck
-    },
-    {
-      label: 'Aderência média',
-      value: metrics.summary.avgMatch !== null ? `${metrics.summary.avgMatch}%` : '—',
-      hint: 'Média entre vagas avaliadas',
-      detail: metrics.matchBuckets
-        .filter(({ count }) => count > 0)
-        .map(({ label, count }) => `${count} ${label.toLocaleLowerCase('pt-BR')}`)
-        .join(' · '),
-      icon: ChartNoAxesCombined
-    }
-  ]);
+  const applications = $derived(data?.applications ?? []);
+  const period = $derived(
+    PERIOD_OPTIONS.find(({ value }) => value === periodValue)?.period ?? null
+  );
+  const results = $derived(searchResults(applications, period, new Date()));
+  const sources = $derived(resultsBySource(applications, period, new Date()));
+  const everSent = $derived(applications.some(({ tracking }) => tracking.submittedAt));
 
   async function load() {
     loading = true;
@@ -88,138 +53,101 @@
 </script>
 
 <div class="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
-  <div class="space-y-8">
+  <div class="@container space-y-8">
     <PageHeader
       title="Desempenho"
-      description="Compare a aderência das vagas, os requisitos e os resultados das suas candidaturas."
+      description="Veja como sua busca está indo e o que vale ajustar no seu perfil."
     />
 
-    <div class="@container">
-      <div
-        class="grid grid-cols-1 gap-4 @2xl:grid-cols-6 @5xl:grid-cols-12"
-        aria-busy={loading}
-        aria-label={loading ? 'Carregando métricas' : undefined}
-      >
-        {#if loading}
-          {#each kpis as kpi (kpi.label)}
-            <Skeleton
-              class="h-32 rounded-xl motion-reduce:animate-none @2xl:col-span-2 @5xl:col-span-4"
-              aria-hidden="true"
-            />
-          {/each}
-          <Skeleton
-            class="h-72 rounded-xl motion-reduce:animate-none @2xl:col-span-3 @5xl:col-span-8"
-            aria-hidden="true"
-          />
-          <Skeleton
-            class="h-40 rounded-xl motion-reduce:animate-none @2xl:col-span-3 @2xl:h-72 @5xl:col-span-4"
-            aria-hidden="true"
-          />
-        {:else if loadError}
-          <ErrorAlert
-            class="col-span-full"
-            title="Não foi possível carregar os dados de desempenho."
-            message={loadError}
-            onRetry={load}
-          />
-        {:else if !data || data.applications.length === 0}
-          <Empty.Root class="border-border bg-card col-span-full border border-dashed py-14">
-            <Empty.Header>
-              <Empty.Media variant="icon"><ChartColumn aria-hidden="true" /></Empty.Media>
-              <Empty.Title><h2>Ainda não há dados para análise</h2></Empty.Title>
-              <Empty.Description>
-                Crie sua primeira candidatura para acompanhar requisitos, aderência e atividade.
-              </Empty.Description>
-            </Empty.Header>
-            <Empty.Content>
-              <Button onclick={() => router.navigate('/applications/new')} size="lg" class="px-4">
-                <Plus aria-hidden="true" />
-                Criar primeira candidatura
-              </Button>
-            </Empty.Content>
-          </Empty.Root>
-        {:else}
-          <ApplicationFunnel items={data.applications} />
-
-          <dl aria-label="Resumo de métricas" class="col-span-full grid grid-cols-subgrid gap-4">
-            {#each kpis as kpi (kpi.label)}
-              {@const Icon = kpi.icon}
-              <Card.Root class="min-w-0 gap-2 px-(--card-spacing) @2xl:col-span-2 @5xl:col-span-4">
-                <dt class="text-muted-foreground flex items-center gap-2.5 text-xs font-medium">
-                  <span
-                    class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"
-                  >
-                    <Icon class="size-4" aria-hidden="true" />
-                  </span>
-                  {kpi.label}
-                </dt>
-                <dd>
-                  <span
-                    class="font-display text-foreground block text-3xl font-bold tracking-tight"
-                  >
-                    {kpi.value}
-                  </span>
-                  <span class="text-muted-foreground mt-1 block text-xs">{kpi.hint}</span>
-                  {#if kpi.detail}
-                    <span class="text-muted-foreground mt-1 block text-xs">{kpi.detail}</span>
-                  {/if}
-                </dd>
-              </Card.Root>
-            {/each}
-          </dl>
-
-          <ApplicationInsights {data} />
-
-          <Card.Root class="min-w-0 @2xl:col-span-3 @5xl:col-span-6">
-            <Card.Header>
-              <h2 class="section-title">Maiores aderências</h2>
-              <p class="text-muted-foreground text-xs">
-                As vagas que mais combinam com o seu perfil.
-              </p>
-            </Card.Header>
-            <Card.Content>
-              {#if metrics.topApplications.length === 0}
-                <p class="text-muted-foreground text-sm">
-                  Nenhuma candidatura recebeu pontuação de aderência ainda.
-                </p>
-              {:else}
-                <ul class="divide-border divide-y">
-                  {#each metrics.topApplications as app (app.id)}
-                    {@const stageLabel = STAGE_PRESENTATION[applicationStage(app)].label}
-                    <li>
-                      <button
-                        type="button"
-                        onclick={() => router.navigate(`/applications/${app.id}`)}
-                        class="hover:bg-muted/80 flex w-full items-center justify-between gap-3 py-3 text-left transition-colors"
-                      >
-                        <div class="min-w-0">
-                          <p class="text-foreground truncate text-sm font-medium">
-                            {app.jobTitle}
-                          </p>
-                          <p class="text-muted-foreground mt-0.5 truncate text-xs">
-                            {app.companyName || 'Empresa não informada'} · {stageLabel}
-                          </p>
-                        </div>
-                        <div class="flex shrink-0 items-center gap-2">
-                          {#if app.matchScore !== null}
-                            <Badge
-                              variant="outline"
-                              class={`h-auto px-2.5 py-0.5 font-semibold ${getMatchBadgeClass(app.matchScore)}`}
-                            >
-                              {app.matchScore}%
-                            </Badge>
-                          {/if}
-                          <ArrowUpRight class="text-muted-foreground h-4 w-4" aria-hidden="true" />
-                        </div>
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            </Card.Content>
-          </Card.Root>
-        {/if}
+    {#if loading}
+      <div aria-busy="true">
+        <p role="status" class="sr-only">Carregando desempenho…</p>
+        <div class="space-y-4" aria-hidden="true">
+          <Skeleton class="h-7 w-64 rounded-lg" />
+          <Skeleton class="h-40 rounded-xl" />
+          <div class="grid gap-4 @3xl:grid-cols-2">
+            <Skeleton class="h-72 rounded-xl" />
+            <Skeleton class="h-72 rounded-xl" />
+          </div>
+        </div>
       </div>
-    </div>
+    {:else if loadError}
+      <ErrorAlert
+        title="Não foi possível carregar os dados de desempenho."
+        message={loadError}
+        onRetry={load}
+      />
+    {:else if !data || applications.length === 0}
+      <Empty.Root class="border-border bg-card border border-dashed py-14">
+        <Empty.Header>
+          <Empty.Media variant="icon"><ChartColumn aria-hidden="true" /></Empty.Media>
+          <Empty.Title><h2>Ainda não há dados para análise</h2></Empty.Title>
+          <Empty.Description>
+            Crie sua primeira candidatura para acompanhar respostas, entrevistas e requisitos.
+          </Empty.Description>
+        </Empty.Header>
+        <Empty.Content>
+          <Button onclick={() => router.navigate('/applications/new')} size="lg" class="px-4">
+            <Plus aria-hidden="true" />
+            Criar primeira candidatura
+          </Button>
+        </Empty.Content>
+      </Empty.Root>
+    {:else}
+      <section class="space-y-4" aria-labelledby="search-results">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="search-results" class="font-display text-foreground text-lg font-bold">
+              Sua busca está funcionando?
+            </h2>
+            <p class="text-muted-foreground mt-0.5 text-sm">
+              Conta as candidaturas pela data de envio registrada.
+            </p>
+          </div>
+          <ToggleGroup.Root
+            type="single"
+            size="sm"
+            variant="outline"
+            spacing={0}
+            class="bg-card"
+            aria-label="Período"
+            bind:value={
+              () => periodValue,
+              (next) => {
+                // Pressing the active option again keeps it: there is always a period.
+                if (next) periodValue = next;
+              }
+            }
+          >
+            {#each PERIOD_OPTIONS as { value, label } (value)}
+              <ToggleGroup.Item {value} class="px-3">{label}</ToggleGroup.Item>
+            {/each}
+          </ToggleGroup.Root>
+        </div>
+        <SearchResults {results} {period} {everSent} />
+        <div class="grid items-start gap-4 @3xl:grid-cols-2">
+          <SourceBreakdown rows={sources} />
+          <WeeklyActivity items={applications} />
+        </div>
+      </section>
+
+      <section class="space-y-4" aria-labelledby="improve">
+        <div>
+          <h2 id="improve" class="font-display text-foreground text-lg font-bold">
+            O que pode melhorar
+          </h2>
+          <p class="text-muted-foreground mt-0.5 text-sm">
+            Considera todas as suas candidaturas, de qualquer período.
+          </p>
+        </div>
+        <div class="grid items-start gap-4 @3xl:grid-cols-2">
+          <RequirementGaps gaps={data.requirements} assessed={data.assessedApplications} />
+          <div class="space-y-4">
+            <MatchReplies tiers={repliesByMatchTier(applications)} />
+            <SeniorityMatch seniorities={data.seniorities} />
+          </div>
+        </div>
+      </section>
+    {/if}
   </div>
 </div>

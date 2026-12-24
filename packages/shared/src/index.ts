@@ -3,6 +3,7 @@ export * from './domain/ai-pricing.js';
 export * from './domain/education-degrees.js';
 export * from './domain/formatting.js';
 export * from './domain/application-stage.js';
+export * from './domain/application-metrics.js';
 export * from './domain/match.js';
 export * from './domain/fit.js';
 export * from './domain/resume-sections.js';

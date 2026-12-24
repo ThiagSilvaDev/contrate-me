@@ -8,6 +8,7 @@ import {
   MAX_EVIDENCE_QUESTIONS
 } from './evidence.js';
 import { FitAssessmentSchema, JobAnalysisSchema, RequirementFocusSchema } from './job-analysis.js';
+import { ApplicationSourceSchema } from './tracking.js';
 
 /**
  * The application chat: one conversation per application drives the whole
@@ -254,6 +255,8 @@ export const ChatTurnInputSchema = z
     jobText: JobTextSchema.optional(),
     /** The user's experience with a requirement, sent with `add_evidence`. */
     evidence: ChatEvidenceSchema.optional(),
+    /** Where the job was found, sent with the posting that starts an application. */
+    source: ApplicationSourceSchema.optional(),
     /** Chosen by the client, so it can stop or follow the turn before any event arrives. */
     turnId: z.string().uuid().optional(),
     references: z.array(ChatReferenceSchema).max(MAX_CHAT_REFERENCES).optional().default([]),
@@ -282,6 +285,9 @@ export const ChatApplicationTurnInputSchema = ChatTurnInputSchema.refine(
   })
   .refine(({ evidence, command }) => Boolean(evidence) === (command === 'add_evidence'), {
     message: 'Conte a sua experiência com o requisito.'
+  })
+  .refine(({ source }) => !source, {
+    message: 'A origem da vaga é alterada no acompanhamento da candidatura.'
   });
 
 export const ChatRestoreInputSchema = z.object({ checkpointId: z.string().min(1) });

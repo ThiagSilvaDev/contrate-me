@@ -34,7 +34,6 @@ const dayLongMonthYearFormat = new Intl.DateTimeFormat(LOCALE, {
   year: 'numeric'
 });
 const relativeTimeFormat = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
-const collator = new Intl.Collator(LOCALE);
 
 type DateInput = Date | string | number;
 const toDate = (value: DateInput) => (value instanceof Date ? value : new Date(value));
@@ -93,9 +92,4 @@ export function formatDayLongMonth(value: DateInput, { withYear = false } = {}):
 /** "há 2 dias", "ontem", "amanhã". */
 export function formatRelative(value: number, unit: Intl.RelativeTimeFormatUnit): string {
   return relativeTimeFormat.format(value, unit);
-}
-
-/** Orders text as a pt-BR reader expects (accents next to their letter). */
-export function compareText(a: string, b: string): number {
-  return collator.compare(a, b);
 }

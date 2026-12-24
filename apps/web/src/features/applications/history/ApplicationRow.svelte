@@ -1,9 +1,14 @@
 <script lang="ts">
   import { formatShortDate } from '$lib/format.js';
-  import type { ApplicationSummary, ApplicationTrackingStatus } from '@vitfolio/shared';
+  import type {
+    ApplicationSource,
+    ApplicationSummary,
+    ApplicationTrackingStatus
+  } from '@vitfolio/shared';
   import * as Table from '$lib/components/ui/table/index.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';
+  import { sourceLabel } from '../presentation.js';
   import ApplicationActions from './ApplicationActions.svelte';
   import { formatRelativeTime } from './application-status.js';
 
@@ -12,12 +17,18 @@
     item: ApplicationSummary;
     onOpen: (id: string) => void;
     onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
+    onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, item, onOpen, onDelete, onTrack }: Props = $props();
+  let { variant, item, onOpen, onDelete, onTrack, onSource }: Props = $props();
 
   const dateLabel = $derived(variant === 'sent' ? item.tracking.submittedAt : item.updatedAt);
+
+  /** Company and, when the user said it, where the job was found. */
+  const origin = $derived(
+    [item.companyName, item.source && sourceLabel(item.source)].filter(Boolean).join(' · ')
+  );
 
   // Controls inside the row keep their own behaviour; the title button already calls onOpen.
   const ROW_CLICK_IGNORE =
@@ -46,17 +57,18 @@
     >
       {item.jobTitle}
     </button>
-    {#if item.companyName}
-      <p
-        class="text-muted-foreground mt-0.5 line-clamp-1 text-xs break-words"
-        title={item.companyName}
-      >
-        {item.companyName}
+    {#if origin}
+      <p class="text-muted-foreground mt-0.5 line-clamp-1 text-xs break-words" title={origin}>
+        {origin}
       </p>
     {/if}
   </Table.Cell>
   <Table.Cell>
-    <ApplicationStatusMenu {item} onTrack={(status) => onTrack(item.id, status)} />
+    <ApplicationStatusMenu
+      {item}
+      onTrack={(status) => onTrack(item.id, status)}
+      onSource={(source) => onSource(item.id, source)}
+    />
   </Table.Cell>
   <Table.Cell>
     <MatchMeter score={item.matchScore} />

@@ -188,7 +188,8 @@ export class ChatService {
             this.deps.applications.createAndAnalyze({
               rawJobText: text,
               ...(input.model ? { model: input.model } : {}),
-              ...(input.reasoning ? { reasoning: input.reasoning } : {})
+              ...(input.reasoning ? { reasoning: input.reasoning } : {}),
+              ...(input.source ? { source: input.source } : {})
             })
           )
       );

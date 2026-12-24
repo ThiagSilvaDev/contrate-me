@@ -144,6 +144,10 @@ function attempts(): Record<string, Attempt> {
       url: `${application}/tracking`,
       payload: { status: 'submitted' }
     },
+    'PATCH /api/applications/:id/source': {
+      url: `${application}/source`,
+      payload: { source: 'gupy' }
+    },
     'POST /api/applications/:id/evidence-questions/:questionId/add-to-profile': {
       url: `${application}/evidence-questions/question-1/add-to-profile`,
       payload: { target: 'skill', categoryId: profile.skillCategories[0]!.id, text: 'Invadido' }
