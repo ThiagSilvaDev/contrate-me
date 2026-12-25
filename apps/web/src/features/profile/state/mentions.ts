@@ -13,9 +13,9 @@ function textsIn(value: unknown): string[] {
 export function profileMentions(profile: FullProfile | null, requirement: string): boolean {
   const key = normalizeLookupKey(requirement);
   if (!profile || !key) return false;
-  // A longer name is another thing: "Java" in "JavaScript", or "C" in "C++".
+  // A longer name is another thing: "Java" in "JavaScript", "C" in "C++" or "R" in "R$ 2 mil".
   const name = new RegExp(
-    `(?<![\\p{L}\\p{N}])${key.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{N}+#])`,
+    `(?<![\\p{L}\\p{N}])${key.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{N}+#$])`,
     'u'
   );
   return textsIn(profile).some((text) => name.test(text));

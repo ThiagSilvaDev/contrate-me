@@ -142,6 +142,7 @@ describe('profileMentions', () => {
     expect(mentions('JavaScript', 'Java')).toBe(false);
     expect(mentions('C++', 'C')).toBe(false);
     expect(mentions('C++', 'C++')).toBe(true);
+    expect(mentions('Economia de R$ 2 mil', 'R')).toBe(false);
     expect(mentions('Kafka', ' ')).toBe(false);
     expect(profileMentions(null, 'Kafka')).toBe(false);
   });
