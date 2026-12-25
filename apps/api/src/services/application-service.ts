@@ -3,7 +3,6 @@ import type { z } from 'zod';
 import {
   normalizeModelChoice,
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
-  MIN_JOB_TEXT_LENGTH,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
   type ApplicationSource,
@@ -24,6 +23,7 @@ import {
   type RequirementFocus,
   type TailoringPlan,
   fitFromPlan,
+  jobTextError,
   normalizeLookupKey,
   requirementQuestion
 } from '@vitfolio/shared';
@@ -212,22 +212,10 @@ function carryQuestions(
   return [...carried, ...declared];
 }
 
-/** Links are never opened: the user pastes the text of the posting. */
-const URL_ONLY = /^https?:\/\/\S+$/i;
-
+/** Refuses a text the analysis can do nothing with, such as a link alone. */
 export function assertJobText(text: string): void {
-  if (URL_ONLY.test(text.trim())) {
-    throw new HttpError(
-      400,
-      'Não é possível ler vagas a partir de um link. Cole o texto da descrição da vaga.'
-    );
-  }
-  if (text.trim().length < MIN_JOB_TEXT_LENGTH) {
-    throw new HttpError(
-      400,
-      'O texto da vaga está muito curto. Cole a descrição completa da vaga.'
-    );
-  }
+  const problem = jobTextError(text);
+  if (problem) throw new HttpError(400, problem);
 }
 
 /** Ends the work of a chat turn the user stopped; requests outside the chat have no signal. */

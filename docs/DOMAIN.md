@@ -242,7 +242,7 @@ Preconditions enforced by `ApplicationService`:
 
 | Operation           | Requires                                                                                   | Error     |
 | ------------------- | ------------------------------------------------------------------------------------------ | --------- |
-| Create              | `rawJobText` ≥ 40 chars, not a bare link                                                   | 400       |
+| Create              | `rawJobText` ≥ 40 chars, without counting links                                            | 400       |
 | Replace job text    | Text ≥ 40 chars                                                                            | 400       |
 | Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400       |
 | Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404       |
@@ -333,7 +333,7 @@ The materialized content includes edits made for this application. A successful 
 
 - Pasted text is the only input.
 - One limit applies everywhere: `MAX_JOB_TEXT_LENGTH` (20 000 chars). Pasted text above it is rejected by validation, and the AI never sees more.
-- Job text is always pasted by the user. The system never opens job links; a bare link is rejected with a request to paste the text.
+- Job text is always pasted by the user. The system never opens job links: a link alone, or with only the few words a phone shares along with it, is rejected with a request to paste the text. `jobTextError` in the shared package decides it for the web, which says it next to the field before sending, and for the API.
 - The user can replace the job text later (`reanalyze` in the chat). The analysis and the diagnosis are redone, keeping the focus of unchanged requirements; the tailoring plan is not changed.
 
 ### 4.7 Settings

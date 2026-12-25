@@ -33,7 +33,7 @@
   import ChatMessageItem from '../features/chat/thread/ChatMessageItem.svelte';
   import ChatProgress from '../features/chat/thread/ChatProgress.svelte';
   import { formatApplicationCostLine } from '../features/settings/general/usage-format.js';
-  import type { ApplicationDetail } from '@vitfolio/shared';
+  import { jobTextError, type ApplicationDetail } from '@vitfolio/shared';
   import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
   import { router } from '../lib/router.svelte.js';
 
@@ -460,6 +460,7 @@
                 title={TEXT_MODES[textMode].title}
                 placeholder={TEXT_MODES[textMode].placeholder}
                 blockedReason={session.blockedReason}
+                check={textMode === 'job' ? jobTextError : undefined}
                 onSend={(text) => void session.send(textMode, text)}
                 onClose={textMode === 'job' ? undefined : () => void session.closeText()}
                 extra={textMode === 'job' ? jobSourceField : undefined}

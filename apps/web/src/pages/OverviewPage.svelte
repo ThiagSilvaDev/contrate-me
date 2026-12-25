@@ -11,7 +11,7 @@
     Users
   } from '@lucide/svelte';
   import {
-    MIN_JOB_TEXT_LENGTH,
+    jobTextError,
     nextActions,
     searchResults,
     type ApplicationSource,
@@ -119,11 +119,8 @@
 
   function startChat(event: SubmitEvent) {
     event.preventDefault();
-    const length = quickStart.trim().length;
-    if (length < MIN_JOB_TEXT_LENGTH) {
-      quickStartError = length
-        ? `Cole pelo menos ${MIN_JOB_TEXT_LENGTH} caracteres da descrição da vaga.`
-        : 'Cole o texto da vaga para começar.';
+    quickStartError = jobTextError(quickStart) ?? '';
+    if (quickStartError) {
       quickStartField?.focus();
       return;
     }

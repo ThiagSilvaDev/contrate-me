@@ -129,6 +129,19 @@ describe('OverviewPage', () => {
     expect(takePendingChatStart()).toEqual({ text: job, source: 'gupy' });
   });
 
+  it('says what is wrong with the job next to the field, without leaving the page', async () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    await render([application('a')]);
+    const field = document.querySelector<HTMLTextAreaElement>('#quick-start')!;
+    field.value = 'https://www.linkedin.com/jobs/view/4012345678';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('form')!.requestSubmit();
+    await settle();
+    expect(text(document.querySelector('#quick-start-error')!)).toContain('não abre links');
+    expect(document.activeElement).toBe(field);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('offers a new application at the top, once there is something else on the page', async () => {
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const shortcut = () =>
