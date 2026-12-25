@@ -41,18 +41,9 @@
     quiet?: boolean;
     /** The files no longer match the résumé, so it is not ready to send. */
     outdated?: boolean;
-    /** Only the icon on narrow screens; the name stays for screen readers. */
-    compact?: boolean;
   }
 
-  let {
-    item,
-    onTrack,
-    onSource,
-    quiet = false,
-    outdated = false,
-    compact = false
-  }: Props = $props();
+  let { item, onTrack, onSource, quiet = false, outdated = false }: Props = $props();
 
   const stageIcons: Record<ApplicationStage, typeof Pencil> = {
     draft: Pencil,
@@ -127,11 +118,11 @@
     >
       <span class={labelClass}>
         <Icon class="size-4 shrink-0" aria-hidden="true" />
-        <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
+        <span>{label}</span>
       </span>
       <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="start" class="w-auto min-w-52">
+    <DropdownMenu.Content align="start" collisionPadding={8} class="w-auto min-w-52">
       {#each model.groups as group, index (group.id)}
         {#if index > 0}
           <DropdownMenu.Separator />
@@ -190,6 +181,6 @@
 {:else}
   <span class={labelClass}>
     <Icon class="size-4 shrink-0" aria-hidden="true" />
-    <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
+    <span>{label}</span>
   </span>
 {/if}

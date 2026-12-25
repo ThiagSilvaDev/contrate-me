@@ -69,14 +69,14 @@
     <ProfileTextField
       id="modal-edu-start"
       bind:value={draft.startDate}
-      placeholder="Início (ex: 2018)"
+      placeholder="Ex.: 2018"
       label="Início"
       icon={Calendar}
     />
     <ProfileTextField
       id="modal-edu-end"
       bind:value={draft.endDate}
-      placeholder="Conclusão (ex: 2022)"
+      placeholder="Ex.: 2022"
       label="Conclusão"
       icon={Calendar}
     />

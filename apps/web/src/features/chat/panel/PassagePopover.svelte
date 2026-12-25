@@ -14,6 +14,7 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Popover from '$lib/components/ui/popover/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import { sendsMessage } from '$lib/send-key.js';
   import type { PreviewItem } from './preview-marks.js';
 
   interface Props {
@@ -145,7 +146,7 @@
           value={drafts[mode]}
           oninput={(event) => onDraft(mode, event.currentTarget.value)}
           onkeydown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+            if (!sendsMessage(event)) return;
             event.preventDefault();
             send();
           }}

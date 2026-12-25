@@ -17,6 +17,7 @@ import { router } from '../../lib/router.svelte.js';
 import { toast } from '../../lib/toast.svelte.js';
 import ApplicationChatPage from '../../pages/ApplicationChatPage.svelte';
 import { buildApplicationDetail } from '../fixtures.js';
+import { stubScreen } from '../screen.js';
 
 const EVENTS_URL = '/api/chat/turns/turn-1/events';
 const STOP_URL = '/api/chat/turns/turn-1/stop';
@@ -132,6 +133,7 @@ function stubServer({
 let component: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
+  stubScreen();
   Element.prototype.getAnimations ??= () => [];
   Element.prototype.scrollTo ??= () => {};
   globalThis.ResizeObserver ??= class {
