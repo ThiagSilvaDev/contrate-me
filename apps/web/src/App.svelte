@@ -66,7 +66,7 @@
       backgroundPath = currentPath;
       if (pathChanged) {
         scrolls[entry] = main?.scrollTop ?? 0;
-        const top = router.entry < entry ? scrolls[router.entry] : 0;
+        const top = router.returned ? scrolls[router.entry] : 0;
         main?.scrollTo({ top: 0, behavior: 'instant' });
         // Going back finds the page where it was left, once it is on screen again.
         if (top) void tick().then(() => main?.scrollTo({ top, behavior: 'instant' }));

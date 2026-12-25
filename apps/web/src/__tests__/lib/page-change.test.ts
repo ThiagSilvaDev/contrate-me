@@ -95,6 +95,14 @@ it('goes back from a chat to the page it was opened from, as it was left', async
   await settle();
   const main = document.querySelector('main')!;
   const scrollTo = vi.spyOn(main, 'scrollTo');
+  const search = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const sortedBy = () => document.querySelector('th[aria-sort]')?.textContent?.trim();
+  search().value = 'analista';
+  search().dispatchEvent(new Event('input', { bubbles: true }));
+  [...document.querySelectorAll<HTMLButtonElement>('th button')]
+    .find((button) => button.textContent?.trim() === 'Aderência')!
+    .click();
+  await settle();
   main.scrollTop = 320;
 
   await router.navigate('/applications/app');
@@ -109,4 +117,13 @@ it('goes back from a chat to the page it was opened from, as it was left', async
   await settle();
   expect(router.path).toBe('/applications/preparation');
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 320, behavior: 'instant' });
+  expect([search().value, sortedBy()]).toEqual(['analista', 'Aderência']);
+
+  // Opening the list again is another visit, which starts with everything in sight.
+  await router.navigate('/profile');
+  await waitForHeading('Perfil mestre');
+  await router.navigate('/applications/preparation');
+  await waitForHeading('Candidaturas');
+  await settle();
+  expect([search().value, sortedBy()]).toEqual(['', 'Atualizada']);
 });

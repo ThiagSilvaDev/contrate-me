@@ -1,3 +1,10 @@
+<script module lang="ts">
+  import type { ApplicationSort } from './application-status.js';
+
+  /** The search and the order each list was left with, by its entry in the history. */
+  const left: { search: string; sort: ApplicationSort | null }[] = [];
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
@@ -31,7 +38,10 @@
   const tracking = new TrackingController();
   let loading = $state(true);
   let loadError = $state('');
-  let searchQuery = $state('');
+  // Whoever opens an application from here and comes back goes on from the same rows.
+  const before = router.returned ? left[router.entry] : undefined;
+  let searchQuery = $state(before?.search ?? '');
+  let sort = $state(before?.sort ?? null);
   let { tab }: { tab: HistoryTab | null } = $props();
 
   const isSetupComplete = $derived(
@@ -129,6 +139,11 @@
       toast.error(err instanceof Error ? err.message : 'Erro ao remover candidatura');
     }
   }
+
+  $effect(() => {
+    void router.path; // Each tab is an entry of its own.
+    left[router.entry] = { search: searchQuery, sort };
+  });
 
   onMount(load);
 </script>
@@ -291,6 +306,7 @@
             variant={tableVariant}
             caption="Lista de candidaturas"
             items={filteredItems}
+            bind:chosenSort={sort}
             onOpen={(id) => router.navigate(applicationPath(id))}
             {tracking}
             onDelete={removeItem}

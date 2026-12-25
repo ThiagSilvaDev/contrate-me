@@ -18,13 +18,24 @@
     variant: 'preparation' | 'sent';
     caption: string;
     items: readonly ApplicationSummary[];
+    /** The order the person picked; null for the usual one of the list. */
+    chosenSort: ApplicationSort | null;
     tracking: TrackingController;
     onOpen: (id: string) => void;
     onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, caption, items, tracking, onOpen, onSource, onDelete }: Props = $props();
+  let {
+    variant,
+    caption,
+    items,
+    chosenSort = $bindable(),
+    tracking,
+    onOpen,
+    onSource,
+    onDelete
+  }: Props = $props();
 
   const isMobile = new IsMobile();
 
@@ -34,7 +45,6 @@
     key: variant === 'sent' ? 'submittedAt' : 'updatedAt',
     direction: 'desc'
   });
-  let chosenSort = $state<ApplicationSort | null>(null);
   /** A choice by date keeps its direction in the other list, but follows the date shown there. */
   const sort = $derived<ApplicationSort>(
     chosenSort && chosenSort.key !== 'matchScore'

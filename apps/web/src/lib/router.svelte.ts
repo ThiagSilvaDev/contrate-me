@@ -139,6 +139,7 @@ class RouterState {
   private guards = new Set<NavigationGuard>();
   private checkingGuard = false;
   private position = historyPosition(window.history.state) ?? 0;
+  private cameBack = false;
   private pendingPop: { path: string; position: number } | null = null;
   private restoring = false;
   private restorationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -158,9 +159,14 @@ class RouterState {
     };
   }
 
-  /** The place of the entry on screen in the history: lower after going back. */
+  /** The place of the entry on screen in the history. */
   get entry(): number {
     return this.position;
+  }
+
+  /** The person came back to the entry on screen, and expects its page as it was left. */
+  get returned(): boolean {
+    return this.cameBack;
   }
 
   /** The path one step back in the history, when this entry was opened from inside the app. */
@@ -239,9 +245,7 @@ class RouterState {
     }
 
     if (targetPath === this.path || this.guards.size === 0) {
-      this.position = targetPosition;
-      this.path = targetPath;
-      this.current = parsePath(targetPath);
+      this.traverse(targetPath, targetPosition);
       return;
     }
 
@@ -260,10 +264,16 @@ class RouterState {
       return;
     }
 
-    this.position = target.position;
-    this.path = target.path;
-    this.current = parsePath(target.path);
+    this.traverse(target.path, target.position);
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  /** Shows an entry that was already in the history. */
+  private traverse(path: string, position: number): void {
+    this.cameBack = position < this.position;
+    this.position = position;
+    this.path = path;
+    this.current = parsePath(path);
   }
 
   async navigate(path: string, replace = false): Promise<boolean> {
@@ -291,6 +301,7 @@ class RouterState {
       const state = { ...stateAt(this.position), [HISTORY_FROM]: this.path };
       window.history.pushState(state, '', targetPath);
     }
+    this.cameBack = false;
     this.path = targetPath;
     this.current = parsePath(targetPath);
     window.scrollTo({ top: 0, behavior: 'instant' });
