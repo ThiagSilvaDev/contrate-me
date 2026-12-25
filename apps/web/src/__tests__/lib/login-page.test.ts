@@ -45,6 +45,32 @@ async function askForCode() {
   await vi.waitFor(() => expect(document.body.textContent).toContain('Digite o código'));
 }
 
+it('says what is missing next to the field instead of locking the button', async () => {
+  await open();
+  const press = (label: string) => {
+    button(label)!.click();
+    flushSync();
+    return document.querySelector('[role="alert"]')?.textContent?.trim();
+  };
+  const type = (value: string) => {
+    const field = document.querySelector<HTMLInputElement>('#login-email')!;
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  };
+  expect(press('Receber código por e-mail')).toBe('Digite seu e-mail para receber o código.');
+  expect(document.activeElement?.id).toBe('login-email');
+  type('bruno@');
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(press('Receber código por e-mail')).toContain('parece incompleto');
+  expect(api.sendSignInCode).not.toHaveBeenCalled();
+
+  await askForCode();
+  await vi.waitFor(() => expect(button('Entrar')!.disabled).toBe(false));
+  expect(press('Entrar')).toBe('Digite os 6 números do código.');
+  expect(document.activeElement?.id).toBe('login-code');
+});
+
 it('still asks for the code after a phone reloaded the page', async () => {
   await askForCode();
   await open();
