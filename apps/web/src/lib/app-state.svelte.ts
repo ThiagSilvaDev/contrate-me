@@ -16,6 +16,8 @@ import { evaluateProfileReadiness } from './readiness.js';
 
 class AppStateStore {
   applications = $state<ApplicationSummary[]>([]);
+  /** The list was read at least once: before that, an empty one says nothing. */
+  applicationsLoaded = $state(false);
   health = $state<HealthResponse | null>(null);
   settings = $state<SettingsResponse | null>(null);
   profile = $state<FullProfile | null>(null);
@@ -51,7 +53,9 @@ class AppStateStore {
     const request = api
       .listApplications()
       .then((applications) => {
-        if (this.applicationsRequest === request) this.applications = applications;
+        if (this.applicationsRequest !== request) return;
+        this.applications = applications;
+        this.applicationsLoaded = true;
       })
       .finally(() => {
         if (this.applicationsRequest === request) this.applicationsRequest = null;

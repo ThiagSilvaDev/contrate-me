@@ -45,7 +45,8 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
-  import { applicationPath, router } from '$lib/router.svelte.js';
+  import { applicationPath } from '$lib/paths.js';
+  import { router } from '$lib/router.svelte.js';
 
   let loading = $state(true);
   let loadFailed = $state(false);
@@ -94,11 +95,24 @@
   const steps = $derived(
     appState.profile ? firstSteps(appState.profile, appState.applications, aiAccess) : []
   );
+  const currentStep = $derived(steps.find(({ done }) => !done));
   /** Until everything is done or the person dismisses them; never before their state is known. */
   const showFirstSteps = $derived(
     (isNewcomer || appState.applications.length > 0) &&
       appState.settings?.firstStepsDismissedAt === null &&
-      steps.some(({ done }) => !done)
+      Boolean(currentStep)
+  );
+  /** The main button of the page is in the first steps, not in the form. */
+  const stepsLead = $derived(showFirstSteps && Boolean(currentStep?.path));
+  /** The first steps already lead to the only application there is. */
+  const queueRepeatsSteps = $derived(
+    stepsLead && queue.length === 1 && currentStep?.path === applicationPath(queue[0]!.item.id)
+  );
+  /** A first job needs a profile to compare with and an AI to do it. */
+  const canStartHere = $derived(
+    !isNewcomer ||
+      !appState.profileLoaded ||
+      (appState.profileReadiness.isReadyForApplications && aiAccess() === 'ready')
   );
 
   async function load() {
@@ -170,7 +184,7 @@
       {#if !isNewcomer}
         <!-- On a phone the form would be far below the queue, so this opens its own page instead. -->
         <Button
-          variant={showFirstSteps ? 'outline' : 'default'}
+          variant={stepsLead ? 'outline' : 'default'}
           size="lg"
           class="px-4 sm:hidden"
           onclick={() => router.navigate('/applications/new')}
@@ -206,128 +220,128 @@
   {:else if loadFailed}
     <ErrorAlert title="Não foi possível carregar as candidaturas." onRetry={load} />
   {:else if appState.applications.length}
-    <section aria-labelledby="next-actions" class="panel overflow-hidden">
-      <div class="flex items-center gap-2 px-5 py-4">
-        <h2 id="next-actions" class="section-title">Próximas ações</h2>
+    {#if !queueRepeatsSteps}
+      <section aria-labelledby="next-actions" class="panel overflow-hidden">
+        <div class="flex items-center gap-2 px-5 py-4">
+          <h2 id="next-actions" class="section-title">Próximas ações</h2>
+          {#if queue.length}
+            <span class="text-muted-foreground text-sm font-medium tabular-nums">
+              {queue.length}<span class="sr-only">{queue.length === 1 ? ' ação' : ' ações'}</span>
+            </span>
+          {/if}
+          <HelpTip label="Próximas ações" text={METRIC_HELP.nextActions} />
+        </div>
         {#if queue.length}
-          <span class="text-muted-foreground text-sm font-medium tabular-nums">
-            {queue.length}<span class="sr-only">{queue.length === 1 ? ' ação' : ' ações'}</span>
-          </span>
-        {/if}
-        <HelpTip label="Próximas ações" text={METRIC_HELP.nextActions} />
-      </div>
-      {#if queue.length}
-        <ul bind:this={queueList} class="divide-border border-border divide-y border-t">
-          {#each visibleQueue as action, index (action.item.id)}
-            {@const { kind, item } = action}
-            {@const Icon = ACTION_ICON[kind]}
-            <li class="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4">
-              <div class="flex min-w-0 flex-1 items-center gap-3">
-                <span
-                  class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg"
-                  aria-hidden="true"
-                >
-                  <Icon class="size-4" />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <a
-                    href={applicationPath(item.id)}
-                    class="text-foreground hover:text-primary line-clamp-2 text-sm font-semibold wrap-break-word underline-offset-2 hover:underline"
-                    onclick={(event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      void router.navigate(applicationPath(item.id));
-                    }}
+          <ul bind:this={queueList} class="divide-border border-border divide-y border-t">
+            {#each visibleQueue as action, index (action.item.id)}
+              {@const { kind, item } = action}
+              {@const Icon = ACTION_ICON[kind]}
+              <li class="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+                <div class="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg"
+                    aria-hidden="true"
                   >
-                    {item.jobTitle}
-                  </a>
-                  <p class="text-muted-foreground mt-0.5 text-xs wrap-break-word">
-                    {#if item.companyName}{item.companyName} ·
-                    {/if}
-                    {waitingText(action)}
-                  </p>
+                    <Icon class="size-4" />
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <a
+                      href={applicationPath(item.id)}
+                      class="text-foreground hover:text-primary line-clamp-2 text-sm font-semibold wrap-break-word underline-offset-2 hover:underline"
+                      onclick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                          return;
+                        event.preventDefault();
+                        void router.navigate(applicationPath(item.id));
+                      }}
+                    >
+                      {item.jobTitle}
+                    </a>
+                    <p class="text-muted-foreground mt-0.5 text-xs wrap-break-word">
+                      {#if item.companyName}{item.companyName} ·
+                      {/if}
+                      {waitingText(action)}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                class="sm:min-w-40"
-                data-next-action
-                disabled={tracking.isSaving(item.id)}
-                onclick={() => void runAction(action, index)}
-              >
-                {tracking.isSaving(item.id) ? 'Salvando…' : NEXT_ACTION_LABEL[kind]}
-                <span class="sr-only">: {item.jobTitle}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="sm:min-w-40"
+                  data-next-action
+                  disabled={tracking.isSaving(item.id)}
+                  onclick={() => void runAction(action, index)}
+                >
+                  {tracking.isSaving(item.id) ? 'Salvando…' : NEXT_ACTION_LABEL[kind]}
+                  <span class="sr-only">: {item.jobTitle}</span>
+                </Button>
+              </li>
+            {/each}
+          </ul>
+          {#if hiddenCount > 0}
+            <div class="border-border border-t p-2 text-center">
+              <Button variant="ghost" size="sm" onclick={() => (queueExpanded = true)}>
+                Mostrar mais {hiddenCount}
+                <ChevronDown aria-hidden="true" />
               </Button>
-            </li>
-          {/each}
-        </ul>
-        {#if hiddenCount > 0}
-          <div class="border-border border-t p-2 text-center">
-            <Button variant="ghost" size="sm" onclick={() => (queueExpanded = true)}>
-              Mostrar mais {hiddenCount}
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          </div>
+            </div>
+          {/if}
+        {:else}
+          <p class="text-muted-foreground border-border border-t px-5 py-4 text-sm">
+            Tudo em dia. Quando uma candidatura precisar de você, ela aparece aqui.
+          </p>
         {/if}
-      {:else}
-        <p class="text-muted-foreground border-border border-t px-5 py-4 text-sm">
-          Tudo em dia. Quando uma candidatura precisar de você, ela aparece aqui.
-        </p>
-      {/if}
-    </section>
+      </section>
+    {/if}
     {#if showFirstSteps}
       <FirstSteps {steps} onDismiss={dismissFirstSteps} />
     {/if}
   {/if}
 
-  <form
-    class={['panel space-y-3 p-5', !isNewcomer && 'max-sm:hidden']}
-    aria-label="Nova candidatura"
-    novalidate
-    onsubmit={startChat}
-  >
-    <label for="quick-start" class="section-title block">Nova candidatura</label>
-    <Textarea
-      id="quick-start"
-      bind:ref={quickStartField}
-      bind:value={quickStart}
-      rows={3}
-      autosize
-      placeholder="Cole o texto da vaga"
-      class="bg-card max-h-60 text-base md:text-sm"
-      aria-invalid={quickStartError ? true : undefined}
-      aria-describedby={quickStartError ? 'quick-start-error' : 'quick-start-hint'}
-      oninput={() => (quickStartError = '')}
-    />
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      {#if quickStartError}
-        <p id="quick-start-error" role="alert" class="text-danger min-w-0 flex-1 text-sm">
-          {quickStartError}
-        </p>
-      {:else}
-        <p id="quick-start-hint" class="text-muted-foreground min-w-0 flex-1 basis-56 text-xs">
-          A IA compara a vaga com o seu Perfil mestre e prepara um rascunho para você revisar.
-        </p>
-      {/if}
-      <div class="flex flex-wrap items-center gap-2">
-        <SourceSelect
-          value={quickStartSource}
-          onchange={(source) => {
-            quickStartSource = source;
-          }}
-        />
-        <Button
-          type="submit"
-          variant={showFirstSteps ? 'outline' : 'default'}
-          size="lg"
-          class="px-4"
-        >
-          Começar conversa
-        </Button>
+  {#if canStartHere}
+    <form
+      class={['panel space-y-3 p-5', !isNewcomer && 'max-sm:hidden']}
+      aria-label="Nova candidatura"
+      novalidate
+      onsubmit={startChat}
+    >
+      <label for="quick-start" class="section-title block">Nova candidatura</label>
+      <Textarea
+        id="quick-start"
+        bind:ref={quickStartField}
+        bind:value={quickStart}
+        rows={3}
+        autosize
+        placeholder="Cole o texto da vaga"
+        class="bg-card max-h-60 text-base md:text-sm"
+        aria-invalid={quickStartError ? true : undefined}
+        aria-describedby={quickStartError ? 'quick-start-error' : 'quick-start-hint'}
+        oninput={() => (quickStartError = '')}
+      />
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        {#if quickStartError}
+          <p id="quick-start-error" role="alert" class="text-danger min-w-0 flex-1 text-sm">
+            {quickStartError}
+          </p>
+        {:else}
+          <p id="quick-start-hint" class="text-muted-foreground min-w-0 flex-1 basis-56 text-xs">
+            A IA compara a vaga com o seu Perfil mestre e prepara um rascunho para você revisar.
+          </p>
+        {/if}
+        <div class="flex flex-wrap items-center gap-2">
+          <SourceSelect
+            value={quickStartSource}
+            onchange={(source) => {
+              quickStartSource = source;
+            }}
+          />
+          <Button type="submit" variant={stepsLead ? 'outline' : 'default'} size="lg" class="px-4">
+            Começar conversa
+          </Button>
+        </div>
       </div>
-    </div>
-  </form>
+    </form>
+  {/if}
 
   {#if appState.applications.length && !loadFailed}
     <section aria-labelledby="recent-results" class="panel p-5">

@@ -588,7 +588,7 @@ describe('the first steps on Início', () => {
     settings.providers = { deepseek: true, openai: false };
     await openInicio();
     expect(label(steps()!)).toContain('O modelo de IA escolhido não está disponível.');
-    expect(label(steps()!)).not.toContain('Colar uma vaga');
+    expect(document.querySelector('form')).toBeNull();
     await press(/^Escolher outro modelo/);
     expect(router.path).toBe('/settings/ai');
   });

@@ -33,6 +33,7 @@
   import ChatComposer from '../features/chat/thread/ChatComposer.svelte';
   import ChatMessageItem from '../features/chat/thread/ChatMessageItem.svelte';
   import ChatProgress from '../features/chat/thread/ChatProgress.svelte';
+  import ProfileNeeded from '../features/chat/thread/ProfileNeeded.svelte';
   import { formatApplicationCostLine } from '../features/settings/general/usage-format.js';
   import { jobTextError, type ApplicationDetail } from '@vitfolio/shared';
   import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
@@ -75,6 +76,9 @@
       focusAction: (id) => actionBar?.focusAction(id)
     }
   });
+
+  /** Without a profile the panel has nothing to show, and the page has one thing to do. */
+  const hasPanel = $derived(!session.needsProfile);
 
   $effect(() => session.seePanelNews());
   $effect(() => session.persistDrafts());
@@ -173,10 +177,10 @@
 {/snippet}
 
 <div
-  data-chat-layout={session.isDesktop ? 'split' : 'single'}
+  data-chat-layout={session.isDesktop && hasPanel ? 'split' : 'single'}
   class={[
     'h-dvh w-full',
-    session.isDesktop ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,42%)]' : 'flex flex-col'
+    session.isDesktop && hasPanel ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,42%)]' : 'flex flex-col'
   ]}
 >
   <section class="bg-card flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
@@ -243,7 +247,7 @@
             {@render statusMenu(session.application)}
           </div>
         {/if}
-        {#if !session.isDesktop && session.profile}
+        {#if !session.isDesktop && session.profile && hasPanel}
           <Button
             variant="outline"
             size="sm"
@@ -297,6 +301,11 @@
                 <Skeleton class="ml-auto h-10 w-2/3 rounded-2xl" />
                 <Skeleton class="h-24 w-full rounded-xl" />
               </div>
+            {:else if session.needsProfile}
+              <ProfileNeeded
+                readiness={session.readiness}
+                hasJob={Boolean(session.drafts.job.trim())}
+              />
             {:else if session.isEmpty}
               <div class="space-y-2 text-center">
                 <h2
@@ -452,69 +461,80 @@
         {/if}
       </div>
 
-      <div class="shrink-0 px-3 pb-3 sm:px-6">
-        <div class="mx-auto max-w-3xl">
-          {#if session.textMode && !session.running}
-            {#key session.textMode}
-              {@const textMode = session.textMode}
-              <ChatComposer
-                bind:this={composer}
-                bind:value={session.drafts[textMode]}
-                title={TEXT_MODES[textMode].title}
-                placeholder={TEXT_MODES[textMode].placeholder}
+      {#if !session.needsProfile}
+        <div class="shrink-0 px-3 pb-3 sm:px-6">
+          <div class="mx-auto max-w-3xl">
+            {#if session.textMode && !session.running}
+              {#key session.textMode}
+                {@const textMode = session.textMode}
+                <ChatComposer
+                  bind:this={composer}
+                  bind:value={session.drafts[textMode]}
+                  title={TEXT_MODES[textMode].title}
+                  placeholder={TEXT_MODES[textMode].placeholder}
+                  blockedReason={session.blockedReason}
+                  check={textMode === 'job' ? jobTextError : undefined}
+                  onSend={(text) => void session.send(textMode, text)}
+                  onClose={textMode === 'job' ? undefined : () => void session.closeText()}
+                  extra={textMode === 'job' ? jobSourceField : undefined}
+                />
+              {/key}
+            {:else if !session.loading}
+              <ChatActionBar
+                bind:this={actionBar}
+                actions={session.actions}
+                note={session.note}
+                running={session.running}
                 blockedReason={session.blockedReason}
-                check={textMode === 'job' ? jobTextError : undefined}
-                onSend={(text) => void session.send(textMode, text)}
-                onClose={textMode === 'job' ? undefined : () => void session.closeText()}
-                extra={textMode === 'job' ? jobSourceField : undefined}
+                onAction={(id) => void session.runAction(id)}
+                onStop={() => session.stop()}
               />
-            {/key}
-          {:else if !session.loading}
-            <ChatActionBar
-              bind:this={actionBar}
-              actions={session.actions}
-              note={session.note}
-              running={session.running}
-              blockedReason={session.blockedReason}
-              onAction={(id) => void session.runAction(id)}
-              onStop={() => session.stop()}
-            />
-          {/if}
-          <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
-            <p
-              class={[
-                'text-xs',
-                session.blockedReason ? 'text-foreground' : 'text-muted-foreground'
-              ]}
-              role={session.blockedReason ? 'status' : undefined}
-            >
-              {session.blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
-            </p>
-            {#if session.application?.appliedInstructionSkills?.length}
-              {@const skills = session.application.appliedInstructionSkills
-                .map(({ name }) => name)
-                .join(', ')}
-              <p
-                class="text-muted-foreground max-w-60 min-w-0 truncate text-xs"
-                title={`Skills de escrita usadas neste currículo: ${skills}`}
-              >
-                Skills: {skills}
-              </p>
             {/if}
-            <ModelSelector
-              value={session.model}
-              onchange={(next) => (session.model = next)}
-              disabled={session.running}
-              ariaLabel="Modelo e raciocínio da IA"
-              class="text-muted-foreground hover:text-foreground -mr-2 ml-auto h-8 min-w-0 border-0 bg-transparent px-2 text-xs font-normal shadow-none dark:bg-transparent"
-            />
+            <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
+              <p
+                class={[
+                  'text-xs',
+                  session.blockedReason ? 'text-foreground' : 'text-muted-foreground'
+                ]}
+                role={session.blockedReason ? 'status' : undefined}
+              >
+                {session.blockedReason ?? 'A IA pode errar. Confira o currículo antes de enviar.'}
+                {#if session.blockedReason && !session.missingKeys.length}
+                  <Button
+                    variant="link"
+                    class="h-auto px-1 py-0 text-xs"
+                    onclick={() => void router.navigate('/profile')}
+                  >
+                    Completar perfil
+                  </Button>
+                {/if}
+              </p>
+              {#if session.application?.appliedInstructionSkills?.length}
+                {@const skills = session.application.appliedInstructionSkills
+                  .map(({ name }) => name)
+                  .join(', ')}
+                <p
+                  class="text-muted-foreground max-w-60 min-w-0 truncate text-xs"
+                  title={`Skills de escrita usadas neste currículo: ${skills}`}
+                >
+                  Skills: {skills}
+                </p>
+              {/if}
+              <ModelSelector
+                value={session.model}
+                onchange={(next) => (session.model = next)}
+                disabled={session.running}
+                ariaLabel="Modelo e raciocínio da IA"
+                class="text-muted-foreground hover:text-foreground -mr-2 ml-auto h-8 min-w-0 border-0 bg-transparent px-2 text-xs font-normal shadow-none dark:bg-transparent"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      {/if}
     {/if}
   </section>
 
-  {#if session.isDesktop}
+  {#if session.isDesktop && hasPanel}
     <aside class="sticky top-0 h-dvh min-w-0 overflow-hidden" aria-label="Painel da candidatura">
       {#if session.loading}
         <div

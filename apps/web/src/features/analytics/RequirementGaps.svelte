@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { Check } from '@lucide/svelte';
   import type { ApplicationAnalytics } from '@vitfolio/shared';
   import HelpTip from '$lib/components/composed/HelpTip.svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
+  import { appState } from '$lib/app-state.svelte.js';
   import { formatNumber } from '$lib/format.js';
   import { router } from '$lib/router.svelte.js';
+  import { profileMentions } from '../profile/state/mentions.js';
+  import { profilePath } from '../profile/state/section-slugs.js';
   import { METRIC_HELP } from './metrics-presentation.js';
 
   interface Props {
@@ -73,14 +77,22 @@
               </p>
               <p class="text-muted-foreground mt-0.5 text-xs">{detail(row)}</p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => router.navigate(`/profile/evidence/${encodeURIComponent(row.label)}`)}
-            >
-              Adicionar ao perfil
-              <span class="sr-only">: {row.label}</span>
-            </Button>
+            {#if !row.partial && profileMentions(appState.profile, row.label)}
+              <!-- Added since those jobs were compared, which are not compared again. -->
+              <p class="text-success flex items-center gap-1.5 text-[13px] font-medium">
+                <Check class="size-4" aria-hidden="true" />
+                Já está no seu perfil
+              </p>
+            {:else}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => router.navigate(profilePath('section-experiences', row.label))}
+              >
+                Adicionar ao perfil
+                <span class="sr-only">: {row.label}</span>
+              </Button>
+            {/if}
           </li>
         {/each}
       </ul>

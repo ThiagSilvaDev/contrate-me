@@ -458,7 +458,8 @@ A request for news starts the wait again and `remindAt` postpones it, so each it
 - **Seen once**: skipping it and reaching its end both record it. If that cannot be saved, the person goes on and may see it again on the next visit. **Configurações → Geral** opens it again.
 - **It never erases**: it writes to the profile only what the person confirmed. A field left empty or untouched keeps what is stored, and an import follows §4.12.
 - **The page beside it is a preview**: it shows what the profile has with what is typed or still under review, by the same rules the save uses. Nothing on it is stored before the person saves. Checking every part is optional, and all of it can be saved at any point.
-- **First steps** (Início): a name in the profile, an experience or project, a first application and a first generated résumé. Each one is read from real data, never recorded. A step that needs the AI follows the chat's rule for blocking itself: it leads to the settings when another model can run, and only says so when the server has no provider key. Generating a written draft needs no AI. The list is gone when all are done or when the person dismisses it (`firstStepsDismissedAt`).
+- **First steps** (Início): a name in the profile, an experience or project, a first application and a first generated résumé. Each one is read from real data, never recorded. A step that needs the AI follows the chat's rule for blocking itself: it leads to the settings when another model can run, and only says so when the server has no provider key. Generating a written draft needs no AI. The job field of the page is the third step itself, so a newcomer sees it only when there is a profile to compare and a model that can run. The list is gone when all are done or when the person dismisses it (`firstStepsDismissedAt`).
+- **No job before a profile**: until the profile has a name and an experience or project, a new application asks for them, by import or by hand, instead of asking for the job. A job text already typed there waits. The profile page says what is still missing until the first application exists.
 
 ---
 
@@ -499,6 +500,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Dates written as free text            | `packages/shared/src/domain/resume-date.ts`                                            |
 | Who sees the welcome                  | `apps/web/src/features/welcome/needs-welcome.ts`                                       |
 | First steps                           | `apps/web/src/features/welcome/first-steps.ts`                                         |
+| Minimum profile for an application    | `missingForApplications` in `apps/web/src/lib/readiness.ts`                            |
 | Score & gap derivation                | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
 | Text resolution                       | `packages/shared/src/domain/proposal.ts`                                               |
 | Plan → resume materialization         | `packages/shared/src/domain/resume-builder.ts`                                         |

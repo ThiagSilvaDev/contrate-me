@@ -8,10 +8,6 @@ export function historyPath(tab?: HistoryTab | null): string {
   return tab ? `/applications/${tab}` : '/applications';
 }
 
-export function applicationPath(id: string): string {
-  return `/applications/${encodeURIComponent(id)}`;
-}
-
 /** Screens of the welcome, each at its own URL so that the back button walks through them. */
 export type WelcomeStep = 'start' | 'import' | 'paste' | 'ready';
 const WELCOME_STEPS: readonly WelcomeStep[] = ['start', 'import', 'paste', 'ready'];

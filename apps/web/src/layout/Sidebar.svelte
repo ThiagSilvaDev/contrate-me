@@ -105,13 +105,17 @@
   const activeProfileSection = $derived(
     router.current.name === 'profile' ? sectionFromSlug(router.current.section ?? null) : null
   );
+  /** Kept by the shortcuts: the person is still looking for where it goes. */
+  const requirement = $derived(
+    router.current.name === 'profile' ? router.current.requirement : undefined
+  );
   const profileSubItems = $derived<SidebarSubItem[]>(
     PROFILE_SECTIONS.map((section) => ({
       key: section.id,
       label: section.label,
       count: appState.profile && section.getCount ? section.getCount(appState.profile) : null,
       active: activeProfileSection === section.id,
-      path: profilePath(section.id)
+      path: profilePath(section.id, requirement)
     }))
   );
   const profileIncomplete = $derived(

@@ -36,10 +36,24 @@ describe('firstSteps', () => {
     expect(firstSteps(buildFilledProfile(), applications, canUseAi)[3]!.path).toBe(
       '/applications/new'
     );
-    expect(firstSteps(buildFilledProfile(), [], canUseAi)[2]!.path).toBe('/applications/new');
     expect(
       firstSteps(buildFilledProfile(), [buildApplicationDetail({ id: 'a/b' })], canUseAi)[3]!.path
     ).toBe('/applications/a%2Fb');
+  });
+});
+
+describe('the first application', () => {
+  const step = (ai: AiAccess) => firstSteps(buildFilledProfile(), [], () => ai)[2]!;
+
+  it('starts in the field of the page, so the step has no button', () => {
+    expect(step('ready').note).toContain('no campo abaixo');
+    expect(step('ready').path).toBeUndefined();
+  });
+
+  it('comes after a model that can run', () => {
+    expect(step('other-model').path).toBe('/settings/ai');
+    expect(step('none').path).toBeUndefined();
+    expect(step('none').note).toContain('ainda não está ligada por aqui');
   });
 });
 

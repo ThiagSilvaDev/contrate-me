@@ -95,3 +95,14 @@ export function evaluateProfileReadiness(profile: FullProfile | null): ProfileRe
     missingLabels
   };
 }
+
+/** "Falta uma experiência ou um projeto": what an application cannot start without, if anything. */
+export function missingForApplications(readiness: ProfileReadiness): string {
+  const missing = [
+    readiness.hasBasicIdentity ? '' : 'seu nome completo',
+    readiness.hasExperiencesOrProjects ? '' : 'uma experiência ou um projeto'
+  ].filter(Boolean);
+  return missing.length
+    ? `${missing.length === 1 ? 'Falta' : 'Faltam'} ${missing.join(' e ')}`
+    : '';
+}

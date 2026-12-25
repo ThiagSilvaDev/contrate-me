@@ -24,8 +24,9 @@ import type { ChatTurnPayload } from '$lib/api/chat.js';
 import { ApiError } from '$lib/api/http.js';
 import { appState } from '$lib/app-state.svelte.js';
 import { confirmDialog } from '$lib/confirm.svelte.js';
+import { applicationPath } from '$lib/paths.js';
 import { evaluateProfileReadiness } from '$lib/readiness.js';
-import { applicationPath, router } from '$lib/router.svelte.js';
+import { router } from '$lib/router.svelte.js';
 import { session } from '$lib/session.svelte.js';
 import { toast } from '$lib/toast.svelte.js';
 import { registerUnsavedGuard } from '$lib/unsaved-guard.svelte.js';
@@ -236,6 +237,8 @@ export class ChatSession {
       !this.localError &&
       !this.running
   );
+  /** A new chat with nothing to adapt to the job yet: it asks for the profile instead of the job. */
+  readonly needsProfile = $derived(this.isEmpty && !this.readiness.isReadyForApplications);
   readonly firstName = $derived(
     this.readiness.isReadyForApplications
       ? (this.profile?.basics.fullName.trim().split(/\s+/)[0] ?? '')

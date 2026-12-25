@@ -4,18 +4,18 @@ import {
   type FullProfile,
   type ModelOption
 } from '@vitfolio/shared';
+import { applicationPath } from '$lib/paths.js';
 import { evaluateProfileReadiness } from '$lib/readiness.js';
-import { applicationPath } from '$lib/router.svelte.js';
 import { profilePath } from '../profile/state/section-slugs.js';
 import type { AiAccess } from './ai-access.js';
 
 export interface FirstStep {
   label: string;
   done: boolean;
-  /** What the button of the step says and opens; absent when there is nothing to open. */
+  /** What the button of the step says and opens; absent when the step is done on this page. */
   action?: string;
   path?: string;
-  /** What is in the way of the step. */
+  /** How to do the step, what is in its way, or which application it is about. */
   note?: string;
 }
 
@@ -26,7 +26,7 @@ const NO_AI = 'A IA ainda não está ligada por aqui.';
 function createApplication(ai: AiAccess): StepAction {
   switch (ai) {
     case 'ready':
-      return { action: 'Colar uma vaga', path: '/applications/new' };
+      return { note: 'Cole o texto da vaga no campo abaixo.' };
     case 'other-model':
       return {
         action: 'Escolher outro modelo',
@@ -43,7 +43,12 @@ function continueApplication(application: ApplicationSummary, ai: AiAccess): Ste
   if (ai === 'none' && application.status !== 'reviewing') {
     return { note: `${NO_AI} Quando estiver, é só continuar a candidatura.` };
   }
-  return { action: 'Continuar', path: applicationPath(application.id) };
+  const { id, jobTitle, companyName } = application;
+  return {
+    action: 'Continuar',
+    path: applicationPath(id),
+    note: [jobTitle, companyName].filter(Boolean).join(' · ')
+  };
 }
 
 /** The way to the first résumé, each step read from what the person really has. */

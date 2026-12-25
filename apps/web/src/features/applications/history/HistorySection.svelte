@@ -20,12 +20,8 @@
   import { api } from '../../../lib/api/index.js';
   import { appState } from '../../../lib/app-state.svelte.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
-  import {
-    applicationPath,
-    historyPath,
-    router,
-    type HistoryTab
-  } from '../../../lib/router.svelte.js';
+  import { applicationPath } from '../../../lib/paths.js';
+  import { historyPath, router, type HistoryTab } from '../../../lib/router.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
   import TrackingDialog from '../tracking/TrackingDialog.svelte';
   import { TrackingController } from '../tracking/tracking.svelte.js';

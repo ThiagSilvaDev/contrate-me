@@ -10,6 +10,7 @@
   import EditBasicProfileModal from '../features/profile/modals/EditBasicProfileModal.svelte';
   // TEMPORARY scaffolding for the SQLite -> Postgres migration (profile backup).
   import ProfileBackupControls from '../features/profile/backup/ProfileBackupControls.svelte';
+  import ProfileGoal from '../features/profile/ProfileGoal.svelte';
   import ProfileSectionNav from '../features/profile/ProfileSectionNav.svelte';
   import BasicProfileSection from '../features/profile/sections/BasicProfileSection.svelte';
   import CertificationsSection from '../features/profile/sections/CertificationsSection.svelte';
@@ -35,6 +36,7 @@
   import { profilePath, sectionFromSlug } from '../features/profile/state/section-slugs.js';
   import type { AddModalType, ProfileSectionId } from '../features/profile/state/sections.js';
   import { trackTypedText } from '../features/profile/writing/state/typed-text.js';
+  import { aiAccess } from '../features/welcome/ai-access.js';
   import { api } from '../lib/api/index.js';
   import { appState } from '../lib/app-state.svelte.js';
   import { confirmDialog } from '../lib/confirm.svelte.js';
@@ -45,6 +47,12 @@
 
   const requirement = $derived(
     router.current.name === 'profile' ? router.current.requirement : undefined
+  );
+  let saved = $state(false);
+  /** Until the first application, the page also says what the profile is for and what is missing. */
+  const hasGoal = $derived(
+    !appState.profileReadiness.isReadyForApplications ||
+      (appState.applicationsLoaded && !appState.applications.length && aiAccess() !== 'none')
   );
 
   let data = $derived(appState.profile);
@@ -122,6 +130,7 @@
     appState.profileMutating = true;
     try {
       syncFromProfile(await spec.action());
+      saved = true;
       toast.success(spec.success);
       return true;
     } catch (err) {
@@ -206,7 +215,7 @@
 
   function selectSection(id: ProfileSectionId) {
     // Replace instead of push: switching tabs should not fill the back button.
-    void router.navigate(profilePath(id), true);
+    void router.navigate(profilePath(id, requirement), true);
   }
 
   onMount(() => {
@@ -234,15 +243,8 @@
     </PageHeader>
   </div>
 
-  {#if requirement}
-    <aside class="border-primary/25 bg-primary/5 mb-4 rounded-xl border p-4 text-sm">
-      <p class="text-muted-foreground">Requisito da vaga</p>
-      <p class="font-semibold wrap-break-word">{requirement}</p>
-      <p class="text-muted-foreground mt-1">
-        Se você tem essa experiência, escolha a seção correspondente e registre como aplicou esse
-        requisito.
-      </p>
-    </aside>
+  {#if requirement || (data && hasGoal)}
+    <ProfileGoal profile={data} {requirement} {saved} />
   {/if}
 
   {#if !data && loadError}

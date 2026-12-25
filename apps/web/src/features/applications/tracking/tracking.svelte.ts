@@ -7,7 +7,8 @@ import {
   type NextAction
 } from '@vitfolio/shared';
 import { appState } from '$lib/app-state.svelte.js';
-import { applicationPath, router } from '$lib/router.svelte.js';
+import { applicationPath } from '$lib/paths.js';
+import { router } from '$lib/router.svelte.js';
 import { toast } from '$lib/toast.svelte.js';
 import { setPendingChatAction } from '../../chat/state/chat-launch.js';
 import type { TrackedApplication } from './next-actions.js';

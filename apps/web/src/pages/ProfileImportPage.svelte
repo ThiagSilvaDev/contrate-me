@@ -3,6 +3,9 @@
   import CvImport from '../features/profile/import/CvImport.svelte';
   import { router } from '../lib/router.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+
+  /** A new application opened the import, and waits for the profile. */
+  const back = router.previousPath === '/applications/new' ? '/applications/new' : '/profile';
 </script>
 
 <div class="mx-auto max-w-3xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
@@ -14,9 +17,9 @@
   </div>
   <CvImport
     onDone={() => {
-      void router.navigate('/profile');
+      void router.navigate(back);
       toast.success('Currículo importado para o seu perfil!');
     }}
-    onCancel={() => void router.navigate('/profile')}
+    onCancel={() => void router.navigate(back)}
   />
 </div>
