@@ -36,7 +36,7 @@ The web app uses Svelte 5, Vite, Tailwind CSS v4 and `shadcn-svelte` (`bits-ui` 
 - Do not disable a submit button because a field is empty or invalid. Validate on submit, show the error next to the field and move the focus to it.
 - Card surfaces use the `panel` utility and their headings use `section-title` (both in `src/app.css`). Keep heading levels in order.
 - `success`, `warning` and `danger` mean a state. Do not use them as decoration or to tell chart series apart, and always pair them with text or an icon.
-- `src/app.css` enlarges buttons and fields to 40px on touch screens through their `data-slot`. Use the `ui/` components so that new controls get it.
+- `src/app.css` enlarges buttons and fields to 40px on touch screens through their `data-slot`, and sets the text of fields to 16px there, because iPhones zoom into smaller ones. Use the `ui/` components so that new controls get it.
 - An `aria-label` must contain the visible text. To add context for screen readers, prefer an `sr-only` suffix.
 - Dragging always needs an alternative with buttons.
 - When you add a route, give it a title in `src/lib/page-title.ts`.

@@ -3,6 +3,7 @@
   import { ArrowUp, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import { sendsMessage } from '$lib/send-key.js';
 
   interface Props {
     value: string;
@@ -42,7 +43,7 @@
       onClose();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (sendsMessage(event)) {
       event.preventDefault();
       send();
     }
@@ -87,7 +88,7 @@
     {#if extra}
       <div class="min-w-0">{@render extra()}</div>
     {:else}
-      <p class="text-muted-foreground hidden text-xs sm:block">
+      <p class="text-muted-foreground hidden text-xs sm:pointer-fine:block">
         Enter envia, Shift+Enter quebra a linha
       </p>
     {/if}

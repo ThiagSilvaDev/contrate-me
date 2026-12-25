@@ -33,6 +33,8 @@
   import ChatMessageItem from '../features/chat/thread/ChatMessageItem.svelte';
   import ChatProgress from '../features/chat/thread/ChatProgress.svelte';
   import { formatApplicationCostLine } from '../features/settings/general/usage-format.js';
+  import type { ApplicationDetail } from '@vitfolio/shared';
+  import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
   import { router } from '../lib/router.svelte.js';
 
   interface Props {
@@ -40,6 +42,9 @@
   }
 
   let { applicationId }: Props = $props();
+
+  /** Below `sm` the company and the status take their own row, under the job title. */
+  const narrow = new IsMobile(640);
 
   let scrollViewport = $state<HTMLElement | null>(null);
   /** The reader scrolled up from the latest message. */
@@ -145,6 +150,16 @@
   {/if}
 {/snippet}
 
+{#snippet statusMenu(application: ApplicationDetail)}
+  <ApplicationStatusMenu
+    quiet
+    outdated={documentsStale(application)}
+    item={application}
+    onTrack={(status) => session.trackApplication(status)}
+    onSource={(source) => session.setSource(source)}
+  />
+{/snippet}
+
 {#snippet jobSourceField()}
   <SourceSelect
     value={session.jobSource}
@@ -163,7 +178,7 @@
   ]}
 >
   <section class="bg-card flex h-dvh min-h-0 min-w-0 flex-col" aria-label="Chat da candidatura">
-    <header class="flex min-h-14 shrink-0 items-center gap-2 px-3 py-1.5 sm:px-4">
+    <header class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5 sm:px-4">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -180,7 +195,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 items-baseline gap-2">
             <h1
-              class="text-foreground min-w-0 truncate text-[15px] font-semibold"
+              class="text-foreground min-w-0 text-[15px] font-semibold max-sm:line-clamp-2 max-sm:leading-5 sm:truncate"
               title={session.application?.jobTitle}
             >
               {session.application ? session.application.jobTitle : 'Nova candidatura'}
@@ -197,7 +212,7 @@
           </div>
           {#if session.application && session.usage && session.usage.totals.calls > 0}
             <p
-              class="text-muted-foreground truncate text-xs tabular-nums"
+              class="text-muted-foreground hidden truncate text-xs tabular-nums sm:block"
               data-testid="application-usage-line"
             >
               {formatApplicationCostLine(
@@ -221,16 +236,9 @@
             <ExternalLink class="size-4" aria-hidden="true" />
           </Button>
         {/if}
-        {#if session.application}
+        {#if session.application && !narrow.current}
           <div class="flex h-8 shrink-0 items-center px-2">
-            <ApplicationStatusMenu
-              quiet
-              compact
-              outdated={documentsStale(session.application)}
-              item={session.application}
-              onTrack={(status) => session.trackApplication(status)}
-              onSource={(source) => session.setSource(source)}
-            />
+            {@render statusMenu(session.application)}
           </div>
         {/if}
         {#if !session.isDesktop && session.profile}
@@ -249,6 +257,17 @@
               ></span>
             {/if}
           </Button>
+        {/if}
+        {#if session.application && narrow.current}
+          <!-- Starts under the title: the back button's width and the gap. -->
+          <div class="flex h-7 min-w-0 basis-full items-center gap-3 pl-12">
+            {#if session.application.companyName}
+              <p class="text-muted-foreground min-w-0 truncate text-[13px]">
+                {session.application.companyName}
+              </p>
+            {/if}
+            <div class="flex shrink-0 items-center">{@render statusMenu(session.application)}</div>
+          </div>
         {/if}
       {/if}
     </header>

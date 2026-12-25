@@ -6,6 +6,7 @@
     Eye,
     MessageCircle,
     PencilLine,
+    Plus,
     Send,
     Users
   } from '@lucide/svelte';
@@ -184,7 +185,22 @@
     description={isNewcomer
       ? 'Conte sua experiência uma vez e adapte o currículo a cada vaga.'
       : 'Veja o que precisa de você agora ou cole uma vaga para adaptar seu currículo.'}
-  />
+  >
+    {#snippet actions()}
+      {#if !isNewcomer}
+        <!-- On a phone the form would be far below the queue, so this opens its own page instead. -->
+        <Button
+          variant={showFirstSteps ? 'outline' : 'default'}
+          size="lg"
+          class="px-4 sm:hidden"
+          onclick={() => router.navigate('/applications/new')}
+        >
+          <Plus aria-hidden="true" />
+          Nova candidatura
+        </Button>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
   <!-- What to do now comes first: the queue, or the first steps before there is one. The AI has
        nothing to work with until the profile exists. -->
@@ -284,7 +300,12 @@
     {/if}
   {/if}
 
-  <form class="panel space-y-3 p-5" aria-label="Nova candidatura" novalidate onsubmit={startChat}>
+  <form
+    class={['panel space-y-3 p-5', !isNewcomer && 'max-sm:hidden']}
+    aria-label="Nova candidatura"
+    novalidate
+    onsubmit={startChat}
+  >
     <label for="quick-start" class="section-title block">Nova candidatura</label>
     <Textarea
       id="quick-start"
