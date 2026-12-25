@@ -157,6 +157,11 @@
   @apply font-display text-foreground text-base font-bold tracking-[-0.015em];
 }
 
+/* A form with the résumé page beside it, or above it when there is no room. */
+@utility page-beside {
+  @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,29rem)] lg:gap-12;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
