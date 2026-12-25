@@ -2,9 +2,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   applyPlanVisibility,
+  EMPTY_TRACKING,
   movePlanBullet,
   undoneChanges,
   type ApplicationDetail,
+  type ApplicationTracking,
   type ChatCheckpoint,
   type ChatMessage,
   type FullProfile,
@@ -14,13 +16,16 @@ import {
 import {
   changesSummary,
   chatActions,
+  chatNote,
   prioritiesInstruction,
   redoTarget,
-  timeDivider
+  timeDivider,
+  type ChatActionContext
 } from '../../features/chat/state/chat-model.js';
 import { loadDrafts, saveDrafts, type ChatDrafts } from '../../features/chat/state/draft-store.js';
 import { planItemGroups } from '../../features/chat/dialogs/plan-items.js';
 import { chatTitle } from '../../features/chat/state/turn-alerts.js';
+import { buildApplicationDetail } from '../fixtures.js';
 
 const drafts = (edit: string): ChatDrafts => ({
   texts: { job: '', edit, question: '' },
@@ -89,31 +94,79 @@ describe('drafts kept in the browser', () => {
 });
 
 describe('what to do after the export', () => {
-  const exported = {
+  const now = new Date(2026, 11, 25, 10);
+  const at = (days: number) => new Date(2026, 11, 25 + days, 9).toISOString();
+  const exported = buildApplicationDetail({
     tailoringPlan: plan,
     status: 'generated',
     hasPdf: true,
     hasDocx: true,
     pdfMatchesPlan: true,
-    docxMatchesPlan: true,
-    pageCount: 1,
-    tracking: {}
-  } as unknown as ApplicationDetail;
-  const primary = (app: ApplicationDetail) =>
-    chatActions(app, false).find((action) => action.primary)?.id;
-  const ids = (app: ApplicationDetail) => chatActions(app, false).map(({ id }) => id);
+    docxMatchesPlan: true
+  });
+  const sent = (tracking: Partial<ApplicationTracking> = {}) => ({
+    ...exported,
+    tracking: { ...EMPTY_TRACKING, submittedAt: at(-1), ...tracking }
+  });
+  const actions = (app: ApplicationDetail, context: Partial<ChatActionContext> = {}) =>
+    chatActions(app, {
+      now,
+      questionsOpen: false,
+      pages: 1,
+      downloaded: false,
+      interviewPrepared: false,
+      ...context
+    });
+  const ids = (...args: Parameters<typeof actions>) => actions(...args).map(({ id }) => id);
+  const primary = (...args: Parameters<typeof actions>) => {
+    const main = actions(...args).filter((action) => action.primary);
+    expect(main.length).toBeLessThanOrEqual(1);
+    return main[0]?.id;
+  };
 
-  it('offers the files and then the tracking, until they go stale', () => {
+  it('asks to download the files, and then to say they were sent, until they go stale', () => {
     expect(primary(exported)).toBe('download');
     expect(ids(exported)).toContain('mark_sent');
-    expect(ids(exported)).not.toContain('one_page');
+    expect(primary(exported, { downloaded: true })).toBe('mark_sent');
     expect(primary({ ...exported, pdfMatchesPlan: false })).toBe('generate');
   });
 
-  it('has nothing left to push once it was sent', () => {
-    const sent = { ...exported, tracking: { submittedAt: '2026-12-16' } } as ApplicationDetail;
-    expect(primary(sent)).toBeUndefined();
-    expect(ids(sent)).not.toContain('mark_sent');
+  it('asks whether it was sent after the download, or when it has been ready for days', () => {
+    const today = { ...exported, updatedAt: at(0) };
+    expect(chatNote(today, false, now)).toBeNull();
+    expect(chatNote(today, true, now)).toContain('Já enviou o currículo?');
+    expect(chatNote({ ...exported, updatedAt: at(-2) }, false, now)).toContain('Já enviou');
+    expect(chatNote({ ...today, pdfMatchesPlan: false }, true, now)).toBeNull();
+    expect(chatNote({ ...today, status: 'reviewing' }, false, now)).toBeNull();
+    expect(chatNote(sent(), true, now)).toContain('lembramos você no Início');
+  });
+
+  it('offers one page only to a résumé that has more', () => {
+    expect(ids(exported)).not.toContain('one_page');
+    expect(ids(exported, { pages: 2 })).toContain('one_page');
+    expect(ids({ ...exported, status: 'reviewing', hasPdf: false, hasDocx: false })).toEqual([
+      'generate',
+      'edit',
+      'question'
+    ]);
+  });
+
+  it('goes on with the answer of the company once it was sent', () => {
+    expect(ids(sent())).toEqual(['update_status', 'download', 'edit', 'question']);
+    expect(primary(sent())).toBe('update_status');
+    expect(ids(sent({ submittedAt: at(-9) })).slice(0, 2)).toEqual(['follow_up', 'update_status']);
+    expect(primary(sent({ submittedAt: at(-9) }))).toBe('follow_up');
+
+    const interview = sent({ respondedAt: at(-1), interviewAt: at(-1), interviewDate: at(2) });
+    expect(primary(interview)).toBe('interview');
+    expect(primary(interview, { interviewPrepared: true })).toBe('update_status');
+    expect(ids(interview, { interviewPrepared: true })).toContain('interview');
+  });
+
+  it('has nothing left to push once it is over', () => {
+    const over = sent({ outcome: 'rejected', outcomeAt: at(0) });
+    expect(primary(over)).toBeUndefined();
+    expect(ids(over)).toEqual(['download', 'edit', 'question']);
   });
 });
 

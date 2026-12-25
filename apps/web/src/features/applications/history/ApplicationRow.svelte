@@ -1,29 +1,28 @@
 <script lang="ts">
   import { formatShortDate } from '$lib/format.js';
-  import type {
-    ApplicationSource,
-    ApplicationSummary,
-    ApplicationTrackingStatus
-  } from '@vitfolio/shared';
+  import type { ApplicationSource, ApplicationSummary } from '@vitfolio/shared';
   import * as Table from '$lib/components/ui/table/index.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';
   import { sourceLabel } from '../presentation.js';
+  import { trackingDetail } from '../tracking/next-actions.js';
+  import type { TrackingController } from '../tracking/tracking.svelte.js';
   import ApplicationActions from './ApplicationActions.svelte';
   import { formatRelativeTime } from './application-status.js';
 
   interface Props {
     variant: 'preparation' | 'sent';
     item: ApplicationSummary;
+    tracking: TrackingController;
     onOpen: (id: string) => void;
-    onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
     onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, item, onOpen, onDelete, onTrack, onSource }: Props = $props();
+  let { variant, item, tracking, onOpen, onDelete, onSource }: Props = $props();
 
   const dateLabel = $derived(variant === 'sent' ? item.tracking.submittedAt : item.updatedAt);
+  const detail = $derived(trackingDetail(item, new Date()));
 
   /** Company and, when the user said it, where the job was found. */
   const origin = $derived(
@@ -66,9 +65,12 @@
   <Table.Cell>
     <ApplicationStatusMenu
       {item}
-      onTrack={(status) => onTrack(item.id, status)}
+      onTrack={(status) => tracking.choose(item, status)}
       onSource={(source) => onSource(item.id, source)}
     />
+    {#if detail}
+      <p class="text-muted-foreground text-xs">{detail}</p>
+    {/if}
   </Table.Cell>
   <Table.Cell>
     <MatchMeter score={item.matchScore} />
@@ -79,10 +81,10 @@
         {formatRelativeTime(dateLabel)}
       </time>
     {:else}
-      <span aria-label="Data não registrada">—</span>
+      Não enviada
     {/if}
   </Table.Cell>
   <Table.Cell>
-    <ApplicationActions {variant} {item} {onOpen} {onTrack} {onDelete} />
+    <ApplicationActions {item} {tracking} {onOpen} {onDelete} />
   </Table.Cell>
 </Table.Row>

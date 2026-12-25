@@ -1,12 +1,25 @@
 import type { ApplicationStatus, ApplicationSummary } from '../schemas/application.js';
 import type { ApplicationTracking } from '../schemas/tracking.js';
 
+/** The tracking of an application nothing was registered about. */
+export const EMPTY_TRACKING: ApplicationTracking = {
+  submittedAt: null,
+  respondedAt: null,
+  interviewAt: null,
+  offerAt: null,
+  interviewDate: null,
+  followedUpAt: null,
+  remindAt: null,
+  outcome: null,
+  outcomeAt: null
+};
+
 /** Where an application is in its life: being prepared, sent and followed, or finished. */
 export type ApplicationPhase = 'preparation' | 'tracking' | 'closed';
 
 type PreparationStage = 'draft' | 'analyzed' | 'reviewing' | 'failed' | 'ready';
 const TRACKING_STAGES = ['submitted', 'responded', 'interview', 'offer'] as const;
-const CLOSED_STAGES = ['rejected', 'no_response', 'withdrawn'] as const;
+const CLOSED_STAGES = ['accepted', 'rejected', 'no_response', 'withdrawn'] as const;
 
 export type ApplicationStage =
   | PreparationStage

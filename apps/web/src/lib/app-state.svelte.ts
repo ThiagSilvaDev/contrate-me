@@ -4,7 +4,7 @@ import {
   type ApplicationSource,
   type ApplicationSummary,
   type ApplicationTracking,
-  type ApplicationTrackingStatus,
+  type ApplicationTrackingInput,
   type FullProfile,
   type HealthResponse,
   type ModelOption,
@@ -60,16 +60,31 @@ class AppStateStore {
     return request;
   }
 
-  async updateApplicationTracking(id: string, status: ApplicationTrackingStatus): Promise<void> {
-    const tracking = await api.updateApplicationTracking(id, status);
-    this.setApplicationTracking(id, tracking);
+  updateApplicationTracking(
+    id: string,
+    input: ApplicationTrackingInput
+  ): Promise<ApplicationTracking> {
+    return this.saveTracking(id, api.updateApplicationTracking(id, input));
   }
 
-  setApplicationTracking(id: string, tracking: ApplicationTracking): void {
+  /** Puts back what the application had before a change. */
+  restoreApplicationTracking(
+    id: string,
+    tracking: ApplicationTracking
+  ): Promise<ApplicationTracking> {
+    return this.saveTracking(id, api.restoreApplicationTracking(id, tracking));
+  }
+
+  private async saveTracking(
+    id: string,
+    request: Promise<ApplicationTracking>
+  ): Promise<ApplicationTracking> {
+    const tracking = await request;
     this.applicationsRequest = null;
     this.applications = this.applications.map((item) =>
       item.id === id ? { ...item, tracking } : item
     );
+    return tracking;
   }
 
   /**

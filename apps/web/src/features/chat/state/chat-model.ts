@@ -1,8 +1,8 @@
 import {
-  applicationStage,
+  applicationPhase,
   HIDDEN,
+  nextActions,
   normalizeLookupKey,
-  stagePhase,
   undoneChanges
 } from '@vitfolio/shared';
 import type {
@@ -15,6 +15,7 @@ import type {
   PlanChange
 } from '@vitfolio/shared';
 import { formatDayLongMonth, formatTime } from '$lib/format.js';
+import { trackingNote } from '../../applications/tracking/next-actions.js';
 
 /** Adds a streamed message, or replaces it when the same id arrives again. */
 export function upsertMessage(messages: ChatMessage[], message: ChatMessage): ChatMessage[] {
@@ -102,6 +103,9 @@ export type ChatActionId =
   | 'generate'
   | 'download'
   | 'mark_sent'
+  | 'interview'
+  | 'follow_up'
+  | 'update_status'
   | 'one_page'
   | 'edit'
   | 'question';
@@ -114,16 +118,29 @@ export interface ChatAction {
 
 /** What "Deixar em 1 página" asks for, shown as the user's message. */
 export const ONE_PAGE_INSTRUCTION = 'Deixe o currículo em 1 página.';
+/** What "Preparar entrevista" asks, shown as the user's message. */
+export const INTERVIEW_QUESTION =
+  'Como me preparar para a entrevista desta vaga? O que podem perguntar sobre a minha experiência?';
+
+/** What the actions depend on besides the application. */
+export interface ChatActionContext {
+  now?: Date;
+  /** The newest questions card takes answers, and its own button moves the conversation on. */
+  questionsOpen: boolean;
+  /** Pages of the résumé as it is: the real count, or the one estimated from the draft. */
+  pages: number | null;
+  /** The files were downloaded in this visit, so the next step is to send them. */
+  downloaded: boolean;
+  /** "Preparar entrevista" was already answered in this conversation. */
+  interviewPrepared: boolean;
+}
 
 const ASK: ChatAction = { id: 'question', label: 'Fazer uma pergunta' };
 
-/**
- * The buttons under the conversation. While the questions card takes answers, its
- * own button moves the conversation on; a new chat has the job field instead.
- */
+/** The buttons under the conversation; a new chat has the job field instead. */
 export function chatActions(
   application: ApplicationDetail | null,
-  questionsOpen: boolean
+  context: ChatActionContext
 ): ChatAction[] {
   switch (chatPhase(application)) {
     case 'new':
@@ -131,39 +148,87 @@ export function chatActions(
     case 'pipeline':
       return [{ id: 'continue', label: 'Continuar', primary: true }];
     case 'questions':
-      return questionsOpen
+      return context.questionsOpen
         ? [ASK]
         : [{ id: 'write_draft', label: 'Escrever o rascunho', primary: true }, ASK];
     case 'drafted':
-      return draftedActions(application!);
+      return draftedActions(application!, context);
   }
 }
 
 /** With files that match the résumé the next step is to use them, not to make them again. */
-function draftedActions(application: ApplicationDetail): ChatAction[] {
-  const { hasPdf, hasDocx, pageCount } = application;
-  const onePage: ChatAction[] =
-    pageCount === 1 && !documentsStale(application)
-      ? []
-      : [{ id: 'one_page', label: 'Deixar em 1 página' }];
+function draftedActions(application: ApplicationDetail, context: ChatActionContext): ChatAction[] {
+  const { hasPdf, hasDocx } = application;
+  const hasFiles = hasPdf || Boolean(hasDocx);
   const edit: ChatAction = { id: 'edit', label: 'Pedir um ajuste' };
-  if (!(hasPdf || hasDocx) || documentsStale(application)) {
-    const label = hasPdf || hasDocx ? 'Gerar de novo' : 'Gerar Word e PDF';
-    return [{ id: 'generate', label, primary: true }, ...onePage, edit, ASK];
+  const phase = applicationPhase(application);
+  if (phase !== 'preparation') {
+    return [
+      ...(phase === 'tracking' ? trackingActions(application, context) : []),
+      ...(documentsStale(application) ? [GENERATE_AGAIN] : []),
+      ...(hasFiles ? [{ id: 'download' as const, label: downloadLabel(application) }] : []),
+      edit,
+      ASK
+    ];
   }
-  const sent = stagePhase(applicationStage(application)) !== 'preparation';
+  const onePage: ChatAction[] =
+    context.pages === 1 ? [] : [{ id: 'one_page', label: 'Deixar em 1 página' }];
+  if (!hasFiles || documentsStale(application)) {
+    const generate: ChatAction = hasFiles
+      ? GENERATE_AGAIN
+      : { id: 'generate', label: 'Gerar Word e PDF' };
+    return [{ ...generate, primary: true }, ...onePage, edit, ASK];
+  }
+  const { downloaded } = context;
   return [
-    { id: 'download', label: hasPdf ? 'Baixar PDF' : 'Baixar Word', primary: !sent },
-    ...(sent ? [] : [{ id: 'mark_sent' as const, label: 'Marcar como enviada' }]),
+    { id: 'download', label: downloadLabel(application), primary: !downloaded },
+    { id: 'mark_sent', label: 'Marcar como enviada', primary: downloaded },
     ...onePage,
     edit,
     ASK
   ];
 }
 
-/** Files and tracking stay on this computer; everything else calls the AI. */
+const GENERATE_AGAIN: ChatAction = { id: 'generate', label: 'Gerar de novo' };
+const downloadLabel = ({ hasPdf }: ApplicationDetail) => (hasPdf ? 'Baixar PDF' : 'Baixar Word');
+
+/** Once it is sent, the conversation is about the company's answer. */
+function trackingActions(
+  application: ApplicationDetail,
+  { now = new Date(), interviewPrepared }: ChatActionContext
+): ChatAction[] {
+  const due = nextActions([application], now)[0]?.kind;
+  const update: ChatAction = { id: 'update_status', label: 'Atualizar situação' };
+  if (due === 'follow-up') {
+    return [{ id: 'follow_up', label: 'Pedir retorno', primary: true }, update];
+  }
+  if (due === 'interview') {
+    const prepare: ChatAction = { id: 'interview', label: 'Preparar entrevista' };
+    return interviewPrepared
+      ? [{ ...update, primary: true }, prepare]
+      : [{ ...prepare, primary: true }, update];
+  }
+  return [{ ...update, primary: true }];
+}
+
+/** Why the main action is the next step, once the résumé leaves the app. */
+export function chatNote(
+  application: ApplicationDetail | null,
+  downloaded: boolean,
+  now = new Date()
+): string | null {
+  if (!application) return null;
+  const next = nextActions([application], now)[0];
+  if (next?.kind !== 'submit') return trackingNote(application, now);
+  // Ready since another day: it may have been sent without telling the app.
+  return !documentsStale(application) && (downloaded || next.days > 0)
+    ? 'Já enviou o currículo? Marque como enviada para acompanhar a resposta.'
+    : null;
+}
+
+/** Files and tracking stay out of the AI; everything else calls it. */
 export function needsAi(action: ChatActionId): boolean {
-  return !['generate', 'download', 'mark_sent'].includes(action);
+  return !['generate', 'download', 'mark_sent', 'follow_up', 'update_status'].includes(action);
 }
 
 /** What the text field is open for. Text is only typed for one of these. */

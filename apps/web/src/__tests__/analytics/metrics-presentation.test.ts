@@ -6,7 +6,6 @@ import {
   rateText,
   trendText
 } from '../../features/analytics/metrics-presentation.js';
-import { followUpText, waitingText } from '../../features/applications/history/next-actions.js';
 
 describe('metric texts', () => {
   it('always shows the counts, and the percentage only of a large enough group', () => {
@@ -30,25 +29,5 @@ describe('metric texts', () => {
     expect(daysText(0.2)).toBe('menos de 1 dia');
     expect(daysText(1.2)).toBe('cerca de 1 dia');
     expect(daysText(6.5)).toBe('cerca de 7 dias');
-  });
-});
-
-describe('next action texts', () => {
-  it('says what each application waits for and for how long', () => {
-    expect(waitingText({ kind: 'interview-follow-up', days: 1 })).toBe(
-      'Entrevista registrada há 1 dia'
-    );
-    expect(waitingText({ kind: 'follow-up', days: 9 })).toBe(
-      'Envio registrado há 9 dias, sem resposta'
-    );
-    expect(waitingText({ kind: 'submit', days: 3 })).toBe(
-      'Pronta e parada há 3 dias, sem envio registrado'
-    );
-    expect(waitingText({ kind: 'submit', days: 0 })).toBe('Pronta para enviar hoje');
-  });
-
-  it('writes a different message after an interview', () => {
-    expect(followUpText('follow-up', 'Dev')).toContain('Enviei minha candidatura');
-    expect(followUpText('interview-follow-up', 'Dev')).toContain('conversa sobre a vaga de Dev');
   });
 });

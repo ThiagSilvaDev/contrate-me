@@ -1,54 +1,68 @@
 <script lang="ts">
-  import { Ellipsis } from '@lucide/svelte';
+  import { Download, Ellipsis } from '@lucide/svelte';
   import {
+    applicationPhase,
     applicationStage,
-    type ApplicationSummary,
-    type ApplicationTrackingStatus
+    nextActions,
+    type ApplicationSummary
   } from '@vitfolio/shared';
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { api } from '$lib/api/index.js';
   import { STAGE_PRESENTATION } from '../presentation.js';
+  import { NEXT_ACTION_LABEL } from '../tracking/next-actions.js';
+  import type { TrackingController } from '../tracking/tracking.svelte.js';
 
   interface Props {
-    variant: 'preparation' | 'sent';
     item: ApplicationSummary;
+    tracking: TrackingController;
     onOpen: (id: string) => void;
-    onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
     class?: string;
   }
 
-  let { variant, item, onOpen, onTrack, onDelete, class: className }: Props = $props();
-
-  let trackingBusy = $state(false);
+  let { item, tracking, onOpen, onDelete, class: className }: Props = $props();
 
   const stage = $derived(applicationStage(item));
-  const canMarkSent = $derived(stage === 'ready');
-  // Every row in preparation has a next step; once sent, the status menu drives tracking.
-  const showPrimaryAction = $derived(variant === 'preparation');
-
-  async function markSent() {
-    if (trackingBusy) return;
-    trackingBusy = true;
-    try {
-      await onTrack(item.id, 'submitted');
-    } finally {
-      trackingBusy = false;
-    }
-  }
+  /** The same action the overview asks for; a sent application only has one when it is due. */
+  const next = $derived(nextActions([item], new Date())[0]);
+  /** What is ready to be sent is one click away; the menu has both files at any stage. */
+  const readyFile = $derived(
+    stage !== 'ready'
+      ? null
+      : item.hasPdf
+        ? { label: 'Baixar PDF', href: api.getPdfDownloadUrl(item.id) }
+        : item.hasDocx
+          ? { label: 'Baixar Word', href: api.getDocxDownloadUrl(item.id) }
+          : null
+  );
 </script>
 
 <div class={['flex items-center justify-end gap-2', className]}>
-  {#if showPrimaryAction}
+  {#if next}
     <Button
       variant="outline"
       size="sm"
       class="max-md:flex-1"
-      disabled={canMarkSent && trackingBusy}
-      onclick={() => (canMarkSent ? void markSent() : onOpen(item.id))}
+      disabled={tracking.isSaving(item.id)}
+      onclick={() => tracking.run(next)}
     >
-      {canMarkSent ? 'Marcar como enviada' : STAGE_PRESENTATION[stage].ctaLabel}
+      {NEXT_ACTION_LABEL[next.kind]}
+    </Button>
+  {:else if applicationPhase(item) === 'preparation'}
+    <Button variant="outline" size="sm" class="max-md:flex-1" onclick={() => onOpen(item.id)}>
+      {STAGE_PRESENTATION[stage].ctaLabel}
+    </Button>
+  {/if}
+  {#if readyFile}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      href={readyFile.href}
+      aria-label={`${readyFile.label}: ${item.jobTitle}`}
+      title={readyFile.label}
+    >
+      <Download class="size-4" aria-hidden="true" />
     </Button>
   {/if}
 

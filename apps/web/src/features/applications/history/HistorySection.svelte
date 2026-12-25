@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
-  import type {
-    ApplicationSource,
-    ApplicationSummary,
-    ApplicationTrackingStatus
-  } from '@vitfolio/shared';
+  import type { ApplicationSource, ApplicationSummary } from '@vitfolio/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
@@ -24,10 +20,18 @@
   import { api } from '../../../lib/api/index.js';
   import { appState } from '../../../lib/app-state.svelte.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
-  import { historyPath, router, type HistoryTab } from '../../../lib/router.svelte.js';
+  import {
+    applicationPath,
+    historyPath,
+    router,
+    type HistoryTab
+  } from '../../../lib/router.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
+  import TrackingDialog from '../tracking/TrackingDialog.svelte';
+  import { TrackingController } from '../tracking/tracking.svelte.js';
 
   const items = $derived(appState.applications);
+  const tracking = new TrackingController();
   let loading = $state(true);
   let loadError = $state('');
   let searchQuery = $state('');
@@ -55,7 +59,8 @@
     },
     closed: {
       title: 'Nenhuma candidatura encerrada',
-      description: 'Recusas, desistências e vagas sem retorno ficam guardadas aqui.'
+      description:
+        'Ofertas aceitas, recusas, desistências e vagas sem retorno ficam guardadas aqui.'
     },
     attention: { title: 'Nenhuma pendência', description: 'Nada precisa da sua atenção agora.' }
   };
@@ -99,15 +104,6 @@
       loadError = err instanceof Error ? err.message : 'Falha ao carregar candidaturas';
     } finally {
       loading = false;
-    }
-  }
-
-  async function updateTracking(id: string, status: ApplicationTrackingStatus) {
-    try {
-      await appState.updateApplicationTracking(id, status);
-      toast.success('Acompanhamento atualizado.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
     }
   }
 
@@ -301,9 +297,9 @@
             variant={tableVariant}
             caption="Lista de candidaturas"
             items={filteredItems}
-            onOpen={(id) => router.navigate(`/applications/${id}`)}
+            onOpen={(id) => router.navigate(applicationPath(id))}
+            {tracking}
             onDelete={removeItem}
-            onTrack={updateTracking}
             onSource={updateSource}
           />
         {/if}
@@ -311,3 +307,5 @@
     </Tabs.Root>
   {/if}
 </section>
+
+<TrackingDialog {tracking} />

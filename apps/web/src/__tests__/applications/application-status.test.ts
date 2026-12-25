@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ApplicationSummary } from '@vitfolio/shared';
+import { EMPTY_TRACKING, type ApplicationSummary } from '@vitfolio/shared';
 import {
   computeHistoryStats,
   defaultHistoryTab,
@@ -13,15 +13,7 @@ import {
 function trackingOf(
   overrides: Partial<ApplicationSummary['tracking']> = {}
 ): ApplicationSummary['tracking'] {
-  return {
-    submittedAt: null,
-    respondedAt: null,
-    interviewAt: null,
-    offerAt: null,
-    outcome: null,
-    outcomeAt: null,
-    ...overrides
-  };
+  return { ...EMPTY_TRACKING, ...overrides };
 }
 
 function createSummary(
@@ -41,7 +33,7 @@ function createSummary(
     reasoningUsed: 'off',
     status,
     hasPdf: status === 'generated',
-    tracking: trackingOf({ submittedAt: null, respondedAt: null, interviewAt: null }),
+    tracking: EMPTY_TRACKING,
     source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -126,44 +118,37 @@ describe('application-status helpers', () => {
     expect(filterApplications(sampleItems, 'tracking', 'ifood')).toEqual([]);
   });
 
-  it('keeps preparation statuses static and makes them selectable from ready onward', () => {
-    expect(statusMenuModel(createSummary('a', 'reviewing')).interactive).toBe(false);
-    expect(statusMenuModel(createSummary('b', 'draft')).interactive).toBe(false);
-    expect(statusMenuModel(createSummary('c', 'generated')).interactive).toBe(true);
+  it('offers the steps once there is a file to send, and giving up at any point', () => {
+    const groups = (item: ApplicationSummary) =>
+      statusMenuModel(item).groups.map(({ options }) => options.map(({ label }) => label));
+    const steps = ['Enviada', 'Resposta recebida', 'Entrevista', 'Oferta'];
+
+    expect(groups(createSummary('a', 'reviewing'))).toEqual([['Desistiu']]);
+    expect(groups(createSummary('b', 'generated'))).toEqual([steps, ['Desistiu']]);
     // A failed generation that still has a file can still be sent.
-    const failed = createSummary('d', 'failed', { hasPdf: false, hasDocx: true });
-    expect(statusMenuModel(failed).interactive).toBe(true);
-    expect(statusMenuModel(createSummary('e', 'failed', { hasPdf: false })).interactive).toBe(
-      false
-    );
+    const failed = createSummary('c', 'failed', { hasPdf: false, hasDocx: true });
+    expect(groups(failed)).toEqual([steps, ['Desistiu']]);
+    expect(groups(createSummary('d', 'failed', { hasPdf: false }))).toEqual([['Desistiu']]);
   });
 
-  it('groups progress and closing options, marks the current one and locks closing before sending', () => {
+  it('marks where a sent application is and lets it be reopened after it ends', () => {
     const at = '2026-01-02T00:00:00.000Z';
-    const ready = statusMenuModel(createSummary('a', 'generated'));
-    expect(ready.groups.map((g) => [g.id, g.current])).toEqual([
-      ['progress', null],
-      ['close', null]
-    ]);
-    expect(ready.groups[0].options.map((o) => o.label)).toEqual([
-      'Enviada',
-      'Resposta recebida',
-      'Entrevista',
-      'Oferta'
-    ]);
-    expect(ready.groups[1].options.every((o) => o.disabled && o.disabledReason)).toBe(true);
-    expect(ready.canReset).toBe(false);
+    expect(statusMenuModel(createSummary('a', 'generated')).canReset).toBe(false);
 
     const interview = statusMenuModel(
       createSummary('b', 'generated', {
         tracking: trackingOf({ submittedAt: at, respondedAt: at, interviewAt: at })
       })
     );
-    expect(interview.groups[0].current).toBe('interview');
-    expect(interview.groups[1].options.some((o) => o.disabled)).toBe(false);
+    expect(interview.groups[0]!.current).toBe('interview');
+    expect(interview.groups[1]!.options.map(({ value }) => value)).toEqual([
+      'accepted',
+      'rejected',
+      'no_response',
+      'withdrawn'
+    ]);
     expect(interview.canReset).toBe(true);
 
-    // Closed applications mark the outcome and offer to reopen at a milestone.
     const closed = statusMenuModel(
       createSummary('c', 'generated', {
         tracking: trackingOf({ submittedAt: at, outcome: 'rejected', outcomeAt: at })
@@ -173,6 +158,14 @@ describe('application-status helpers', () => {
       ['Reabrir em', null],
       ['Encerrar', 'rejected']
     ]);
+
+    // Given up before it was sent: it goes back to the preparation.
+    const dropped = statusMenuModel(
+      createSummary('d', 'reviewing', {
+        tracking: trackingOf({ outcome: 'withdrawn', outcomeAt: at })
+      })
+    );
+    expect(dropped).toMatchObject({ groups: [{ current: 'withdrawn' }], canReset: true });
   });
 
   it('lists what a status change would erase so it can be confirmed', () => {
@@ -197,6 +190,9 @@ describe('application-status helpers', () => {
       'Entrevista',
       'Recusada'
     ]);
+    // Nothing was sent, so taking the application back loses nothing.
+    const dropped = trackingOf({ outcome: 'withdrawn', outcomeAt: at });
+    expect(trackingChangeLoss(dropped, 'untracked')).toEqual([]);
   });
 });
 

@@ -2,13 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_MODEL_CHOICE,
+  EMPTY_TRACKING,
   type ChatMessage,
   type ChatThread,
   type ChatTurnEvent,
   type FullProfile,
   type SettingsResponse
 } from '@vitfolio/shared';
-import { setPendingChatStart } from '../../features/chat/state/chat-launch.js';
+import {
+  setPendingChatAction,
+  setPendingChatStart
+} from '../../features/chat/state/chat-launch.js';
+import { INTERVIEW_QUESTION } from '../../features/chat/state/chat-model.js';
 import {
   ChatSession,
   RECONNECT_DELAYS_MS,
@@ -21,7 +26,7 @@ import * as readiness from '../../lib/readiness.js';
 import { router } from '../../lib/router.svelte.js';
 import { session as signIn } from '../../lib/session.svelte.js';
 import { toast } from '../../lib/toast.svelte.js';
-import { buildApplicationDetail } from '../fixtures.js';
+import { buildApplicationDetail, buildPlan } from '../fixtures.js';
 
 // The session's turn lifecycle without a page: following, reconnecting and stopping.
 
@@ -386,5 +391,67 @@ describe('ChatSession job source', () => {
       ['app', null]
     ]);
     expect(session.application?.source).toBeNull();
+  });
+});
+
+describe('ChatSession after the résumé is ready', () => {
+  const ready = buildApplicationDetail({
+    status: 'generated',
+    hasPdf: true,
+    pdfMatchesPlan: true,
+    tailoringPlan: buildPlan(),
+    updatedAt: new Date().toISOString()
+  });
+  const open = async (messages: ChatMessage[] = [question, answer], detail = ready) => {
+    vi.spyOn(api, 'getApplication').mockResolvedValue(detail);
+    vi.spyOn(api, 'getChat').mockResolvedValue({ messages, checkpoints: [] });
+    const session = new ChatSession({ routeId: () => 'app', view });
+    await session.load('app');
+    return session;
+  };
+  const main = (session: ChatSession) => session.actions.find(({ primary }) => primary)?.id;
+
+  it('goes from the download to registering that it was sent', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const submittedAt = new Date().toISOString();
+    const save = vi
+      .spyOn(api, 'updateApplicationTracking')
+      .mockResolvedValue({ ...EMPTY_TRACKING, submittedAt });
+    const told = vi.spyOn(toast, 'withAction').mockReturnValue(1);
+    const session = await open();
+    expect(main(session)).toBe('download');
+    expect(session.note).toBeNull();
+
+    await session.runAction('download');
+    expect(click).toHaveBeenCalledOnce();
+    expect(main(session)).toBe('mark_sent');
+    expect(session.note).toContain('Já enviou o currículo?');
+
+    await session.runAction('mark_sent');
+    expect(save).toHaveBeenCalledWith('app', { status: 'submitted' });
+    expect(session.application?.tracking.submittedAt).toBe(submittedAt);
+    expect(main(session)).toBe('update_status');
+    expect(session.note).toContain('lembramos você no Início');
+    expect(told).toHaveBeenCalledWith(
+      'Candidatura marcada como enviada.',
+      'success',
+      expect.objectContaining({ label: 'Desfazer' }),
+      session.note
+    );
+  });
+
+  it('prepares the interview when it was asked for elsewhere, and only once', async () => {
+    const send = vi.spyOn(api, 'sendChat').mockResolvedValue();
+    setPendingChatAction('app', 'interview');
+    await open();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![1]).toMatchObject({ text: INTERVIEW_QUESTION, intent: 'question' });
+
+    setPendingChatAction('app', 'interview');
+    await open([chatMessage('m1', 'user', INTERVIEW_QUESTION), answer]);
+    // Chosen for another conversation: it does not wait for that one.
+    setPendingChatAction('other', 'interview');
+    await open();
+    expect(send).toHaveBeenCalledOnce();
   });
 });

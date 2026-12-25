@@ -5,6 +5,7 @@ import {
   type ModelOption
 } from '@vitfolio/shared';
 import { evaluateProfileReadiness } from '$lib/readiness.js';
+import { applicationPath } from '$lib/router.svelte.js';
 import { profilePath } from '../profile/state/section-slugs.js';
 import type { AiAccess } from './ai-access.js';
 
@@ -42,7 +43,7 @@ function continueApplication(application: ApplicationSummary, ai: AiAccess): Ste
   if (ai === 'none' && application.status !== 'reviewing') {
     return { note: `${NO_AI} Quando estiver, é só continuar a candidatura.` };
   }
-  return { action: 'Continuar', path: `/applications/${encodeURIComponent(application.id)}` };
+  return { action: 'Continuar', path: applicationPath(application.id) };
 }
 
 /** The way to the first résumé, each step read from what the person really has. */

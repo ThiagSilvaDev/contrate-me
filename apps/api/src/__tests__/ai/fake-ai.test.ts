@@ -225,6 +225,7 @@ describe('Fake AI server', () => {
         'responded',
         'interview',
         'offer',
+        'accepted',
         'rejected',
         'no_response',
         'withdrawn'

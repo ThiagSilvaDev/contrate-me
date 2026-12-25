@@ -1,20 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import type { ApplicationSummary } from '@vitfolio/shared';
+import { EMPTY_TRACKING, type ApplicationSummary } from '@vitfolio/shared';
 import HistorySection from '../../features/applications/history/HistorySection.svelte';
 import { api } from '../../lib/api/index.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';
-
-const NOT_SENT = {
-  submittedAt: null,
-  respondedAt: null,
-  interviewAt: null,
-  offerAt: null,
-  outcome: null,
-  outcomeAt: null
-};
 
 function summary(overrides: Partial<ApplicationSummary>): ApplicationSummary {
   return {
@@ -30,7 +21,7 @@ function summary(overrides: Partial<ApplicationSummary>): ApplicationSummary {
     status: 'generated',
     hasPdf: true,
     hasDocx: true,
-    tracking: NOT_SENT,
+    tracking: EMPTY_TRACKING,
     source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -72,7 +63,7 @@ beforeEach(() => {
       id: 'app-2',
       jobTitle: 'Pessoa Desenvolvedora Java',
       companyName: 'Loja Exemplo',
-      tracking: { ...NOT_SENT, submittedAt: '2026-01-02T00:00:00.000Z' }
+      tracking: { ...EMPTY_TRACKING, submittedAt: '2026-01-02T00:00:00.000Z' }
     })
   ];
 });

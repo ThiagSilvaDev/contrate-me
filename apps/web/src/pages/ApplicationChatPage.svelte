@@ -11,6 +11,7 @@
   import ModelSelector from '$lib/components/composed/ModelSelector.svelte';
   import ApplicationStatusMenu from '../features/applications/ApplicationStatusMenu.svelte';
   import SourceSelect from '../features/applications/SourceSelect.svelte';
+  import TrackingDialog from '../features/applications/tracking/TrackingDialog.svelte';
   import ExportCheckDialog from '../features/chat/dialogs/ExportCheckDialog.svelte';
   import ChatSidePanel from '../features/chat/panel/ChatSidePanel.svelte';
   import {
@@ -141,6 +142,7 @@
         session.sheetOpen = false;
         void session.generate();
       }}
+      onDownload={() => (session.downloaded = true)}
       onFocus={(requirementId, focus) => void session.setFocus(requirementId, focus)}
       prioritiesPending={session.prioritiesPending}
       onApplyPriorities={() => void session.applyPriorities()}
@@ -155,7 +157,7 @@
     quiet
     outdated={documentsStale(application)}
     item={application}
-    onTrack={(status) => session.trackApplication(status)}
+    onTrack={(status) => session.tracking.choose(application, status)}
     onSource={(source) => session.setSource(source)}
   />
 {/snippet}
@@ -367,6 +369,7 @@
                   onOpenPanel={(tab) => session.openPanel(tab)}
                   onShowChanges={(itemIds) => session.showChanges(itemIds)}
                   onGenerate={() => void session.generate()}
+                  onDownload={() => (session.downloaded = true)}
                   onProfileAdded={(updated, updatedProfile) =>
                     session.profileAdded(updated, updatedProfile)}
                 />
@@ -470,6 +473,7 @@
             <ChatActionBar
               bind:this={actionBar}
               actions={session.actions}
+              note={session.note}
               running={session.running}
               blockedReason={session.blockedReason}
               onAction={(id) => void session.runAction(id)}
@@ -581,6 +585,8 @@
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<TrackingDialog tracking={session.tracking} onLostFocus={() => actionBar?.focusAction()} />
 
 {#if session.application && session.profile}
   <ExportCheckDialog

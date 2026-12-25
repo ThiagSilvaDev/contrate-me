@@ -3,7 +3,8 @@ import {
   AddEvidenceAnswerInputSchema,
   ApplicationSourceInputSchema,
   ApplicationTrackingInputSchema,
-  CreateApplicationInputSchema
+  CreateApplicationInputSchema,
+  RestoredTrackingSchema
 } from '@vitfolio/shared';
 import { parseBodyOrThrow } from '../lib/http-error.js';
 import type { ApplicationService } from '../services/application-service.js';
@@ -25,12 +26,18 @@ export function registerApplicationRoutes(
   });
 
   app.patch<{ Params: { id: string } }>('/api/applications/:id/tracking', async (request) => {
-    const { status } = parseBodyOrThrow(
+    const input = parseBodyOrThrow(
       ApplicationTrackingInputSchema,
       request.body,
       'Situação inválida'
     );
-    return service(request).updateTracking(request.params.id, status);
+    return service(request).updateTracking(request.params.id, input);
+  });
+
+  // "Desfazer": the page sends back what the application had before its last change.
+  app.put<{ Params: { id: string } }>('/api/applications/:id/tracking', async (request) => {
+    const tracking = parseBodyOrThrow(RestoredTrackingSchema, request.body, 'Situação inválida');
+    return service(request).saveTracking(request.params.id, tracking);
   });
 
   app.patch<{ Params: { id: string } }>('/api/applications/:id/source', async (request) => {

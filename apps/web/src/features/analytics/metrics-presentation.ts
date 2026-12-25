@@ -48,7 +48,7 @@ export const PERIOD_OPTIONS: readonly { value: string; label: string; period: Me
 
 /** What each number means, in the words of whoever reads it (DOMAIN §4.11). */
 export const METRIC_HELP = {
-  nextActions: `Primeiro quem já passou por entrevista, depois currículos prontos sem envio e candidaturas sem resposta há mais de ${FOLLOW_UP_AFTER_DAYS} dias. Os dias contam a partir da data registrada no app.`,
+  nextActions: `Primeiro as entrevistas, depois os currículos prontos sem envio, as candidaturas sem novidade há ${FOLLOW_UP_AFTER_DAYS} dias e os rascunhos parados. Os dias contam a partir da data registrada no app.`,
   sent: 'Candidaturas que você marcou como enviadas no período. As que ainda não foram enviadas não entram em nenhuma conta.',
   waiting: 'Enviadas no período, sem resposta registrada e ainda abertas.',
   replies: `Empresas que responderam, mesmo que com uma recusa. “Sem retorno” e desistência não contam. A porcentagem aparece a partir de ${MIN_RATE_SAMPLE} envios.`,

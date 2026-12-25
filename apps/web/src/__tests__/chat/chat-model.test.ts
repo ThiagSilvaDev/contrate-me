@@ -17,7 +17,7 @@ import {
 } from '../../features/chat/state/chat-model.js';
 import { buildPreviewMarks } from '../../features/chat/panel/preview-marks.js';
 import { previewSelector } from '../../features/chat/panel/preview-reveal.js';
-import { buildPlan, planText as text } from '../fixtures.js';
+import { buildApplicationDetail, buildPlan, planText as text } from '../fixtures.js';
 
 function message(id: string, overrides: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -114,8 +114,14 @@ describe('chat model', () => {
 
   it('follows the conversation phase to pick the actions', () => {
     expect(chatPhase(null)).toBe('new');
-    const ids = (app: ApplicationDetail | null, open = false) =>
-      chatActions(app, open).map(({ id }) => id);
+    const ids = (app: ApplicationDetail | null, questionsOpen = false) =>
+      chatActions(app, {
+        now: new Date(),
+        questionsOpen,
+        pages: 2,
+        downloaded: false,
+        interviewPrepared: false
+      }).map(({ id }) => id);
     expect(ids(null)).toEqual([]);
     const base = { tailoringPlan: null, fitAssessment: null, evidenceQuestions: null };
     expect(ids(base as unknown as ApplicationDetail)).toEqual(['continue']);
@@ -127,7 +133,11 @@ describe('chat model', () => {
     expect(chatPhase(questions)).toBe('questions');
     expect(ids(questions, true)).toEqual(['question']);
     expect(ids(questions)).toEqual(['write_draft', 'question']);
-    const drafted = { ...questions, tailoringPlan: plan } as ApplicationDetail;
+    const drafted = buildApplicationDetail({
+      ...questions,
+      status: 'reviewing',
+      tailoringPlan: plan
+    });
     expect(chatPhase(drafted)).toBe('drafted');
     expect(ids(drafted)).toEqual(['generate', 'one_page', 'edit', 'question']);
   });

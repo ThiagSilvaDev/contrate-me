@@ -1,6 +1,11 @@
 import type { InjectOptions } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApplicationDetail, ChatThread, FullProfile } from '@vitfolio/shared';
+import {
+  EMPTY_TRACKING,
+  type ApplicationDetail,
+  type ChatThread,
+  type FullProfile
+} from '@vitfolio/shared';
 import type { ApiClient } from '../../dev/sign-in.js';
 import { insertAiCall } from '../../repositories/ai-usage-repository.js';
 import {
@@ -143,6 +148,10 @@ function attempts(): Record<string, Attempt> {
     'PATCH /api/applications/:id/tracking': {
       url: `${application}/tracking`,
       payload: { status: 'submitted' }
+    },
+    'PUT /api/applications/:id/tracking': {
+      url: `${application}/tracking`,
+      payload: { ...EMPTY_TRACKING, submittedAt: '2026-01-01T00:00:00.000Z' }
     },
     'PATCH /api/applications/:id/source': {
       url: `${application}/source`,

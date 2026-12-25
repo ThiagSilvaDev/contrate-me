@@ -3,15 +3,16 @@ import {
   ApplicationDetailSchema,
   ApplicationSourceInputSchema,
   ApplicationSummaryListSchema,
+  ApplicationTrackingSchema,
   EvidenceAnswerAddedResultSchema,
   OkResponseSchema,
   type AddEvidenceAnswerInput,
   type ApplicationSource,
   type ApplicationTracking,
-  type ApplicationTrackingStatus,
+  type ApplicationTrackingInput,
   type ModelChoice
 } from '@vitfolio/shared';
-import { patchJson, postJson, request } from './http.js';
+import { patchJson, postJson, putJson, request } from './http.js';
 
 export function getDocxDownloadUrl(id: string): string {
   return `/api/applications/${encodeURIComponent(id)}/download/docx`;
@@ -40,10 +41,20 @@ export const applicationsApi = {
   listApplications: () => request('/api/applications', undefined, ApplicationSummaryListSchema),
   getApplicationAnalytics: () =>
     request('/api/applications/analytics', undefined, ApplicationAnalyticsSchema),
-  updateApplicationTracking: (id: string, status: ApplicationTrackingStatus) =>
-    patchJson<ApplicationTracking>(`/api/applications/${encodeURIComponent(id)}/tracking`, {
-      status
-    }),
+  /** Registers one thing that happened. */
+  updateApplicationTracking: (id: string, input: ApplicationTrackingInput) =>
+    patchJson(
+      `/api/applications/${encodeURIComponent(id)}/tracking`,
+      input,
+      ApplicationTrackingSchema
+    ),
+  /** Puts back what the application had before a change. */
+  restoreApplicationTracking: (id: string, tracking: ApplicationTracking) =>
+    putJson(
+      `/api/applications/${encodeURIComponent(id)}/tracking`,
+      tracking,
+      ApplicationTrackingSchema
+    ),
   /** Where the job was found; null clears it. */
   updateApplicationSource: (id: string, source: ApplicationSource | null) =>
     patchJson(

@@ -6,7 +6,6 @@ import {
   undoneChanges,
   type ApplicationDetail,
   type ApplicationSource,
-  type ApplicationTrackingStatus,
   type ApplicationUsageSummary,
   type ChatCheckpoint,
   type ChatCommand,
@@ -26,18 +25,26 @@ import { ApiError } from '$lib/api/http.js';
 import { appState } from '$lib/app-state.svelte.js';
 import { confirmDialog } from '$lib/confirm.svelte.js';
 import { evaluateProfileReadiness } from '$lib/readiness.js';
-import { router } from '$lib/router.svelte.js';
+import { applicationPath, router } from '$lib/router.svelte.js';
 import { session } from '$lib/session.svelte.js';
 import { toast } from '$lib/toast.svelte.js';
 import { registerUnsavedGuard } from '$lib/unsaved-guard.svelte.js';
+import { TrackingController } from '../../applications/tracking/tracking.svelte.js';
 import type { SideTab } from '../panel/ChatSidePanel.svelte';
 import type { PreviewItem } from '../panel/preview-marks.js';
-import { rememberRunningStart, runningStart, takePendingChatStart } from './chat-launch.js';
+import {
+  rememberRunningStart,
+  runningStart,
+  takePendingChatAction,
+  takePendingChatStart
+} from './chat-launch.js';
 import {
   chatActions,
+  chatNote,
   chatPhase,
   changedItemIdsOf,
   documentsStale,
+  INTERVIEW_QUESTION,
   latestChangesCard,
   latestDocumentsMessageId,
   ONE_PAGE_INSTRUCTION,
@@ -50,7 +57,7 @@ import {
   type TextMode
 } from './chat-model.js';
 import { loadDrafts, saveDrafts } from './draft-store.js';
-import { exportCheck } from '../dialogs/export-check.js';
+import { exportCheck, resumePages } from '../dialogs/export-check.js';
 import { expectedSeconds, rememberStage } from './stage-timing.js';
 import {
   chatTitle,
@@ -157,6 +164,13 @@ export class ChatSession {
   /** Read out by screen readers when a message arrives; the thread itself is not live. */
   announcement = $state('');
   exportCheckOpen = $state(false);
+  /** The files were downloaded in this visit, so the next step is to send them. */
+  downloaded = $state(false);
+
+  /** What happens after the résumé is sent. */
+  readonly tracking = new TrackingController((id, tracking) => {
+    if (this.application?.id === id) this.application = { ...this.application, tracking };
+  });
 
   #turn: AbortController | null = null;
   #runningTurnId: string | null = null;
@@ -189,7 +203,21 @@ export class ChatSession {
   readonly undone = $derived(undoneChanges(this.messages));
   readonly changedIds = $derived(changedItemIdsOf(this.lastChanges));
   readonly openQuestionsId = $derived(openQuestionsMessageId(this.messages, this.application));
-  readonly actions = $derived(chatActions(this.application, Boolean(this.openQuestionsId)));
+  readonly pages = $derived(
+    this.application && this.profile ? resumePages(this.application, this.profile) : null
+  );
+  readonly interviewPrepared = $derived(
+    this.messages.some(({ role, text }) => role === 'user' && text === INTERVIEW_QUESTION)
+  );
+  readonly actions = $derived(
+    chatActions(this.application, {
+      questionsOpen: Boolean(this.openQuestionsId),
+      pages: this.pages,
+      downloaded: this.downloaded,
+      interviewPrepared: this.interviewPrepared
+    })
+  );
+  readonly note = $derived(chatNote(this.application, this.downloaded));
   readonly textMode = $derived<TextMode | null>(
     // An application still loading is not a new one.
     this.phase === 'new' ? (this.loading || this.loadedId ? null : 'job') : this.openIntent
@@ -330,6 +358,8 @@ export class ChatSession {
     this.sheetOpen = false;
     this.editing = null;
     this.exportCheckOpen = false;
+    this.downloaded = false;
+    this.tracking.open = false;
     this.announcement = '';
     this.unseen = null;
     this.panelNews = false;
@@ -340,6 +370,7 @@ export class ChatSession {
     const token = ++this.#loadSeq;
     // Only a reload leaves one behind; moving between pages forgets it.
     const start = id ? null : runningStart();
+    const chosen = id ? takePendingChatAction(id) : null;
     this.#resetState();
     this.loadedId = id;
     this.loading = true;
@@ -385,7 +416,7 @@ export class ChatSession {
       const pending = takePendingChatStart();
       if (pending) this.jobSource = pending.source;
       if (start?.applicationId && !pending) {
-        void router.navigate(`/applications/${encodeURIComponent(start.applicationId)}`, true);
+        void router.navigate(applicationPath(start.applicationId), true);
       } else if (start && !pending) {
         this.pendingText = start.text;
         this.jobSource = start.source ?? null;
@@ -401,6 +432,8 @@ export class ChatSession {
     } else if (this.application && !this.messages.length && !this.blockedReason) {
       // Created through the API (or drafted before the chat): run what is missing.
       void this.runTurn({ command: 'continue' });
+    } else if (chosen === 'interview' && !this.interviewPrepared && !this.blockedReason) {
+      void this.runAction(chosen);
     }
   }
 
@@ -714,7 +747,7 @@ export class ChatSession {
         return;
       }
     }
-    void router.navigate(`/applications/${encodeURIComponent(id)}`, true);
+    void router.navigate(applicationPath(id), true);
   }
 
   async send(mode: TextMode, text: string) {
@@ -779,6 +812,7 @@ export class ChatSession {
   }
 
   async runAction(id: ChatActionId) {
+    const { application } = this;
     switch (id) {
       case 'edit':
       case 'question':
@@ -786,14 +820,23 @@ export class ChatSession {
       case 'one_page':
         await this.runTurn({ text: ONE_PAGE_INSTRUCTION, intent: 'edit', ...this.model });
         break;
+      case 'interview':
+        await this.runTurn({ text: INTERVIEW_QUESTION, intent: 'question', ...this.model });
+        break;
       case 'generate':
         await this.generate();
         break;
       case 'download':
         return this.download();
       case 'mark_sent':
-        await this.trackApplication('submitted');
+        if (application) await this.tracking.register(application, { status: 'submitted' });
         break;
+      case 'follow_up':
+        if (application) this.tracking.show(application, 'follow-up');
+        return;
+      case 'update_status':
+        if (application) this.tracking.show(application, 'news');
+        return;
       case 'write_draft':
         await this.runCommand('proceed');
         break;
@@ -847,6 +890,7 @@ export class ChatSession {
       : api.getDocxDownloadUrl(application.id);
     link.download = '';
     link.click();
+    this.downloaded = true;
   }
 
   /** Exports at once when nothing deserves a look first. */
@@ -859,12 +903,13 @@ export class ChatSession {
       this.exportCheckOpen = true;
       return;
     }
-    await this.runTurn({ command: 'generate', ...this.model });
+    await this.confirmGenerate();
   }
 
   /** Exports after the user went through the export check. */
   confirmGenerate() {
     this.exportCheckOpen = false;
+    this.downloaded = false;
     return this.runTurn({ command: 'generate', ...this.model });
   }
 
@@ -1051,21 +1096,6 @@ export class ChatSession {
     if (saved) this.editing = null;
   }
 
-  async trackApplication(status: ApplicationTrackingStatus) {
-    const target = this.application;
-    if (!target) return;
-    try {
-      const tracking = await api.updateApplicationTracking(target.id, status);
-      if (this.application?.id === target.id) {
-        this.application = { ...this.application, tracking };
-      }
-      appState.setApplicationTracking(target.id, tracking);
-      toast.success('Acompanhamento atualizado.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
-    }
-  }
-
   /** Where the job was found. It stays editable while the AI works: no turn depends on it. */
   async setSource(source: ApplicationSource | null) {
     const target = this.application;
@@ -1102,7 +1132,7 @@ function reportInBackground(event: ChatTurnEvent, failed: boolean) {
     failed ? 'error' : 'success',
     {
       label: 'Abrir',
-      onClick: () => void router.navigate(`/applications/${encodeURIComponent(id)}`)
+      onClick: () => void router.navigate(applicationPath(id))
     }
   );
 }

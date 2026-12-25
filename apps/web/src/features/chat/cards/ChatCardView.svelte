@@ -35,6 +35,7 @@
     onOpenPanel: (tab: SideTab) => void;
     onShowChanges: (itemIds: string[]) => void;
     onGenerate: () => void;
+    onDownload: () => void;
     onProfileAdded: (application: ApplicationDetail, profile: FullProfile) => void;
   }
 
@@ -57,6 +58,7 @@
     onOpenPanel,
     onShowChanges,
     onGenerate,
+    onDownload,
     onProfileAdded
   }: Props = $props();
 
@@ -166,6 +168,7 @@
           class={buttonVariants({ size: 'sm', variant: 'outline' })}
           href={api.getDocxDownloadUrl(application.id)}
           download
+          onclick={onDownload}
         >
           <Download class="size-3.5" aria-hidden="true" /> Word
         </a>
@@ -176,6 +179,7 @@
           class={buttonVariants({ size: 'sm', variant: 'outline' })}
           href={api.getPdfDownloadUrl(application.id)}
           download
+          onclick={onDownload}
         >
           <Download class="size-3.5" aria-hidden="true" /> PDF
         </a>

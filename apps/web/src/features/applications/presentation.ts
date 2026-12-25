@@ -123,6 +123,7 @@ export const STAGE_PRESENTATION: Record<ApplicationStage, ApplicationStatusPrese
   responded: { label: 'Resposta recebida', ctaLabel: 'Abrir', tone: TONES.primary },
   interview: { label: 'Entrevista', ctaLabel: 'Abrir', tone: TONES.success },
   offer: { label: 'Oferta', ctaLabel: 'Abrir', tone: TONES.success },
+  accepted: { label: 'Oferta aceita', ctaLabel: 'Abrir', tone: TONES.success },
   rejected: { label: 'Recusada', ctaLabel: 'Abrir', tone: TONES.danger },
   no_response: { label: 'Sem retorno', ctaLabel: 'Abrir', tone: TONES.neutral },
   withdrawn: { label: 'Desistiu', ctaLabel: 'Abrir', tone: TONES.neutral }
