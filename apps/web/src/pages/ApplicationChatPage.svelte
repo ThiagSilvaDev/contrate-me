@@ -28,6 +28,7 @@
     TEXT_MODES,
     timeDivider
   } from '../features/chat/state/chat-model.js';
+  import { chatOrigin } from '../features/chat/state/chat-origin.js';
   import { describeTurnAlert, setOnScreen } from '../features/chat/state/turn-alerts.js';
   import ChatActionBar from '../features/chat/thread/ChatActionBar.svelte';
   import ChatComposer from '../features/chat/thread/ChatComposer.svelte';
@@ -76,6 +77,14 @@
       focusAction: (id) => actionBar?.focusAction(id)
     }
   });
+
+  const origin = $derived(chatOrigin(router.previousRoute, router.previousPath));
+
+  function goBack() {
+    // Going back in the history finds the page where it was left.
+    if (origin.path === router.previousPath) window.history.back();
+    else void router.navigate(origin.path);
+  }
 
   /** Without a profile the panel has nothing to show, and the page has one thing to do. */
   const hasPanel = $derived(!session.needsProfile);
@@ -189,9 +198,9 @@
         variant="ghost"
         size="icon-sm"
         class="text-muted-foreground shrink-0 rounded-lg"
-        onclick={() => router.navigate('/applications')}
-        aria-label="Voltar para Candidaturas"
-        title="Voltar para Candidaturas"
+        onclick={goBack}
+        aria-label={origin.label}
+        title={origin.label}
       >
         <ArrowLeft class="size-4" aria-hidden="true" />
       </Button>

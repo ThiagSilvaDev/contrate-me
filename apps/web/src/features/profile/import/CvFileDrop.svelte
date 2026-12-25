@@ -55,14 +55,16 @@
     <div class="min-w-40 flex-1">
       <p class="text-foreground text-sm font-semibold">{title}</p>
       <p class="text-muted-foreground mt-0.5 text-sm">
-        PDF ou DOCX de até {MAX_CV_FILE_MB} MB. Dá para arrastar até aqui.
+        PDF ou DOCX de até {MAX_CV_FILE_MB} MB.
+        <span class="pointer-coarse:hidden">Dá para arrastar até aqui.</span>
       </p>
     </div>
   {/if}
   <Button size="lg" class="px-4" onclick={() => fileInput?.click()}>Escolher arquivo</Button>
   {#if !title}
     <p class="text-muted-foreground text-sm">
-      PDF ou DOCX de até {MAX_CV_FILE_MB} MB. Se preferir, arraste o arquivo até aqui.
+      PDF ou DOCX de até {MAX_CV_FILE_MB} MB.
+      <span class="pointer-coarse:hidden">Se preferir, arraste o arquivo até aqui.</span>
     </p>
   {/if}
   <input

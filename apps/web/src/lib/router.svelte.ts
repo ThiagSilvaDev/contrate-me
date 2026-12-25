@@ -158,11 +158,22 @@ class RouterState {
     };
   }
 
+  /** The place of the entry on screen in the history: lower after going back. */
+  get entry(): number {
+    return this.position;
+  }
+
   /** The path one step back in the history, when this entry was opened from inside the app. */
   get previousPath(): string | null {
+    void this.path; // The browser's state is the one of the entry on screen, and does not react.
     const state = window.history.state as Record<string, unknown> | null;
     const from = state?.[HISTORY_FROM];
     return typeof from === 'string' ? from : null;
+  }
+
+  get previousRoute(): RouteMatch | null {
+    const path = this.previousPath;
+    return path === null ? null : parsePath(path);
   }
 
   /** Asks about unsaved changes, for leaving the app without a navigation (sign-out). */

@@ -279,7 +279,10 @@
       </ul>
       {#if skills.length > 1}
         <p class="text-muted-foreground text-xs">
-          Para mudar a ordem, arraste ou clique na alça de uma habilidade e use as setas.
+          Para mudar a ordem,
+          <span class="pointer-coarse:hidden">arraste ou clique na alça</span>
+          <span class="pointer-fine:hidden">toque na alça</span>
+          de uma habilidade e use as setas.
         </p>
         <p class="sr-only" role="status">{moveNotice}</p>
       {/if}

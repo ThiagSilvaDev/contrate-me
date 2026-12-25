@@ -87,3 +87,26 @@ it('names the tab and moves the keyboard to the page that opens after a chat', a
   expect(document.title).toBe('Candidaturas · Vitfolio');
   expect(document.activeElement?.tagName).toBe('MAIN');
 });
+
+it('goes back from a chat to the page it was opened from, as it was left', async () => {
+  await router.navigate('/applications/preparation', true);
+  app = mount(App, { target: document.body });
+  await waitForHeading('Candidaturas');
+  await settle();
+  const main = document.querySelector('main')!;
+  const scrollTo = vi.spyOn(main, 'scrollTo');
+  main.scrollTop = 320;
+
+  await router.navigate('/applications/app');
+  await waitForHeading('Analista de Dados');
+  await settle();
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
+
+  document
+    .querySelector<HTMLButtonElement>('button[aria-label="Voltar para Candidaturas"]')!
+    .click();
+  await waitForHeading('Candidaturas');
+  await settle();
+  expect(router.path).toBe('/applications/preparation');
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 320, behavior: 'instant' });
+});

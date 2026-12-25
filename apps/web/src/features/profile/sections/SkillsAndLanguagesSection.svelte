@@ -128,7 +128,11 @@
       {#if skillCategories.length > 1}
         <p class="text-muted-foreground flex items-center gap-1.5">
           <Move class="size-3.5 shrink-0" aria-hidden="true" />
-          Arraste as linhas ou use as setas para ordenar as categorias no currículo.
+          <span>
+            <span class="pointer-coarse:hidden">Arraste as linhas ou use as setas</span>
+            <span class="pointer-fine:hidden">Use as setas</span>
+            para ordenar as categorias no currículo.
+          </span>
         </p>
       {/if}
     </div>
