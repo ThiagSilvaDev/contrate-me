@@ -7,13 +7,13 @@ GitHub Actions ── images ─────────────────
        │                                                    │
        └── settings, compose.yaml, deploy.sh (SSH) ──▶ server ◀┘
 
-Browser ── HTTPS ──▶ web (Caddy: certificate and the web app) ── /api ──▶ api ──▶ postgres
-                                                                                    ▲
-                                                               backup (one a day) ──┤
-                                          alloy (optional) ──▶ Grafana Cloud        ┘
+Browser ── HTTPS ──▶ web (Caddy: certificate, landing page, web app) ── /api ──▶ api ──▶ postgres
+                                                                                           ▲
+                                                                      backup (one a day) ──┤
+                                                 alloy (optional) ──▶ Grafana Cloud        ┘
 ```
 
-Only `web` is reachable from outside. The files are in `deploy/`: `Dockerfile`, `Caddyfile`, `compose.yaml`, `backup.sh`, and `deploy.sh`, which runs on the server.
+Only `web` is reachable from outside. At `/` it shows the landing page to visitors and the app to whoever has a session; `/landing/` always shows the page. The files are in `deploy/`: `Dockerfile`, `Caddyfile`, `compose.yaml`, `backup.sh`, and `deploy.sh`, which runs on the server.
 
 ## First time
 
@@ -85,6 +85,8 @@ GitHub never shows a secret again.
 2. In **Administração**, set the app's monthly AI budget and the default limit of each person. **There is no limit until you do.** Set a spending limit at DeepSeek and OpenAI too: theirs holds even if this app has a bug.
 3. To bring your profile from your computer, use **Exportar perfil** there and import the file here.
 4. Set up the [monitoring](./OBSERVABILITY.md#setup) and copy the [backups](#backups) somewhere else.
+
+Whoever asks for an invite on the landing page appears in **Administração**. The app sends no email about it.
 
 ## Deploying
 

@@ -6,6 +6,7 @@ Vitfolio is a workbench for tailoring résumés with AI and interactive review (
 
 - [API](apps/api/AGENTS.md) (`@vitfolio/api`) owns HTTP endpoints, persistence, and backend workflows.
 - [Web](apps/web/AGENTS.md) (`@vitfolio/web`) owns the application UI.
+- [Landing page](apps/landing/README.md) (`@vitfolio/landing`) is the static page visitors see before they sign in.
 - `packages/shared` (`@vitfolio/shared`) owns Zod schemas, shared types, and pure domain helpers. It builds to `dist/`.
 - `deploy/` holds the production images, Compose file and scripts, and `.github/workflows/` runs the checks and the deploy ([DEPLOYMENT.md](docs/DEPLOYMENT.md)). Workflow logs are public: never print a secret or what the server says.
 
@@ -39,7 +40,7 @@ Run `mise run check` before finishing (`mise exec -- npm run check` is equivalen
 
 - `main` is the only long-lived branch. Keep its history linear: a short-lived branch is fine, but fast-forward `main` to it (no merge commit) and delete it afterwards.
 - Commit and push only when the user asks.
-- Use Conventional Commits: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, or `chore`, with a scope when the change belongs to one area (`api`, `web`, `shared`, `ai`, `agents`). Mark breaking changes with `!` (for example, `refactor!: remove job scraping`).
+- Use Conventional Commits: `feat`, `fix`, `refactor`, `test`, `docs`, `style`, or `chore`, with a scope when the change belongs to one area (`api`, `web`, `landing`, `shared`, `ai`, `agents`). Mark breaking changes with `!` (for example, `refactor!: remove job scraping`).
 
 ## Context and token efficiency
 

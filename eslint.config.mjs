@@ -31,7 +31,7 @@ export default defineConfig(
 
   // Browser
   {
-    files: ['apps/web/**/*.{js,ts,svelte}'],
+    files: ['apps/{web,landing}/**/*.{js,ts,svelte}'],
     languageOptions: {
       globals: globals.browser
     }
@@ -39,7 +39,7 @@ export default defineConfig(
 
   // Svelte + TypeScript
   {
-    files: ['apps/web/**/*.svelte', 'apps/web/**/*.svelte.ts', 'apps/web/**/*.svelte.js'],
+    files: ['apps/{web,landing}/**/*.{svelte,svelte.ts,svelte.js}'],
     languageOptions: {
       parserOptions: {
         extraFileExtensions: ['.svelte'],

@@ -6,10 +6,11 @@ This document captures the architecture, key technical trade-offs, persistence m
 
 ## 1. Architectural Overview
 
-Vitfolio is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package:
+Vitfolio is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package, and a landing page in front of them:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
 2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns sign-in (Better Auth), persistence, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+3. **Landing page (`apps/landing`)** — static HTML written from Svelte components when it is built. It presents the app to visitors, and its only request is the one for an invite (ADR-13).
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
@@ -35,6 +36,7 @@ flowchart TB
         Artifacts[("data/artifacts/")]
     end
 
+    Landing["apps/landing (static HTML)"] -->|invite requests| Guard
     Web <-->|HTTP / SSE via /api proxy| Guard
     Guard --> Routes
     Routes --> Service
@@ -76,6 +78,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 | `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                                                                                                                          |
 | `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`, `settings` (Geral, Modelo de IA, Uso de IA, Ordem das seções, Skills de IA), `admin` (page: people, limits, budget, keys)          |
 | `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                                                                                                            |
+| `apps/landing`                    | `src/sections` (the page, top to bottom), `src/parts`, `src/content` (example and questions), `src/behavior` (form and job switch), `plugins/static-page.ts` (components to HTML)                            |
 
 ---
 
@@ -149,6 +152,12 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 - **Boundaries**: only the five Better Auth endpoints the app uses are served; any other answers 404. Its rate limits are kept in Postgres. Email goes through the small `EmailSender` interface, implemented over SMTP so that no provider is built in.
 - **Production by default**: `src/index.ts` always demands the production settings. The shortcuts (codes in the terminal, a derived cookie secret, fake data) live in `src/dev/`, which is not compiled into `dist/`.
 
+### ADR-13: A Static Landing Page at the App's Address
+
+- **Decision**: `apps/landing` is an app of its own. Its Svelte components become HTML when it is built, so the browser gets HTML, CSS and about 3 KB of script, for the invite form and the example that changes with the job. Caddy serves it at `/` to whoever has no session cookie, and at `/landing/` to everyone.
+- **Why**: Visitors and search engines read the page without running the app, and it opens fast on a slow phone. One address needs no second domain, certificate or CORS.
+- **Trade-off**: The page repeats the app's brand colors instead of importing them, because it uses none of the app's components.
+
 ---
 
 ## 3. Data Model (PostgreSQL + Prisma ORM)
@@ -185,6 +194,11 @@ erDiagram
         float limit_usd
         text removed_at
     }
+    invite_requests {
+        text id PK
+        text email UK
+        timestamp requested_at
+    }
     user_settings {
         text user_id PK
         text default_model
@@ -193,11 +207,6 @@ erDiagram
         text target_pages
         timestamp welcome_seen_at
         timestamp first_steps_dismissed_at
-    }
-    invite_requests {
-        text id PK
-        text email UK
-        timestamp requested_at
     }
     applications {
         text id PK
@@ -566,6 +575,7 @@ flowchart LR
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies, AI pricing/usage contracts, and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, usage API/formatting, budget alerts, analytics and UI logic.
+- **Landing page** (`apps/landing/src/__tests__`, Vitest): the finished HTML, the invite form, the job switch, and that the example résumés say only what the example profile says.
 - **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@vitfolio/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it. `npm run dev` and `dev:fake` also run `tsc --watch` on shared, so its `dist/` stays current while the API and web dev servers run.
 
 When changing AI behavior, add a regression test for the **guard or patcher** (deterministic) rather than depending on live model output.

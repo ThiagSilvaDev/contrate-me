@@ -8,6 +8,7 @@ A workbench for tailoring résumés with AI. Give it a job posting (pasted text)
 
 - **Sign-in without passwords**: Google, or a 6-digit code sent by email, for invited people only.
 - **People and limits**: an admin invites and removes people, sets a monthly AI limit in USD for each person and for the whole app, and can delete the data of someone who left.
+- **Landing page**: visitors see what the app does and ask for an invite. The requests wait for an admin in **Administração**.
 - **Master Profile**: one place for personal info, summary, experiences (with tagged bullets), projects, education, categorized skills, certifications, and languages. "Melhorar com IA" turns rough notes into stronger bullets, using only what you told it.
 - **Paste-only job input**: you paste the text of the posting. The app never opens job links or collects content from job sites.
 - **Truthful AI tailoring**: an automatic mode that uses `gpt-6.2-sol` for the fit diagnosis and the draft and `deepseek-flash` for the rest, or one model for every step with a selectable thinking level (DeepSeek also leaves an inspectable reasoning trace). Your résumé language is never translated, and every rewrite is tied to real profile record IDs, so no invented employers, dates, metrics, or skills.
@@ -22,22 +23,25 @@ Browser ── apps/web (Svelte 5, Vite) ──/api──▶ apps/api (Fastify, 
                                                  ├──▶ SMTP server and Google (sign-in)
                                                  └──▶ LibreOffice Writer (optional PDF export)
                      packages/shared: Zod schemas and domain helpers used by both apps
+
+Visitor ── apps/landing (static page, same address) ── invite request ──▶ apps/api
 ```
 
 See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design decisions and pipeline diagrams, and [docs/DOMAIN.md](./docs/DOMAIN.md) for entities, lifecycle, and business invariants.
 
 ## Repository layout
 
-| Path                     | Package            | Description                                                            |
-| :----------------------- | :----------------- | :--------------------------------------------------------------------- |
-| [`apps/api`](./apps/api) | `@vitfolio/api`    | Fastify backend: REST + SSE, persistence, AI, and résumé export        |
-| [`apps/web`](./apps/web) | `@vitfolio/web`    | Svelte 5 + Tailwind v4 frontend                                        |
-| `packages/shared`        | `@vitfolio/shared` | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`) |
-| `deploy/`                | n/a                | Production images, Compose file and scripts                            |
-| `docs/`                  | n/a                | Architecture, domain and operations documentation                      |
-| `data/`                  | n/a                | Generated documents and fake-mode artifacts (git-ignored)              |
+| Path                             | Package             | Description                                                            |
+| :------------------------------- | :------------------ | :--------------------------------------------------------------------- |
+| [`apps/api`](./apps/api)         | `@vitfolio/api`     | Fastify backend: REST + SSE, persistence, AI, and résumé export        |
+| [`apps/web`](./apps/web)         | `@vitfolio/web`     | Svelte 5 + Tailwind v4 frontend                                        |
+| [`apps/landing`](./apps/landing) | `@vitfolio/landing` | Landing page: static HTML written from Svelte components               |
+| `packages/shared`                | `@vitfolio/shared`  | Shared Zod schemas, types, and pure domain helpers (builds to `dist/`) |
+| `deploy/`                        | n/a                 | Production images, Compose file and scripts                            |
+| `docs/`                          | n/a                 | Architecture, domain and operations documentation                      |
+| `data/`                          | n/a                 | Generated documents and fake-mode artifacts (git-ignored)              |
 
-Each app has its own README with details: [API](./apps/api/README.md), [Web](./apps/web/README.md).
+Each app has its own README with details: [API](./apps/api/README.md), [Web](./apps/web/README.md), [Landing page](./apps/landing/README.md).
 
 ## Getting started
 
@@ -82,7 +86,7 @@ All settings come from `.env` (see [`.env.example`](./.env.example)); the API RE
 
 The app runs on one server with Docker Compose, installed by GitHub Actions with its settings in GitHub's secrets: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) has the steps. Logs, metrics, browser errors and alerts can go to Grafana Cloud: [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md).
 
-Without Docker, run `npm run build`, `npm run db:migrate -w @vitfolio/api`, then `npm start -w @vitfolio/api`, and serve `apps/web/dist` and `/api` from the same HTTPS address, as `deploy/Caddyfile` does. The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM`, an HTTPS `APP_URL` and `TRUSTED_PROXIES`, the proxy's address. Run one API process: chat turns and locks live in its memory.
+Without Docker, run `npm run build`, `npm run db:migrate -w @vitfolio/api`, then `npm start -w @vitfolio/api`, and serve `apps/web/dist`, `apps/landing/dist` (under `/landing/`) and `/api` from the same HTTPS address, as `deploy/Caddyfile` does. The API does not start without `AUTH_SECRET`, `SMTP_URL`, `EMAIL_FROM`, an HTTPS `APP_URL` and `TRUSTED_PROXIES`, the proxy's address. Run one API process: chat turns and locks live in its memory.
 
 To offer Google sign-in, create an OAuth client of type **Web application** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) with `<APP_URL>/api/auth/callback/google` as an authorized redirect URI, and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
@@ -102,11 +106,12 @@ Run from the repository root (every script also exists as a `mise run` task).
 | :------------------------------------ | :------------------------------------------------ |
 | `npm run dev`                         | Build shared, then watch it and run API and web   |
 | `npm run dev:api` / `npm run dev:web` | Run one side only                                 |
-| `npm run build`                       | Production build of shared, API, web              |
+| `npm run dev:landing`                 | Run the landing page                              |
+| `npm run build`                       | Production build of every workspace               |
 | `npm run lint` / `lint:fix`           | ESLint across TypeScript, `.mjs`, and Svelte      |
 | `npm run format` / `format:check`     | Prettier (with Svelte and Tailwind class sorting) |
 | `npm run typecheck`                   | `tsc` for shared, API; `svelte-check`             |
-| `npm run test`                        | Shared, API (requires Docker), and web tests      |
+| `npm run test`                        | Tests of every workspace (API requires Docker)    |
 | `npm run check`                       | Full gate: lint, format check, typecheck, test    |
 
 Database tasks (via `mise run`): `db:up` / `db:down` (start/stop local Postgres from `compose.yaml`), `db:migrate` (apply pending migrations), `db:migration -- --name <change>` (write a new migration from the changes in `apps/api/prisma/schema.prisma`), `db:generate` (regenerate the Prisma client), `db:studio` (Prisma Studio), and `db:psql` (`psql` shell).
@@ -123,4 +128,4 @@ Run `npm run check` before sending changes.
 
 ## Contributing
 
-Conventions for humans and coding agents are in [AGENTS.md](./AGENTS.md), with package-specific notes in [apps/api/AGENTS.md](./apps/api/AGENTS.md) and [apps/web/AGENTS.md](./apps/web/AGENTS.md). Update the Zod schemas in `packages/shared` first when changing an HTTP or AI JSON contract.
+Conventions for humans and coding agents are in [AGENTS.md](./AGENTS.md), with package-specific notes in [apps/api/AGENTS.md](./apps/api/AGENTS.md), [apps/web/AGENTS.md](./apps/web/AGENTS.md) and [apps/landing/README.md](./apps/landing/README.md). Update the Zod schemas in `packages/shared` first when changing an HTTP or AI JSON contract.

@@ -51,7 +51,7 @@ describe('createSmtpEmailSender', () => {
       subject: 'Seu convite para o Vitfolio'
     });
     expect(email.text).toContain('Marina convidou você');
-    expect(email.text).toContain('https://app.exemplo.com');
+    expect(email.text).toContain('https://app.exemplo.com/login');
     expect(email.text).toContain('use este e-mail: ana@exemplo.com');
   });
 

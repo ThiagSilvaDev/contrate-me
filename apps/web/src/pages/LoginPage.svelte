@@ -183,6 +183,13 @@
 
           <p class="text-muted-foreground text-center text-xs">
             O acesso é só para quem recebeu um convite.
+            <!-- Not "/": there, the cookie of a session that ended still opens the app. -->
+            <a
+              href="/landing/#convite"
+              class="hover:text-foreground inline-flex min-h-6 items-center whitespace-nowrap underline underline-offset-2"
+            >
+              Pedir convite
+            </a>
           </p>
         {:else}
           <form onsubmit={verify} class="space-y-4">
