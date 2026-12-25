@@ -8,6 +8,7 @@
     type ResumeSectionKey,
     type TailoredResumeData
   } from '@vitfolio/shared';
+  import type { PreviewParts } from './preview-parts.js';
   import { Pencil } from '@lucide/svelte';
   import type { PreviewItem, PreviewMarks } from '../../chat/panel/preview-marks.js';
 
@@ -19,6 +20,10 @@
     marks?: PreviewMarks;
     selectedItemId?: string | null;
     onSelectItem?: (item: PreviewItem) => void;
+    /** Whole parts of the page to point at, in place of `marks`. */
+    parts?: PreviewParts;
+    /** Draws the name and the main sections that are still empty, as blank lines. */
+    placeholders?: boolean;
   }
 
   let {
@@ -27,7 +32,9 @@
     density = 'normal',
     marks,
     selectedItemId = null,
-    onSelectItem
+    onSelectItem,
+    parts,
+    placeholders = false
   }: Props = $props();
 
   const compact = $derived(density === 'compact');
@@ -95,7 +102,15 @@
     }
   }
 
-  const visibleSections = $derived(orderedSections.filter(hasSection));
+  /** Widths, in percent, of the blank lines that stand for a section. */
+  const BLANK_LINES: Partial<Record<ResumeSectionKey, number[]>> = {
+    experiences: [58, 94, 88, 74],
+    skills: [82, 54],
+    educations: [68, 42]
+  };
+  const visibleSections = $derived(
+    orderedSections.filter((key) => hasSection(key) || (placeholders && key in BLANK_LINES))
+  );
   const languagesLine = $derived(
     data.languages.length > 0
       ? `Idiomas: ${data.languages
@@ -142,6 +157,35 @@
   {/if}
 {/snippet}
 
+{#snippet part(id: string, content: Snippet)}
+  {#if parts?.ids.has(id)}
+    {@const selected = parts.selectedId === id}
+    <!-- A div for the same reason as above. -->
+    <div
+      role="button"
+      tabindex="0"
+      aria-pressed={selected}
+      data-preview-part={id}
+      onclick={() => parts.onSelect(id)}
+      onkeydown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        parts.onSelect(id);
+      }}
+      class={[
+        'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 focus-visible:ring-ring -mx-2 cursor-pointer rounded-md px-2 py-1 transition-colors focus-visible:ring-2 focus-visible:outline-none motion-safe:duration-500',
+        selected
+          ? 'bg-primary/8 ring-primary ring-2'
+          : 'hover:bg-muted/60 hover:ring-input hover:ring-1'
+      ]}
+    >
+      {@render content()}
+    </div>
+  {:else}
+    {@render content()}
+  {/if}
+{/snippet}
+
 <article
   aria-label="Documento do currículo"
   data-density={density}
@@ -152,47 +196,54 @@
       : 'px-5 py-5 text-[12.5px] leading-[1.45] sm:px-7 sm:py-6'
   ]}
 >
-  {#if !hasAnyContent}
+  {#if !hasAnyContent && !placeholders}
     <p class="text-muted-foreground py-12 text-center text-xs">
       Preencha seu Perfil mestre para visualizar a prévia do currículo.
     </p>
   {:else}
-    <header class={compact ? 'space-y-0.5' : 'space-y-1'}>
-      {#if data.basics.fullName.trim()}
-        {#snippet nameBlock()}
-          <h2
-            class={[
-              'text-foreground font-bold tracking-tight',
-              compact ? 'text-[17px] leading-snug' : 'text-[19px] leading-snug'
-            ]}
-          >
-            {data.basics.fullName}
-          </h2>
-        {/snippet}
-        {@render nameBlock()}
-      {/if}
+    {#snippet pageHeader()}
+      <header class={compact ? 'space-y-0.5' : 'space-y-1'}>
+        {#if data.basics.fullName.trim()}
+          {#snippet nameBlock()}
+            <h2
+              class={[
+                'text-foreground font-bold tracking-tight',
+                compact ? 'text-[17px] leading-snug' : 'text-[19px] leading-snug'
+              ]}
+            >
+              {data.basics.fullName}
+            </h2>
+          {/snippet}
+          {@render nameBlock()}
+        {:else if placeholders}
+          <p class="text-muted-foreground text-[19px] leading-snug font-bold tracking-tight">
+            Seu nome
+          </p>
+        {/if}
 
-      {#if data.basics.headline.trim()}
-        {#snippet headlineBlock()}
-          <p class="text-foreground">{data.basics.headline}</p>
-        {/snippet}
-        {@render interactive(marks?.headline, headlineBlock)}
-      {/if}
+        {#if data.basics.headline.trim()}
+          {#snippet headlineBlock()}
+            <p class="text-foreground">{data.basics.headline}</p>
+          {/snippet}
+          {@render interactive(marks?.headline, headlineBlock)}
+        {/if}
 
-      {#if contacts || links}
-        {#snippet contactBlock()}
-          <div class={['text-muted-foreground', compact ? 'text-[10.5px]' : 'text-[11px]']}>
-            {#if contacts}
-              <p>{contacts}</p>
-            {/if}
-            {#if links}
-              <p class="wrap-anywhere">{links}</p>
-            {/if}
-          </div>
-        {/snippet}
-        {@render contactBlock()}
-      {/if}
-    </header>
+        {#if contacts || links}
+          {#snippet contactBlock()}
+            <div class={['text-muted-foreground', compact ? 'text-[10.5px]' : 'text-[11px]']}>
+              {#if contacts}
+                <p>{contacts}</p>
+              {/if}
+              {#if links}
+                <p class="wrap-anywhere">{links}</p>
+              {/if}
+            </div>
+          {/snippet}
+          {@render contactBlock()}
+        {/if}
+      </header>
+    {/snippet}
+    {@render part('basics', pageHeader)}
 
     {#each visibleSections as sectionKey (sectionKey)}
       <section class={compact ? 'mt-2.5' : 'mt-3.5'} data-preview-section={sectionKey}>
@@ -205,11 +256,20 @@
           {RESUME_SECTION_LABELS[sectionKey]}
         </h3>
 
-        {#if sectionKey === 'summary'}
+        {#if !hasSection(sectionKey)}
+          <div class="space-y-2 py-1.5" aria-hidden="true">
+            {#each BLANK_LINES[sectionKey] ?? [] as width, index (index)}
+              <div class="bg-muted h-2 rounded-full" style:width={`${width}%`}></div>
+            {/each}
+          </div>
+        {:else if sectionKey === 'summary'}
           {#snippet summaryBlock()}
             <p class="whitespace-pre-line">{data.basics.summary}</p>
           {/snippet}
-          {@render interactive(marks?.summary, summaryBlock)}
+          {#snippet summaryPart()}
+            {@render interactive(marks?.summary, summaryBlock)}
+          {/snippet}
+          {@render part('basics', summaryPart)}
         {:else if sectionKey === 'experiences'}
           <div class={compact ? 'space-y-2' : 'space-y-2.5'}>
             {#each data.experiences as exp (exp.id)}
@@ -219,39 +279,42 @@
                 exp.location
               ])}
               {@const bulletMarks = marks?.experienceBullets.get(exp.id)}
-              <div data-preview-record={exp.id}>
-                {#snippet expHeaderBlock()}
-                  <div>
-                    {#if expHeader}
-                      <p class="text-foreground font-bold">{expHeader}</p>
-                    {/if}
-                    {#if exp.subtitle?.trim()}
-                      <p class="text-foreground/90 italic">{exp.subtitle}</p>
-                    {/if}
-                    {#if expMeta}
-                      <p class="text-muted-foreground">{expMeta}</p>
-                    {/if}
-                  </div>
-                {/snippet}
-                {@render expHeaderBlock()}
+              {#snippet expRecord()}
+                <div data-preview-record={exp.id}>
+                  {#snippet expHeaderBlock()}
+                    <div>
+                      {#if expHeader}
+                        <p class="text-foreground font-bold">{expHeader}</p>
+                      {/if}
+                      {#if exp.subtitle?.trim()}
+                        <p class="text-foreground/90 italic">{exp.subtitle}</p>
+                      {/if}
+                      {#if expMeta}
+                        <p class="text-muted-foreground">{expMeta}</p>
+                      {/if}
+                    </div>
+                  {/snippet}
+                  {@render expHeaderBlock()}
 
-                {#if exp.bullets.length > 0}
-                  <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
-                    {#each exp.bullets as bullet, idx (`${exp.id}-${idx}`)}
-                      {@const mark = bulletMarks?.[idx] ?? null}
-                      <li>
-                        {#snippet bulletContent()}
-                          <span class="flex items-start gap-1.5">
-                            <span aria-hidden="true" class="shrink-0 select-none">•</span>
-                            <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
-                          </span>
-                        {/snippet}
-                        {@render interactive(mark, bulletContent)}
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
+                  {#if exp.bullets.length > 0}
+                    <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
+                      {#each exp.bullets as bullet, idx (`${exp.id}-${idx}`)}
+                        {@const mark = bulletMarks?.[idx] ?? null}
+                        <li>
+                          {#snippet bulletContent()}
+                            <span class="flex items-start gap-1.5">
+                              <span aria-hidden="true" class="shrink-0 select-none">•</span>
+                              <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
+                            </span>
+                          {/snippet}
+                          {@render interactive(mark, bulletContent)}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+              {/snippet}
+              {@render part(exp.id, expRecord)}
             {/each}
           </div>
         {:else if sectionKey === 'projects'}
@@ -263,97 +326,113 @@
               ])}
               {@const projLinks = joinParts([...new Set([proj.url, proj.repoUrl])])}
               {@const bulletMarks = marks?.projectBullets.get(proj.id)}
-              <div data-preview-record={proj.id}>
-                {#snippet projHeaderBlock()}
-                  <div>
-                    <p class="text-foreground font-bold">{proj.name}</p>
-                    {#if projMeta}
-                      <p class="text-muted-foreground">{projMeta}</p>
-                    {/if}
-                    {#if proj.techStack.length > 0}
-                      <p class="text-foreground/90">{proj.techStack.join(', ')}</p>
-                    {/if}
-                    {#if projLinks}
-                      <p class="text-muted-foreground wrap-anywhere">{projLinks}</p>
-                    {/if}
-                  </div>
-                {/snippet}
-                {@render projHeaderBlock()}
+              {#snippet projRecord()}
+                <div data-preview-record={proj.id}>
+                  {#snippet projHeaderBlock()}
+                    <div>
+                      <p class="text-foreground font-bold">{proj.name}</p>
+                      {#if projMeta}
+                        <p class="text-muted-foreground">{projMeta}</p>
+                      {/if}
+                      {#if proj.techStack.length > 0}
+                        <p class="text-foreground/90">{proj.techStack.join(', ')}</p>
+                      {/if}
+                      {#if projLinks}
+                        <p class="text-muted-foreground wrap-anywhere">{projLinks}</p>
+                      {/if}
+                    </div>
+                  {/snippet}
+                  {@render projHeaderBlock()}
 
-                {#if proj.bullets.length > 0}
-                  <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
-                    {#each proj.bullets as bullet, idx (`${proj.id}-${idx}`)}
-                      {@const mark = bulletMarks?.[idx] ?? null}
-                      <li>
-                        {#snippet bulletContent()}
-                          <span class="flex items-start gap-1.5">
-                            <span aria-hidden="true" class="shrink-0 select-none">•</span>
-                            <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
-                          </span>
-                        {/snippet}
-                        {@render interactive(mark, bulletContent)}
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
+                  {#if proj.bullets.length > 0}
+                    <ul class={['mt-1 pl-2', compact ? 'space-y-0.5' : 'space-y-1']}>
+                      {#each proj.bullets as bullet, idx (`${proj.id}-${idx}`)}
+                        {@const mark = bulletMarks?.[idx] ?? null}
+                        <li>
+                          {#snippet bulletContent()}
+                            <span class="flex items-start gap-1.5">
+                              <span aria-hidden="true" class="shrink-0 select-none">•</span>
+                              <span class="min-w-0 flex-1 whitespace-pre-line">{bullet}</span>
+                            </span>
+                          {/snippet}
+                          {@render interactive(mark, bulletContent)}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+              {/snippet}
+              {@render part(proj.id, projRecord)}
             {/each}
           </div>
         {:else if sectionKey === 'skills'}
           <div class={compact ? 'space-y-0.5' : 'space-y-1'}>
-            {#each data.skillCategories as category (category.id)}
-              {@const mark = marks?.skillCategories.get(category.id)}
-              {#snippet skillBlock()}
-                <p>
-                  <span class="font-medium">{category.name}:</span>
-                  {category.skills.join(', ')}
-                </p>
+            {#if data.skillCategories.length}
+              {#snippet skillsPart()}
+                <div class={compact ? 'space-y-0.5' : 'space-y-1'}>
+                  {#each data.skillCategories as category (category.id)}
+                    {@const mark = marks?.skillCategories.get(category.id)}
+                    {#snippet skillBlock()}
+                      <p>
+                        <span class="font-medium">{category.name}:</span>
+                        {category.skills.join(', ')}
+                      </p>
+                    {/snippet}
+                    {@render interactive(mark, skillBlock)}
+                  {/each}
+                </div>
               {/snippet}
-              {@render interactive(mark, skillBlock)}
-            {/each}
+              {@render part('skillCategories', skillsPart)}
+            {/if}
             {#if languagesLine}
               {#snippet languagesBlock()}
                 <p data-preview-record="languages">{languagesLine}</p>
               {/snippet}
-              {@render languagesBlock()}
+              {@render part('languages', languagesBlock)}
             {/if}
           </div>
         {:else if sectionKey === 'educations'}
-          <div class={compact ? 'space-y-1.5' : 'space-y-2'}>
-            {#each data.educations as edu (edu.id)}
-              {@const eduTitle = joinParts([edu.degree, edu.fieldOfStudy], ' – ')}
-              {@const eduMeta = joinParts([
-                edu.institution,
-                formatPeriod(edu.startDate, edu.endDate)
-              ])}
-              {#snippet eduBlock()}
-                <div>
-                  {#if eduTitle}
-                    <p class="text-foreground font-bold">{eduTitle}</p>
-                  {/if}
-                  {#if eduMeta}
-                    <p class="text-muted-foreground">{eduMeta}</p>
-                  {/if}
-                </div>
-              {/snippet}
-              {@render eduBlock()}
-            {/each}
-          </div>
+          {#snippet educationsPart()}
+            <div class={compact ? 'space-y-1.5' : 'space-y-2'}>
+              {#each data.educations as edu (edu.id)}
+                {@const eduTitle = joinParts([edu.degree, edu.fieldOfStudy], ' – ')}
+                {@const eduMeta = joinParts([
+                  edu.institution,
+                  formatPeriod(edu.startDate, edu.endDate)
+                ])}
+                {#snippet eduBlock()}
+                  <div>
+                    {#if eduTitle}
+                      <p class="text-foreground font-bold">{eduTitle}</p>
+                    {/if}
+                    {#if eduMeta}
+                      <p class="text-muted-foreground">{eduMeta}</p>
+                    {/if}
+                  </div>
+                {/snippet}
+                {@render eduBlock()}
+              {/each}
+            </div>
+          {/snippet}
+          {@render part('educations', educationsPart)}
         {:else if sectionKey === 'certifications'}
-          <div class={compact ? 'space-y-1.5' : 'space-y-2'}>
-            {#each data.certifications as cert (cert.id)}
-              {@const certMeta = joinParts([cert.issuer, cert.issueDate, cert.url])}
-              {#snippet certBlock()}
-                <div>
-                  <p class="text-foreground font-bold">{cert.name}</p>
-                  {#if certMeta}
-                    <p class="text-muted-foreground wrap-anywhere">{certMeta}</p>
-                  {/if}
-                </div>
-              {/snippet}
-              {@render certBlock()}
-            {/each}
-          </div>
+          {#snippet certificationsPart()}
+            <div class={compact ? 'space-y-1.5' : 'space-y-2'}>
+              {#each data.certifications as cert (cert.id)}
+                {@const certMeta = joinParts([cert.issuer, cert.issueDate, cert.url])}
+                {#snippet certBlock()}
+                  <div>
+                    <p class="text-foreground font-bold">{cert.name}</p>
+                    {#if certMeta}
+                      <p class="text-muted-foreground wrap-anywhere">{certMeta}</p>
+                    {/if}
+                  </div>
+                {/snippet}
+                {@render certBlock()}
+              {/each}
+            </div>
+          {/snippet}
+          {@render part('certifications', certificationsPart)}
         {/if}
       </section>
     {/each}

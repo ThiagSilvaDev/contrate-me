@@ -9,18 +9,13 @@ export function historyPath(tab?: HistoryTab | null): string {
 }
 
 /** Screens of the welcome, each at its own URL so that the back button walks through them. */
-export type WelcomeStep = 'hello' | 'start' | 'import' | 'paste' | 'profile' | 'ready';
-const WELCOME_STEPS: readonly WelcomeStep[] = [
-  'hello',
-  'start',
-  'import',
-  'paste',
-  'profile',
-  'ready'
-];
+export type WelcomeStep = 'start' | 'import' | 'paste' | 'ready';
+const WELCOME_STEPS: readonly WelcomeStep[] = ['start', 'import', 'paste', 'ready'];
+/** Addresses the welcome had before the first screen did all of this. */
+const OLD_WELCOME_PATHS = ['/welcome/start', '/welcome/profile'];
 
-export function welcomePath(step: WelcomeStep = 'hello'): string {
-  return step === 'hello' ? '/welcome' : `/welcome/${step}`;
+export function welcomePath(step: WelcomeStep = 'start'): string {
+  return step === 'start' ? '/welcome' : `/welcome/${step}`;
 }
 
 export type RouteMatch =
@@ -64,6 +59,9 @@ function parsePath(path: string): RouteMatch {
   const step = WELCOME_STEPS.find((candidate) => clean === welcomePath(candidate));
   if (step) {
     return { name: 'welcome', step };
+  }
+  if (OLD_WELCOME_PATHS.includes(clean)) {
+    return { name: 'welcome', step: 'start' };
   }
   if (clean === '/applications') {
     return { name: 'history' };
