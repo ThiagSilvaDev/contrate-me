@@ -36,11 +36,11 @@
     icon={Briefcase}
     maxlength={160}
   />
-  <div class="grid grid-cols-3 gap-3">
+  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
     <ProfileTextField
       id="modal-exp-start"
       bind:value={draft.startDate}
-      placeholder="Início (ex: Mar 2023) *"
+      placeholder="Ex.: Mar 2023"
       label="Início *"
       icon={Calendar}
     />
@@ -48,11 +48,11 @@
       id="modal-exp-end"
       bind:value={draft.endDate}
       disabled={draft.isCurrent}
-      placeholder="Fim"
+      placeholder="Ex.: Dez 2024"
       label="Fim"
       icon={Calendar}
     />
-    <div class="flex items-end pb-2">
+    <div class="col-span-2 flex items-end sm:col-span-1 sm:pb-2">
       <label class="text-muted-foreground flex items-center gap-2 text-xs font-medium">
         <Checkbox
           bind:checked={draft.isCurrent}

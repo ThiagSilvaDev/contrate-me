@@ -128,4 +128,20 @@ describe('OverviewPage', () => {
     await start();
     expect(takePendingChatStart()).toEqual({ text: job, source: 'gupy' });
   });
+
+  it('offers a new application at the top, once there is something else on the page', async () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const shortcut = () =>
+      [...document.querySelectorAll('header button')].find(
+        (item) => text(item) === 'Nova candidatura'
+      ) as HTMLButtonElement | undefined;
+
+    await render([application('a')]);
+    shortcut()!.click();
+    expect(navigate).toHaveBeenCalledWith('/applications/new');
+
+    await unmount(component!);
+    await render([]);
+    expect(shortcut()).toBeUndefined();
+  });
 });

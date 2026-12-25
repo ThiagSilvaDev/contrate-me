@@ -234,6 +234,17 @@
   }
 }
 
+/*
+ * iPhones zoom the page into a field with text under 16px. Outside the layers, so that it wins
+ * over the smaller sizes fields take on wide screens, which a phone on its side also gets.
+ */
+@media (pointer: coarse) {
+  [data-slot='input'],
+  [data-slot='textarea'] {
+    font-size: 1rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
