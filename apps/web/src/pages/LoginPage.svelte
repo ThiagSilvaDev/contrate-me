@@ -221,6 +221,7 @@
                 minutos.
               </p>
             </div>
+            <!-- The room it keeps for a password manager would push the card sideways. -->
             <InputOTP.Root
               inputId="login-code"
               maxlength={SIGN_IN_CODE_LENGTH}
@@ -231,6 +232,7 @@
               pattern="^\d+$"
               inputmode="numeric"
               autocomplete="one-time-code"
+              pushPasswordManagerStrategy="none"
               aria-label="Código de acesso"
               aria-invalid={codeError ? 'true' : undefined}
               aria-describedby={codeError ? 'login-code-error' : undefined}
