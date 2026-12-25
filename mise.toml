@@ -57,8 +57,12 @@ run = "npm run dev:api"
 description = "Run web dev server"
 run = "npm run dev:web"
 
+[tasks."dev:landing"]
+description = "Run the landing page's dev server"
+run = "npm run dev:landing"
+
 [tasks.build]
-description = "Build shared, API, and web workspaces"
+description = "Build shared, API, web, and landing workspaces"
 run = "npm run build"
 
 [tasks.typecheck]
@@ -66,7 +70,7 @@ description = "Run TypeScript and Svelte type checks"
 run = "npm run typecheck"
 
 [tasks.test]
-description = "Run shared, API, and web tests"
+description = "Run shared, API, web, and landing tests"
 run = "npm run test"
 
 [tasks.lint]

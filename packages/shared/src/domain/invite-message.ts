@@ -14,6 +14,7 @@ export function inviteMessage({
     : 'Você tem um convite para o Vitfolio';
   return [
     `${opening}, um app que adapta o seu currículo a cada vaga com ajuda de IA.`,
-    `Para entrar, abra ${appUrl} e use este e-mail: ${email}`
+    // Straight to the sign-in page: the home page of a visitor presents the app.
+    `Para entrar, abra ${appUrl}/login e use este e-mail: ${email}`
   ].join('\n\n');
 }

@@ -1,0 +1,157 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    'Plus Jakarta Sans Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  /* The résumés the app writes use Calibri, and Carlito has the same shapes and widths. */
+  --font-resume: 'Carlito', 'Calibri', ui-sans-serif, sans-serif;
+
+  /* The brand colors of the web app (apps/web/src/app.css). */
+  --color-canvas: #f5f5f6;
+  --color-ink: #18181b;
+  --color-soft: #52525b;
+  --color-line: #e4e4e7;
+  --color-edge: #8a8a93;
+  --color-brand: #0f766e;
+  --color-field: #115e59;
+  --color-deep: #042f2e;
+  --color-bright: #2dd4bf;
+  --color-mint: #e3f3f0;
+  --color-marker: #c9eee6;
+  --color-refused: #b43c0b;
+  --color-refused-soft: #ffd3c2;
+  --color-night: #18181b;
+  --color-night-card: #232327;
+  --color-night-line: #3a3a40;
+  --color-night-soft: #a1a1aa;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-field);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  :where(a, button, input, summary, label, [tabindex]):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-marker);
+    color: var(--color-ink);
+  }
+
+  /* High contrast drops the backgrounds that show what is a field, a button or the chosen job. */
+  @media (forced-colors: active) {
+    input,
+    button,
+    label:has(:checked) {
+      border: 1px solid;
+    }
+  }
+}
+
+@utility container-page {
+  @apply mx-auto w-full max-w-[78rem] px-5 sm:px-8 lg:px-12;
+}
+
+@utility section-title {
+  @apply font-display text-[clamp(1.875rem,1.35rem+2.1vw,3rem)] leading-[1.08] font-bold tracking-[-0.03em];
+}
+
+@utility lead {
+  @apply text-[1.0625rem] leading-relaxed sm:text-lg sm:leading-relaxed;
+}
+
+@layer components {
+  /* Word writes Calibri without joining "ti" and "tt", so neither does the page. */
+  .font-resume {
+    font-variant-ligatures: none;
+  }
+
+  /* The résumé hangs over the edge of the teal field, into the next section. */
+  .hero {
+    background: linear-gradient(var(--color-field) calc(100% - 11rem), var(--color-canvas) 0);
+  }
+
+  /* A highlighter pen: it follows the text over a line break. */
+  .marker {
+    background: linear-gradient(var(--color-marker), var(--color-marker)) no-repeat 0 0 / 100% 100%;
+    border-radius: 0.2em;
+    box-decoration-break: clone;
+    color: inherit;
+    /* A fraction of a pixel above the words would make Chrome set some of them a pixel lower. */
+    padding: 1px 0.12em;
+    margin: 0 -0.12em;
+  }
+
+  /* On arrival the marker goes over the words once, after the text is there. */
+  @media (prefers-reduced-motion: no-preference) {
+    .demo .marker {
+      animation: marker-over 500ms 500ms ease-out backwards;
+    }
+  }
+
+  /* Hides the field that only bots fill, without `display: none`, which some of them skip. */
+  .trap {
+    height: 1px;
+    left: -100vw;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+
+  /*
+   * One résumé per job, all in the same grid cell, so the paper keeps its height and the
+   * script can measure where each line goes. The chosen radio shows its own.
+   */
+  .sheets {
+    display: grid;
+  }
+
+  .sheets > * {
+    grid-area: 1 / 1;
+  }
+
+  .sheets > :not(:first-child) {
+    visibility: hidden;
+  }
+
+  @supports selector(:has(*)) {
+    .sheets > * {
+      visibility: hidden;
+    }
+
+    .demo:has([value='financeiro']:checked) [data-job='financeiro'],
+    .demo:has([value='logistica']:checked) [data-job='logistica'],
+    .demo:has([value='atendimento']:checked) [data-job='atendimento'] {
+      visibility: visible;
+    }
+  }
+}
+
+@keyframes marker-over {
+  from {
+    background-size: 0% 100%;
+  }
+}

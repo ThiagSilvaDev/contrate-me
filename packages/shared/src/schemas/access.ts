@@ -79,6 +79,23 @@ export const InviteResultSchema = z.object({
 });
 export type InviteResult = z.infer<typeof InviteResultSchema>;
 
+/** `POST /api/invite-requests`: someone without access asks for an invite. Public. */
+export const InviteRequestInputSchema = z.object({
+  email: EmailSchema,
+  /** Hidden on the page, so only a program that fills every field sends it. */
+  website: z.string().max(200).optional()
+});
+export type InviteRequestInput = z.infer<typeof InviteRequestInputSchema>;
+
+/** Someone waiting for an admin to invite them. */
+export const InviteRequestSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  requestedAt: z.string()
+});
+export type InviteRequest = z.infer<typeof InviteRequestSchema>;
+export const InviteRequestListSchema = z.array(InviteRequestSchema);
+
 export const UpdateInviteInputSchema = z
   .object({ role: UserRoleSchema.optional(), limit: UserLimitSchema.optional() })
   .refine(({ role, limit }) => role !== undefined || limit !== undefined, 'Nada para alterar.');

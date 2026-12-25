@@ -22,6 +22,8 @@ const PORT = 3101;
 const APP_URL = 'http://localhost:5273';
 const ADMIN_EMAIL = 'admin@example.com';
 const MEMBER_EMAIL = 'ana@example.com';
+/** Has no access: waits for an invite in the admin page. */
+const REQUESTER_EMAIL = 'joao@example.com';
 const FAKE_DB_NAME = 'vitfolio_fake';
 /** Change it when an existing fake database must be created again. */
 const SEED_SENTINEL_KEY = 'dev_fake_seeded_v3';
@@ -128,6 +130,12 @@ async function seed(baseDatabaseUrl: string, fakeDatabaseUrl: string): Promise<v
       payload: { email: MEMBER_EMAIL, role: 'member' }
     });
     if (invited.statusCode >= 400) throw new Error(`Seeding the invite failed: ${invited.body}`);
+    const asked = await admin.inject({
+      method: 'POST',
+      url: '/api/invite-requests',
+      payload: { email: REQUESTER_EMAIL }
+    });
+    if (asked.statusCode >= 400) throw new Error(`Seeding the request failed: ${asked.body}`);
     const now = new Date().toISOString();
     await dbHandle.db.appSetting.upsert({
       where: { key: SEED_SENTINEL_KEY },

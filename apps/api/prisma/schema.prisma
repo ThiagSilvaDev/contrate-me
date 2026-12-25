@@ -123,6 +123,16 @@ model Invite {
   @@map("invites")
 }
 
+/// Someone who asked for an invite on the public page, by lowercase email. Goes away once they
+/// are invited or an admin discards it.
+model InviteRequest {
+  id          String   @id
+  email       String   @unique
+  requestedAt DateTime @map("requested_at")
+
+  @@map("invite_requests")
+}
+
 /// A user's own preferences; an empty column means the app default.
 model UserSettings {
   userId                String    @id @map("user_id")

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminSettings, Invite } from '@vitfolio/shared';
+import type { AdminSettings, Invite, InviteRequest } from '@vitfolio/shared';
 import { AdminPanel } from '../../features/admin/state/admin-panel.svelte.js';
 import { api } from '../../lib/api/index.js';
 import { confirmDialog } from '../../lib/confirm.svelte.js';
@@ -29,12 +29,21 @@ const ana = person('ana', 'active');
 const bruno = person('bruno', 'pending');
 const caio = person('caio', 'removed');
 
+const request = (id: string): InviteRequest => ({
+  id,
+  email: `${id}@exemplo.com`,
+  requestedAt: '2026-12-25T10:00:00.000Z'
+});
+const davi = request('davi');
+const elisa = request('elisa');
+
 describe('AdminPanel', () => {
   let panel: AdminPanel;
 
   beforeEach(async () => {
     vi.spyOn(api, 'getAdminSettings').mockResolvedValue(settings);
     vi.spyOn(api, 'listInvites').mockResolvedValue([caio, bruno, ana]);
+    vi.spyOn(api, 'listInviteRequests').mockResolvedValue([davi, elisa]);
     vi.spyOn(toast, 'success').mockReturnValue(0);
     vi.spyOn(toast, 'error').mockReturnValue(0);
     panel = new AdminPanel();
@@ -77,6 +86,43 @@ describe('AdminPanel', () => {
     resend.mockResolvedValueOnce({ invites: [bruno], emailSent: false });
     await panel.resend(bruno);
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Copie o convite'));
+  });
+
+  it('takes a request off the list when the person is invited, from there or by hand', async () => {
+    const create = vi.spyOn(api, 'createInvite');
+    create.mockResolvedValueOnce({ invites: [person('davi', 'pending')], emailSent: true });
+    await panel.acceptRequest(davi);
+    expect(create).toHaveBeenCalledWith({ email: davi.email, role: 'member' });
+    expect(toast.success).toHaveBeenCalledWith('Convite enviado para davi@exemplo.com.');
+    expect(panel.requests).toEqual([elisa]);
+    expect(panel.pending.map(({ email }) => email)).toEqual([davi.email]);
+
+    create.mockResolvedValueOnce({ invites: [], emailSent: false });
+    await panel.invite({ email: elisa.email, role: 'admin' });
+    expect(panel.requests).toEqual([]);
+  });
+
+  it('keeps a request whose invite failed, and says when only its email did', async () => {
+    const create = vi.spyOn(api, 'createInvite').mockRejectedValueOnce(new Error('Sem conexão'));
+    await panel.acceptRequest(davi);
+    expect(toast.error).toHaveBeenCalledWith('Sem conexão');
+    expect(panel.requests).toEqual([davi, elisa]);
+
+    create.mockResolvedValueOnce({ invites: [], emailSent: false });
+    await panel.acceptRequest(davi);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Copie o convite'));
+  });
+
+  it('asks before discarding a request', async () => {
+    const discard = vi.spyOn(api, 'discardInviteRequest').mockResolvedValue([elisa]);
+    const ask = vi.spyOn(confirmDialog, 'ask').mockResolvedValueOnce(false);
+    await panel.discardRequest(davi);
+    expect(discard).not.toHaveBeenCalled();
+
+    ask.mockResolvedValueOnce(true);
+    await panel.discardRequest(davi);
+    expect(discard).toHaveBeenCalledWith('davi');
+    expect(panel.requests).toEqual([elisa]);
   });
 
   it('runs one change at a time and keeps the list when one fails', async () => {

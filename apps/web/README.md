@@ -58,7 +58,7 @@ src/
 │   │   ├── panel/        # Side panel: preview, job analysis, fit summary
 │   │   └── dialogs/      # Export check, version compare, job edit and other dialogs
 │   ├── profile/          # Section editors, modals, preview, dirty-state tracking
-│   ├── admin/            # People, limits, provider keys and app budget (admins only)
+│   ├── admin/            # People, invite requests, limits, provider keys and app budget (admins only)
 │   ├── settings/         # Personal settings: general, model, usage, section order, instruction skills
 │   └── analytics/
 ├── lib/

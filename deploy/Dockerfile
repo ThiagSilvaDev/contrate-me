@@ -14,6 +14,7 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/prisma.config.ts apps/api/
 COPY apps/api/prisma apps/api/prisma
 COPY apps/web/package.json apps/web/
+COPY apps/landing/package.json apps/landing/
 
 FROM packages AS build
 RUN npm ci --no-audit --no-fund
@@ -27,6 +28,9 @@ FROM build AS web-build
 # Where browsers send error reports (docs/OBSERVABILITY.md). Empty sends nothing.
 ARG VITE_FARO_URL
 RUN npm run build -w @vitfolio/web
+
+FROM build AS landing-build
+RUN npm run build -w @vitfolio/landing
 
 FROM packages AS api-packages
 # Of all the install scripts, only Prisma's matters: it downloads the engine for migrations.
@@ -63,3 +67,4 @@ ARG VITE_FARO_URL
 ENV FARO_URL=$VITE_FARO_URL
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=web-build /app/apps/web/dist /srv
+COPY --from=landing-build /app/apps/landing/dist /srv/landing

@@ -15,7 +15,8 @@ declare module 'fastify' {
 export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   '/api/health',
   '/api/auth/options',
-  '/api/auth/*'
+  '/api/auth/*',
+  '/api/invite-requests'
 ]);
 
 /** Routes below this path answer only admins. */

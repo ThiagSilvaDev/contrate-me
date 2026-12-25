@@ -8,6 +8,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import BudgetCards from '../features/admin/BudgetCards.svelte';
   import InviteDialog from '../features/admin/InviteDialog.svelte';
+  import InviteRequests from '../features/admin/InviteRequests.svelte';
   import LimitDialog from '../features/admin/LimitDialog.svelte';
   import PendingInvites from '../features/admin/PendingInvites.svelte';
   import PeopleTable from '../features/admin/PeopleTable.svelte';
@@ -65,6 +66,20 @@
     {:else}
       <div class="space-y-4">
         <BudgetCards {panel} settings={panel.settings} />
+
+        {#if panel.requests.length > 0}
+          <Card.Root>
+            <Card.Header>
+              <Card.Title><h2>Pedidos de convite ({panel.requests.length})</h2></Card.Title>
+              <Card.Description>
+                Pessoas que pediram acesso na página de apresentação.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content>
+              <InviteRequests {panel} />
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <Card.Root>
           <Card.Header>

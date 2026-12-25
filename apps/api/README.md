@@ -82,6 +82,7 @@ src/
 ├── services/
 │   ├── auth-service.ts         # Sign-in and sessions, over Better Auth
 │   ├── admin-service.ts        # Invites, limits and budget
+│   ├── invite-request-service.ts  # Invites asked for on the landing page
 │   ├── email/                  # Email sender interface and its SMTP implementation
 │   ├── application-service.ts  # Workflow orchestration (analyze → propose → generate)
 │   ├── ai/                     # AI client and provider adapters, prompts, evidence guard, plan patcher, requirement scoring
@@ -100,7 +101,7 @@ Layering: routes call services, services call repositories. Services do not touc
 
 ## HTTP API
 
-All endpoints are under `/api`. Every one requires a session cookie, except `/api/health`, `/api/auth/options` and the sign-in endpoints; without one they answer `401 UNAUTHENTICATED`. Requests that change something must come from `APP_URL` (`403 CROSS_SITE`). A record of another person answers `404`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
+All endpoints are under `/api`. Every one requires a session cookie, except `/api/health`, `/api/auth/options`, `/api/invite-requests` and the sign-in endpoints; without one they answer `401 UNAUTHENTICATED`. Requests that change something must come from `APP_URL` (`403 CROSS_SITE`). A record of another person answers `404`. Request and response contracts are defined by the Zod schemas in `packages/shared/src/schemas/`; update those first when a contract changes.
 
 | Method             | Path                                                                  | Description                                                        |
 | :----------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------- |
@@ -116,6 +117,9 @@ All endpoints are under `/api`. Every one requires a session cookie, except `/ap
 | `PATCH` / `DELETE` | `/api/admin/invites/:id`                                              | Change a role or limit, or remove access (admin)                   |
 | `POST`             | `/api/admin/invites/:id/email`                                        | Send the invite email again (admin)                                |
 | `DELETE`           | `/api/admin/invites/:id/data`                                         | Delete everything of someone already removed (admin)               |
+| `POST`             | `/api/invite-requests`                                                | Ask for an invite (public; same answer for everyone)               |
+| `GET`              | `/api/admin/invite-requests`                                          | List who asked for an invite (admin)                               |
+| `DELETE`           | `/api/admin/invite-requests/:id`                                      | Discard a request (admin)                                          |
 | `GET` / `PUT`      | `/api/settings`                                                       | Read or update the person's own preferences                        |
 | `GET` / `PUT`      | `/api/profile`                                                        | Read or update the basic Master Profile                            |
 | `POST`             | `/api/profile/{section}`                                              | Create an item                                                     |

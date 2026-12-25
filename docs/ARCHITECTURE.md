@@ -6,10 +6,11 @@ This document captures the architecture, key technical trade-offs, persistence m
 
 ## 1. Architectural Overview
 
-Vitfolio is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package:
+Vitfolio is an AI résumé-tailoring workbench (invite-only and multi-user, being prepared for hosting as a service) split into two decoupled apps sharing a common package, and a landing page in front of them:
 
 1. **Frontend SPA (`apps/web`)** — Svelte 5 (Runes) + Vite + Tailwind CSS v4. Handles nested profile editing, interactive bullet-by-bullet review, SSE progress streaming, and Word and PDF downloads with preview and extracted Word text.
 2. **Backend API (`apps/api`)** — Fastify 5 + TypeScript + PostgreSQL via Prisma ORM (Prisma 7 with `@prisma/adapter-pg` and `pg`). Owns sign-in (Better Auth), persistence, AI orchestration, and Word rendering and optional PDF conversion via LibreOffice Writer.
+3. **Landing page (`apps/landing`)** — static HTML written from Svelte components when it is built. It presents the app to visitors, and its only request is the one for an invite (ADR-13).
 
 Shared Zod schemas, domain helpers and TypeScript types live in **`packages/shared`** and are the contract between DeepSeek JSON validation, Fastify routes and the Svelte client.
 
@@ -35,6 +36,7 @@ flowchart TB
         Artifacts[("data/artifacts/")]
     end
 
+    Landing["apps/landing (static HTML)"] -->|invite requests| Guard
     Web <-->|HTTP / SSE via /api proxy| Guard
     Guard --> Routes
     Routes --> Service
@@ -76,6 +78,7 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 | `apps/api/src/services/documents` | DOCX rendering, text extraction, and PDF conversion                                                                                                                                                          |
 | `apps/web/src/features`           | `profile`, `applications` (job / review / output / history), `analytics`, `settings` (Geral, Modelo de IA, Uso de IA, Ordem das seções, Skills de IA), `admin` (page: people, limits, budget, keys)          |
 | `apps/web/src/lib`                | API client, router, app state, unsaved-changes guard, toasts, PDF preview helpers                                                                                                                            |
+| `apps/landing`                    | `src/sections` (the page, top to bottom), `src/parts`, `src/content` (example and questions), `src/behavior` (form and job switch), `plugins/static-page.ts` (components to HTML)                            |
 
 ---
 
@@ -149,6 +152,12 @@ Every failure answers with the shared `ApiErrorBody` shape `{ error, code?, deta
 - **Boundaries**: only the five Better Auth endpoints the app uses are served; any other answers 404. Its rate limits are kept in Postgres. Email goes through the small `EmailSender` interface, implemented over SMTP so that no provider is built in.
 - **Production by default**: `src/index.ts` always demands the production settings. The shortcuts (codes in the terminal, a derived cookie secret, fake data) live in `src/dev/`, which is not compiled into `dist/`.
 
+### ADR-13: A Static Landing Page at the App's Address
+
+- **Decision**: `apps/landing` is an app of its own. Its Svelte components become HTML when it is built, so the browser gets HTML, CSS and about 3 KB of script, for the invite form and the example that changes with the job. Caddy serves it at `/` to whoever has no session cookie, and at `/landing/` to everyone.
+- **Why**: Visitors and search engines read the page without running the app, and it opens fast on a slow phone. One address needs no second domain, certificate or CORS.
+- **Trade-off**: The page repeats the app's brand colors instead of importing them, because it uses none of the app's components.
+
 ---
 
 ## 3. Data Model (PostgreSQL + Prisma ORM)
@@ -184,6 +193,11 @@ erDiagram
         text limit_kind
         float limit_usd
         text removed_at
+    }
+    invite_requests {
+        text id PK
+        text email UK
+        timestamp requested_at
     }
     user_settings {
         text user_id PK
@@ -264,14 +278,14 @@ erDiagram
 ```
 
 - `app_settings` is a key/value table for what admins control: the app-wide monthly AI budget and the default user limit. `user_settings` holds each user's default model and thinking level, section order and target length; an empty column follows the app default. It also holds when the user saw the welcome and dismissed the first steps (`welcome_seen_at`, `first_steps_dismissed_at`; null means never).
-- `users`, `sessions`, `accounts`, `verifications` and `rate_limits` are written by Better Auth. Codes are stored hashed and Google tokens encrypted. `invites` is ours, keyed by lowercase email, and has no foreign key to `users` because an invite comes before the first sign-in. `sign_in_code_limits` is ours too: it counts the codes sent to each address, which Better Auth limits only by IP.
+- `users`, `sessions`, `accounts`, `verifications` and `rate_limits` are written by Better Auth. Codes are stored hashed and Google tokens encrypted. `invites` is ours, keyed by lowercase email, and has no foreign key to `users` because an invite comes before the first sign-in. `sign_in_code_limits` is ours too: it counts the codes sent to each address, which Better Auth limits only by IP. `invite_requests` holds who asked for an invite on the landing page, until an admin answers.
 - `users.last_seen_at` is ours: `AuthService` writes it at most every 5 minutes per person, because signing out deletes the sessions that could tell.
 - Applications belong to a user through their profile. Deleting a `users` row that still owns a profile or skills is refused by the database; `deleteRemovedPerson` deletes those first, in one transaction, and leaves the person's `ai_calls` with a null `user_id`.
 - `ai_calls` records metadata for every provider call — accepted answers, retries, provider failures, and user aborts — including `attempt`, `transport_attempt`, token/cache counts, retry reasons, schema issue paths, evidence-guard rejection counts, and estimated cost in micro-dollars (`est_cost_micros`). It never stores prompt, résumé, job, or answer text. It intentionally has no foreign key to `applications`, so spend history survives deleting an application and initial `analyzeJob` calls can be logged before the application row exists. Indexed on `(created_at)` and `(application_id, created_at)`. At startup and once a day, `purgeUsageOlderThanMonths` deletes rows older than `AI_USAGE_RETENTION_MONTHS` (default 12 months). `ai_calls` is intentionally excluded from the temporary Master Profile JSON backup/restore (`ProfileBackup`).
 - `application_messages` and `application_checkpoints` hold the chat: messages ordered by `seq` (unique per application) with JSON `cards_json` and `references_json`, `request_json` (the intent or command of a user message, so a retry repeats it), and one full plan copy per checkpoint (`origin`: `initial`, `ai`, `manual`, `restore`). Both cascade when the application is deleted.
 - `instruction_skills` holds imported `SKILL.md` preferences, listed by `created_at` and then by the identity column `seq`. It has no foreign key to `applications`: each application keeps its own copy in `instruction_skills_json` (`[{id, name, body}]`), so editing or deleting a skill never changes an existing application (DOMAIN §2.4).
 - `evidence_questions_json` stores the latest `EvidenceQuestionSet`: the generated questions, the user's answers and when an answer was added to the profile. Regenerating keeps the answers of questions with the same text.
-- Detailed column lists and indexes for all 23 tables live in `apps/api/prisma/schema.prisma` (the single source of truth; profile table shapes mirror `packages/shared/src/schemas/profile.ts`).
+- Detailed column lists and indexes for all 24 tables live in `apps/api/prisma/schema.prisma` (the single source of truth; profile table shapes mirror `packages/shared/src/schemas/profile.ts`).
 - Schema workflow: write a migration with `mise run db:migration -- --name what_changed` and apply pending ones with `mise run db:migrate` (`src/db/migrations.ts`). Regenerate the Prisma client into `apps/api/src/generated/prisma/` with `mise run db:generate` (also wired into build, lint, typecheck, and test), and inspect data with `mise run db:studio` or `mise run db:psql`.
 - Startup: `createDatabase` connects to PostgreSQL via `pg.Pool` + `@prisma/adapter-pg` (`PrismaPg`) and refuses a database with pending migrations; it never applies them. `buildApp` then makes sure `ADMIN_EMAIL` has an admin invite, and refuses to start while there is no admin.
 - Dates stay ISO-8601 text and JSON stays text columns, as in the earlier SQLite schema; moving them to `timestamptz` and `jsonb` is a later, separate change.
@@ -316,7 +330,7 @@ The chat (§4.5) runs these steps; they have no endpoints of their own. An appli
 
 `ApplicationService.generate` reports its progress as `GenerateProgressEvent` (`preparing → rendering → compiling → completed`), which the chat forwards as `status` events.
 
-Other routes: `GET/DELETE /api/applications[/:id]`, `PATCH /api/applications/:id/tracking`, `PATCH /api/applications/:id/source` (`{ source }`, null clears it), `GET /api/applications/analytics` (application summaries plus requirement gaps and seniorities counted on the server), `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `POST /api/profile/bullet-suggestions` (`{record, notes?, answers?}` → `{suggestions, questions}`; stateless, see below), `GET/PUT /api/settings` (own preferences; a PUT changes only what it carries, and `welcomeSeen: true` or `firstStepsDismissed: true` records the moment), `GET/PUT /api/admin/settings`, `GET/POST /api/admin/invites`, `PATCH/DELETE /api/admin/invites/:id`, `POST /api/admin/invites/:id/email`, `DELETE /api/admin/invites/:id/data`, `GET /api/session`, `GET /api/auth/options`, `/api/auth/*`, `GET /api/usage` (`from?`, `to?`, `groupBy?: model | step | application | day`; includes per-step/model `quality` metrics when `groupBy=step`), `GET /api/applications/:id/usage`, `GET/POST /api/instruction-skills`, `PATCH/DELETE /api/instruction-skills/:id`, `GET /api/health`.
+Other routes: `GET/DELETE /api/applications[/:id]`, `PATCH /api/applications/:id/tracking`, `PATCH /api/applications/:id/source` (`{ source }`, null clears it), `GET /api/applications/analytics` (application summaries plus requirement gaps and seniorities counted on the server), `GET …/download/{docx,pdf}` (`?inline=1` for preview), `GET/PUT /api/profile` plus CRUD for each profile collection, `POST /api/profile/bullet-suggestions` (`{record, notes?, answers?}` → `{suggestions, questions}`; stateless, see below), `GET/PUT /api/settings` (own preferences; a PUT changes only what it carries, and `welcomeSeen: true` or `firstStepsDismissed: true` records the moment), `GET/PUT /api/admin/settings`, `GET/POST /api/admin/invites`, `PATCH/DELETE /api/admin/invites/:id`, `POST /api/admin/invites/:id/email`, `DELETE /api/admin/invites/:id/data`, `POST /api/invite-requests` (public), `GET /api/admin/invite-requests`, `DELETE /api/admin/invite-requests/:id`, `GET /api/session`, `GET /api/auth/options`, `/api/auth/*`, `GET /api/usage` (`from?`, `to?`, `groupBy?: model | step | application | day`; includes per-step/model `quality` metrics when `groupBy=step`), `GET /api/applications/:id/usage`, `GET/POST /api/instruction-skills`, `PATCH/DELETE /api/instruction-skills/:id`, `GET /api/health`.
 
 **Bullet suggestions** (`improveBullets`): the request carries the draft of the editor, each bullet under a key made by the client, so it works before the record is saved and the route needs no id. The profile is read only for its known terms and is not sent to the model. Unknown keys and unchanged texts are ignored, and an answer with refused suggestions gets the one improvement retry. Closing the connection cancels the provider request, also when the person left before the handler ran; the route then ends with 499, which is not logged as a failure.
 
@@ -502,7 +516,7 @@ flowchart LR
   - `UsageSettings.svelte` (**Uso de IA**): the user's own current-month estimated spend, call/token/failure counts, per-model breakdown, a collapsible "Qualidade das respostas" table (loaded lazily via `GET /api/usage?groupBy=step` with per-step/model retry rate, invalid-JSON rate, and guard rejections), pricing `asOf` note, and progress toward their monthly limit.
   - `SectionOrderSettings.svelte` (**Ordem das seções**): default résumé section order.
   - `InstructionSkillsSettings.svelte` (**Skills de IA**): import a `.md` file or pasted text, inspect warnings, enable/disable and delete (the API also accepts a rename). New applications use the enabled skills (at most 3).
-- **Admin page** (`/admin`, `AdminPage.svelte`, only for admins; anyone else sees the overview there): month spend against the app budget, the default limit, people with their spend and last access, pending invites and removed people. `features/admin/state/admin-panel.svelte.ts` holds its state and actions.
+- **Admin page** (`/admin`, `AdminPage.svelte`, only for admins; anyone else sees the overview there): month spend against the app budget, the default limit, invite requests, people with their spend and last access, pending invites and removed people. `features/admin/state/admin-panel.svelte.ts` holds its state and actions.
 - **API access** through a typed client in `lib/api/` (types come from `@vitfolio/shared`; `lib/api/usage.ts` also validates usage responses against `UsageSummarySchema` and `ApplicationUsageSummarySchema`); SSE is consumed via `lib/api/sse.ts` for generation progress.
 - **Language**: all user-facing copy is pt-BR.
 - **Readiness**: `lib/readiness.ts` scores profile completeness (identity, experiences/projects, skills, education) so the UI can tell the user what is missing before they start an application. API-key and optional PDF exporter status come from `/api/settings` and `/api/health` in the Settings modal.
@@ -546,7 +560,8 @@ flowchart LR
 | Access              | Every route needs a session by default, admin routes an admin, and every record its owner (§3.1). Sign-in needs an invite, with either method (ADR-12).                                                                                                                                                                                                                                                   |
 | Cross-site requests | Session cookies are `HttpOnly`, `SameSite=Lax` and, over HTTPS, `Secure`. Requests that change something must also carry the app's own `Origin`. There is no CORS.                                                                                                                                                                                                                                        |
 | Guessing codes      | Codes are hashed, expire, and allow 3 attempts. Requests are limited per address and per IP. `X-Forwarded-For` counts only when it comes from `TRUSTED_PROXIES`, so a forged one changes nothing.                                                                                                                                                                                                         |
-| Account discovery   | Asking for a code answers the same for invited and uninvited emails, without waiting for the email to be sent.                                                                                                                                                                                                                                                                                            |
+| Account discovery   | Asking for a code answers the same for invited and uninvited emails, without waiting for the email to be sent. Asking for an invite answers the same for everyone.                                                                                                                                                                                                                                        |
+| Public form         | Invite requests are limited per IP and per day, store one row per email, and ignore programs that fill the hidden field. The counts live in memory, so a restart clears them.                                                                                                                                                                                                                             |
 | Third-party content | No scraping: job links are never opened and the user pastes the text (§4.1).                                                                                                                                                                                                                                                                                                                              |
 | Prompt injection    | Job text and profile fields treated as data (explicit boundary in every prompt); output limited to a schema'd patch; rewrites must be evidence-grounded; the model cannot add data, change dates/employers, or reach contact details. Imported `SKILL.md` text is the user's own preference, sent as `instructionSkills` below every truthfulness rule; it is never executed and cannot bypass the guard. |
 | Secret hygiene      | Provider keys come only from environment variables and are never returned; `/api/settings` exposes only whether each one is set. Production settings live in GitHub's secrets.                                                                                                                                                                                                                            |
@@ -560,6 +575,7 @@ flowchart LR
 - **Shared** (`packages/shared/src/__tests__`, Vitest): schemas, response bodies, AI pricing/usage contracts, and pure domain helpers.
 - **Skills**: synthetic `SKILL.md` fixtures in `apps/api/src/__tests__/fixtures/instruction-skills/` (valid, malformed frontmatter, over the size limit, with tools and scripts) are imported through the API in `routes/instruction-skill-fixtures.test.ts`. Real user skills are never committed.
 - **Web** (`apps/web/src/__tests__`, Vitest): state, diffing, usage API/formatting, budget alerts, analytics and UI logic.
+- **Landing page** (`apps/landing/src/__tests__`, Vitest): the finished HTML, the invite form, the job switch, and that the example résumés say only what the example profile says.
 - **Gate**: `npm run check` = ESLint 9 + Prettier + `tsc`/`svelte-check` + all tests. Rebuild `@vitfolio/shared` (`npm run build:shared`) before running workspace-scoped checks after changing it. `npm run dev` and `dev:fake` also run `tsc --watch` on shared, so its `dist/` stays current while the API and web dev servers run.
 
 When changing AI behavior, add a regression test for the **guard or patcher** (deterministic) rather than depending on live model output.
