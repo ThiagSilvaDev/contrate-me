@@ -165,3 +165,7 @@ export function itemTitle(
     }
   }
 }
+
+/** "a", "a e b", "a, b e c". */
+export const listText = (items: string[]): string =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} e ${items.at(-1)}` : (items[0] ?? '');

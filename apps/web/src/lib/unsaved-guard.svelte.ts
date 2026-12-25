@@ -1,8 +1,9 @@
 import { confirmDialog, type ConfirmOptions } from './confirm.svelte.js';
-import { router } from './router.svelte.js';
+import { router, type RouteMatch } from './router.svelte.js';
 
 export interface UnsavedGuardBaseOptions {
-  isDirty: () => boolean;
+  /** Whether there is something to lose, going `to` a place or closing the tab. */
+  isDirty: (to?: RouteMatch) => boolean;
 }
 
 export interface UnsavedGuardConfirmOptions extends UnsavedGuardBaseOptions {
@@ -18,8 +19,8 @@ export interface UnsavedGuardCustomOptions extends UnsavedGuardBaseOptions {
 export type UnsavedGuardOptions = UnsavedGuardConfirmOptions | UnsavedGuardCustomOptions;
 
 export function registerUnsavedGuard(options: UnsavedGuardOptions): () => void {
-  const unregisterRouter = router.registerGuard(() => {
-    if (!options.isDirty()) return true;
+  const unregisterRouter = router.registerGuard(({ to }) => {
+    if (!options.isDirty(to)) return true;
     if (options.onLeave) {
       return options.onLeave();
     }
