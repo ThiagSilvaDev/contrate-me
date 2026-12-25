@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import MobileHeader from './layout/MobileHeader.svelte';
   import Sidebar from './layout/Sidebar.svelte';
   import ConfirmDialog from '$lib/components/composed/ConfirmDialog.svelte';
@@ -138,7 +138,10 @@
   $effect(() => {
     if (backgroundPage === focusedPage) return;
     focusedPage = backgroundPage;
-    if (!main?.contains(document.activeElement)) main?.focus({ preventScroll: true });
+    // The page being left may still be on screen here, with the control that was just used.
+    void tick().then(() => {
+      if (!main?.contains(document.activeElement)) main?.focus({ preventScroll: true });
+    });
   });
 
   const showSidebar = $derived(

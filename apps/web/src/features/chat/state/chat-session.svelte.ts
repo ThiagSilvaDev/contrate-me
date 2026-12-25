@@ -56,7 +56,6 @@ import {
   chatTitle,
   isOnScreen,
   notifyTurnEnded,
-  resetTitle,
   setOnScreen,
   type TurnOutcome
 } from './turn-alerts.js';
@@ -271,7 +270,6 @@ export class ChatSession {
       this.#loadSeq++;
       this.loadedId = null;
       setOnScreen(null);
-      resetTitle();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unregisterGuard();
       cleanupMedia();
