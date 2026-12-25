@@ -39,6 +39,7 @@ The source of truth for every contract below is `packages/shared/src/` (Zod sche
 | **User**                       | Someone who signed in at least once. Owns one Master Profile and everything made from it.                                                                                                                                     |
 | **Job Source**                 | Optional label for where the user found the job (§4.11).                                                                                                                                                                      |
 | **Invite**                     | Permission for one email to sign in, with a role and a limit. It is `pending` until the first sign-in, then `active`, or `removed`. Cancelling a pending one deletes it.                                                      |
+| **Invite request**             | The email someone left on the landing page to ask for an invite. It gives no access (§4.10).                                                                                                                                  |
 | **Admin / Member**             | The two roles. An admin also manages invites, limits and the app budget.                                                                                                                                                      |
 
 ---
@@ -366,6 +367,7 @@ The materialized content includes edits made for this application. A successful 
 ### 4.10 Access and ownership
 
 - **Invite-only**: an email can sign in, by Google or by code, only while it has an invite that was not removed. The admin's invite goes out by email; if that fails the invite still stands, and the admin can copy the text or send it again. Neither method can create an account otherwise. Someone uninvited who asks for a code gets the same answer as anyone, but no email.
+- **Asking for an invite**: anyone can leave an email on the landing page. It waits in the admin's list until an admin invites the person or discards the request, and nobody is notified. The answer is the same for someone who already asked or already has access. An IP can ask 10 times an hour, and the app takes 200 requests a day.
 - **Codes**: 6 digits, valid for 5 minutes, 3 attempts each. An address receives at most 5 every 15 minutes and 20 a day, and sign-in requests are also limited by IP. Someone who knows an address can use up its codes, so the admin should have Google sign-in too.
 - **Google** signs in only an address that Google has verified.
 - **Sessions** last 7 days and are renewed while in use. The invite is checked again on every request.
@@ -468,4 +470,5 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Search metrics and next actions       | `packages/shared/src/domain/application-metrics.ts`                                    |
 | Session, admin and same-origin checks | `apps/api/src/routes/access-guard.ts`                                                  |
 | Invite required to sign in            | `databaseHooks` in `apps/api/src/services/auth-service.ts`                             |
+| Asking for an invite and its limits   | `apps/api/src/services/invite-request-service.ts`                                      |
 | Ownership of every record             | `userId` filters in `apps/api/src/repositories/*`; `isolation.routes.test.ts`          |

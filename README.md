@@ -116,7 +116,7 @@ Run `npm run check` before sending changes.
 ## Security notes
 
 - The API never fetches third-party pages; a bare link sent as a job is rejected with a request to paste the text.
-- Every API route requires a session, except health and sign-in. Another person's record answers 404, as if it did not exist.
+- Every API route requires a session, except health, sign-in and asking for an invite. Another person's record answers 404, as if it did not exist.
 - Only invited emails can sign in, with either method. Removing someone ends their sessions at once and keeps their data until an admin deletes it.
 - The provider keys come only from environment variables and are never returned by the API; `/api/settings` reports only whether each one is configured.
 - `.env` and `data/` stay out of version control.

@@ -30,6 +30,7 @@ import { createSmtpEmailSender } from './services/email/smtp-email-sender.js';
 import type { ForUser } from './services/for-user.js';
 import { HealthService } from './services/health-service.js';
 import { InstructionSkillService } from './services/instruction-skill-service.js';
+import { InviteRequestService } from './services/invite-request-service.js';
 import { ProfileImportService } from './services/profile-import-service.js';
 import { ProfileService } from './services/profile-service.js';
 import { ProfileWritingService } from './services/profile-writing-service.js';
@@ -47,6 +48,7 @@ import { registerProfileWritingRoutes } from './routes/profile-writing.js';
 import { registerProfileImportRoutes } from './routes/profile-import.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerInstructionSkillRoutes } from './routes/instruction-skills.js';
+import { registerInviteRequestRoutes } from './routes/invite-requests.js';
 import { registerUsageRoutes } from './routes/usage.js';
 
 const CLEANING_INTERVAL_MS = 24 * 60 * 60_000;
@@ -261,6 +263,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerAccessGuard(app, authService, new URL(config.auth.appUrl).origin);
   registerAuthRoutes(app, authService);
   registerAdminRoutes(app, adminService);
+  registerInviteRequestRoutes(app, new InviteRequestService(db));
   registerProfileRoutes(app, (userId) => new ProfileService(db, userId));
   registerProfileWritingRoutes(
     app,

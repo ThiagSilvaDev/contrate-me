@@ -1,6 +1,7 @@
 import {
   AdminSettingsSchema,
   InviteListSchema,
+  InviteRequestListSchema,
   InviteResultSchema,
   type CreateInviteInput,
   type UpdateAdminSettingsInput,
@@ -25,5 +26,13 @@ export const adminApi = {
     request(`${inviteUrl(id)}/email`, { method: 'POST' }, InviteResultSchema),
   /** Deletes for good everything of someone already removed. */
   deletePerson: (id: string) =>
-    request(`${inviteUrl(id)}/data`, { method: 'DELETE' }, InviteListSchema)
+    request(`${inviteUrl(id)}/data`, { method: 'DELETE' }, InviteListSchema),
+  listInviteRequests: () =>
+    request('/api/admin/invite-requests', undefined, InviteRequestListSchema),
+  discardInviteRequest: (id: string) =>
+    request(
+      `/api/admin/invite-requests/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      InviteRequestListSchema
+    )
 };

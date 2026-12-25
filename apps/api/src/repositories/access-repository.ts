@@ -137,6 +137,7 @@ export async function deleteRemovedPerson(
     if (count === 0) return false;
     await db.verification.deleteMany({ where: { identifier: `sign-in-otp-${email}` } });
     await db.signInCodeLimit.deleteMany({ where: { email } });
+    await db.inviteRequest.deleteMany({ where: { email } });
     const user = await db.user.findUnique({ where: { email }, select: { id: true } });
     if (!user) return true;
     const owned = { where: { userId: user.id } };

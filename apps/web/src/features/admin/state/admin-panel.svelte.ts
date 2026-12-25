@@ -2,6 +2,7 @@ import type {
   AdminSettings,
   CreateInviteInput,
   Invite,
+  InviteRequest,
   InviteResult,
   UpdateAdminSettingsInput,
   UserLimit,
@@ -13,10 +14,14 @@ import { confirmDialog } from '$lib/confirm.svelte.js';
 import { session } from '$lib/session.svelte.js';
 import { toast } from '$lib/toast.svelte.js';
 
+const EMAIL_FAILED = 'Não foi possível enviar o e-mail. Copie o convite e envie você mesmo.';
+
 /** State and actions of the admin page. */
 export class AdminPanel {
   settings = $state<AdminSettings | null>(null);
   invites = $state<Invite[] | null>(null);
+  /** Who asked for an invite on the public page, oldest first. */
+  requests = $state<InviteRequest[]>([]);
   loadError = $state('');
   /** One change at a time: each answer replaces the whole list. */
   saving = $state(false);
@@ -32,9 +37,14 @@ export class AdminPanel {
   async load(): Promise<void> {
     this.loadError = '';
     try {
-      const [settings, invites] = await Promise.all([api.getAdminSettings(), api.listInvites()]);
+      const [settings, invites, requests] = await Promise.all([
+        api.getAdminSettings(),
+        api.listInvites(),
+        api.listInviteRequests()
+      ]);
       this.settings = settings;
       this.invites = invites;
+      this.requests = requests;
     } catch (err) {
       this.loadError = err instanceof Error ? err.message : 'Não foi possível carregar.';
     }
@@ -82,8 +92,32 @@ export class AdminPanel {
   /** The caller shows the result, because a failed email needs an answer from the admin. */
   async invite(input: CreateInviteInput): Promise<InviteResult | null> {
     const result = await this.run(() => api.createInvite(input));
-    if (result) this.invites = result.invites;
+    if (!result) return null;
+    this.invites = result.invites;
+    // The API answered the request of this email, if there was one.
+    this.requests = this.requests.filter(({ email }) => email !== input.email);
     return result;
+  }
+
+  /** Invites who asked, as a member with the default limit. */
+  async acceptRequest({ email }: InviteRequest): Promise<void> {
+    const result = await this.invite({ email, role: 'member' });
+    if (!result) return;
+    if (result.emailSent) toast.success(`Convite enviado para ${email}.`);
+    else toast.error(EMAIL_FAILED);
+  }
+
+  async discardRequest({ id, email }: InviteRequest): Promise<void> {
+    const confirmed = await confirmDialog.ask({
+      title: 'Descartar pedido?',
+      message: `${email} sai da lista e não recebe aviso. A pessoa pode pedir de novo.`,
+      confirmLabel: 'Descartar'
+    });
+    if (!confirmed) return;
+    const requests = await this.run(() => api.discardInviteRequest(id));
+    if (!requests) return;
+    this.requests = requests;
+    toast.success('Pedido descartado.');
   }
 
   async resend(person: Invite): Promise<void> {
@@ -91,7 +125,7 @@ export class AdminPanel {
     if (!result) return;
     this.invites = result.invites;
     if (result.emailSent) toast.success(`Convite reenviado para ${person.email}.`);
-    else toast.error('Não foi possível enviar o e-mail. Copie o convite e envie você mesmo.');
+    else toast.error(EMAIL_FAILED);
   }
 
   async setLimit(person: Invite, limit: UserLimit): Promise<boolean> {

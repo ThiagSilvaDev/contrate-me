@@ -16,6 +16,7 @@ import { listArtifactPaths } from '../repositories/application-repository.js';
 import * as accessRepo from '../repositories/access-repository.js';
 import type { AccessRecord } from '../repositories/access-repository.js';
 import { costMicrosByUser, sumCostMicrosInRange } from '../repositories/ai-usage-repository.js';
+import { deleteInviteRequest } from '../repositories/invite-request-repository.js';
 import { getAdminSettings, updateAdminSettings } from '../repositories/settings-repository.js';
 import { utcMonthBounds } from './ai/budget-guard.js';
 import { eraseArtifact } from './artifact-storage.js';
@@ -76,6 +77,8 @@ export class AdminService {
         throw new HttpError(409, 'Esta pessoa já tem acesso.');
       }
       await accessRepo.grantAccess(this.deps.db, email, role, limit);
+      // However the person was invited, there is nothing left to answer.
+      await deleteInviteRequest(this.deps.db, { email });
     });
     return await this.sendInvite(admin, email);
   }
