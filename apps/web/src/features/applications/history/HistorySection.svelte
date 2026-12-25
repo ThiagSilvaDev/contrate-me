@@ -15,6 +15,7 @@
     computeHistoryStats,
     defaultHistoryTab,
     filterApplications,
+    LIST_LABEL,
     type ApplicationFilterTab
   } from './application-status.js';
   import { api } from '../../../lib/api/index.js';
@@ -50,7 +51,7 @@
       description: 'Cole uma vaga para adaptar seu currículo a ela.'
     },
     tracking: {
-      title: 'Nenhuma candidatura em acompanhamento',
+      title: 'Nenhuma candidatura enviada',
       description: 'Ao marcar uma candidatura como enviada, ela passa para esta lista.'
     },
     closed: {
@@ -62,12 +63,9 @@
   };
 
   const tabs = $derived(
-    [
-      { id: 'preparation' as const, label: 'Preparação', count: stats.preparation },
-      { id: 'tracking' as const, label: 'Em acompanhamento', count: stats.tracking },
-      { id: 'closed' as const, label: 'Encerradas', count: stats.closed },
-      { id: 'attention' as const, label: 'Pendências', count: stats.attention }
-    ].filter(({ id, count }) => id !== 'attention' || count > 0 || statusFilter === 'attention')
+    (['preparation', 'tracking', 'closed', 'attention'] as const)
+      .map((id) => ({ id, label: LIST_LABEL[id], count: stats[id] }))
+      .filter(({ id, count }) => id !== 'attention' || count > 0 || statusFilter === 'attention')
   );
   /** Other lists where the search has results, so an empty tab is not a dead end. */
   const matchesElsewhere = $derived(

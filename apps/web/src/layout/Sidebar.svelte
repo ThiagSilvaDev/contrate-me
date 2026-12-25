@@ -15,12 +15,13 @@
   import {
     computeHistoryStats,
     defaultHistoryTab,
+    LIST_LABEL,
     needsAttention
   } from '../features/applications/history/application-status.js';
   import { appState } from '../lib/app-state.svelte.js';
   import { PROFILE_SECTIONS } from '../features/profile/state/sections.js';
   import { profilePath, sectionFromSlug } from '../features/profile/state/section-slugs.js';
-  import { historyPath, router, type HistoryTab } from '../lib/router.svelte.js';
+  import { historyPath, router } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { themeStore } from '../lib/theme.svelte.js';
   import SidebarProfileFooter from './sidebar/SidebarProfileFooter.svelte';
@@ -36,12 +37,6 @@
   const activeList = $derived(
     router.current.name === 'history' ? (router.current.tab ?? defaultHistoryTab(listStats)) : null
   );
-  const applicationLists = $derived([
-    { tab: 'preparation' as const, label: 'Preparação', count: listStats.preparation },
-    { tab: 'tracking' as const, label: 'Em acompanhamento', count: listStats.tracking },
-    { tab: 'closed' as const, label: 'Encerradas', count: listStats.closed }
-  ] satisfies { tab: HistoryTab; label: string; count: number }[]);
-
   const navItems = $derived([
     {
       id: 'overview' as const,
@@ -93,12 +88,12 @@
   const hasApplications = $derived(appState.applications.length > 0);
 
   const historySubItems = $derived<SidebarSubItem[]>(
-    applicationLists.map((list) => ({
-      key: list.tab,
-      label: list.label,
-      count: hasApplications ? list.count : null,
-      active: activeList === list.tab,
-      path: historyPath(list.tab)
+    (['preparation', 'tracking', 'closed'] as const).map((tab) => ({
+      key: tab,
+      label: LIST_LABEL[tab],
+      count: hasApplications ? listStats[tab] : null,
+      active: activeList === tab,
+      path: historyPath(tab)
     }))
   );
   /** The profile section being viewed, so its shortcut is highlighted even without `?secao=`. */

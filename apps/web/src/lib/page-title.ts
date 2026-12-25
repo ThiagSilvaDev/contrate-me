@@ -17,7 +17,7 @@ const TITLES: Record<
 
 const HISTORY_TITLES = {
   preparation: 'Candidaturas em preparação',
-  tracking: 'Candidaturas em acompanhamento',
+  tracking: 'Candidaturas enviadas',
   closed: 'Candidaturas encerradas',
   attention: 'Candidaturas com pendências'
 } as const;

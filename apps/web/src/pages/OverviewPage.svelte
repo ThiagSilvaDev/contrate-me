@@ -336,7 +336,7 @@
             }}
           />
           <Button type="submit" variant={stepsLead ? 'outline' : 'default'} size="lg" class="px-4">
-            Começar conversa
+            Analisar vaga
           </Button>
         </div>
       </div>

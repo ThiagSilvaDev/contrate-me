@@ -7,19 +7,19 @@ import {
   type ApplicationTracking,
   type ApplicationTrackingStatus
 } from '@vitfolio/shared';
-import { STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
+import { STAGE_PRESENTATION } from '../presentation.js';
 import { formatRelative } from '$lib/format.js';
 
 /** One tab per list: three phases plus failures, which sit inside preparation. */
 export type ApplicationFilterTab = HistoryTab;
 
-export interface ApplicationStatusMeta {
-  label: string;
-  cls: string;
-  ctaLabel: string;
-  accentBorder: string;
-  iconBg: string;
-}
+/** The name of each list, the same in the menu and in the tabs. */
+export const LIST_LABEL: Record<ApplicationFilterTab, string> = {
+  preparation: 'Preparação',
+  tracking: 'Enviadas',
+  closed: 'Encerradas',
+  attention: 'Pendências'
+};
 
 export interface HistoryStats {
   total: number;
@@ -32,19 +32,6 @@ export interface HistoryStats {
 /** Failed generations are the only thing in preparation that needs the user's attention. */
 export function needsAttention(item: ApplicationSummary): boolean {
   return applicationStage(item) === 'failed';
-}
-
-export function getApplicationStatusMeta(
-  status: ApplicationSummary['status']
-): ApplicationStatusMeta {
-  const { label, ctaLabel, tone } = STATUS_PRESENTATION[status] ?? STATUS_PRESENTATION.draft;
-  return {
-    label,
-    ctaLabel,
-    cls: tone.badge,
-    accentBorder: tone.accentBorder,
-    iconBg: tone.iconBg
-  };
 }
 
 /** The tab shown when none was picked: the first list that has applications. */

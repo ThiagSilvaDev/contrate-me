@@ -68,7 +68,7 @@
           Escolher outro modelo
         {:else}
           <Plus aria-hidden="true" />
-          Analisar primeira vaga
+          Nova candidatura
         {/if}
       </Button>
     </Empty.Content>

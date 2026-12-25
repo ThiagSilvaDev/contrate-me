@@ -9,7 +9,6 @@
   import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { api } from '$lib/api/index.js';
-  import { STAGE_PRESENTATION } from '../presentation.js';
   import { NEXT_ACTION_LABEL } from '../tracking/next-actions.js';
   import type { TrackingController } from '../tracking/tracking.svelte.js';
 
@@ -51,7 +50,7 @@
     </Button>
   {:else if applicationPhase(item) === 'preparation'}
     <Button variant="outline" size="sm" class="max-md:flex-1" onclick={() => onOpen(item.id)}>
-      {STAGE_PRESENTATION[stage].ctaLabel}
+      Continuar
     </Button>
   {/if}
   {#if readyFile}

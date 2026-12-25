@@ -6,6 +6,9 @@ import HistorySection from '../../features/applications/history/HistorySection.s
 import { api } from '../../lib/api/index.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';
+import HistoryPage from '../../pages/HistoryPage.svelte';
+import { buildSettings } from '../fixtures.js';
+import { buildFilledProfile } from '../profile/import/import-fixtures.js';
 
 function summary(overrides: Partial<ApplicationSummary>): ApplicationSummary {
   return {
@@ -77,6 +80,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('HistoryPage', () => {
+  const starts = () =>
+    [...document.querySelectorAll('button')].filter(
+      (item) => item.textContent?.trim() === 'Nova candidatura'
+    );
+
+  afterEach(() => {
+    appState.applicationsLoaded = false;
+    appState.checkingSetup = true;
+    appState.settings = null;
+    appState.profile = null;
+  });
+
+  it('has one button to start an application, inside the list only while it is empty', async () => {
+    Object.assign(appState, {
+      applicationsLoaded: true,
+      checkingSetup: false,
+      settings: buildSettings(),
+      profile: buildFilledProfile()
+    });
+    component = mount(HistoryPage, { target: document.body, props: { tab: null } });
+    await vi.waitFor(() => expect(document.querySelector('[role="tablist"]')).toBeTruthy());
+    expect(starts().map((item) => Boolean(item.closest('header')))).toEqual([true]);
+
+    appState.applications = [];
+    await vi.waitFor(() =>
+      expect(starts().map((item) => Boolean(item.closest('header')))).toEqual([false])
+    );
+  });
+});
+
 describe('HistorySection', () => {
   it('points to the list where the search has results', async () => {
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -85,7 +119,7 @@ describe('HistorySection', () => {
     search('java');
 
     expect(document.body.textContent).toContain('Nada encontrado nesta lista');
-    button('Ver em Em acompanhamento (1)')?.click();
+    button('Ver em Enviadas (1)')?.click();
     expect(navigate).toHaveBeenCalledWith('/applications/tracking');
   });
 

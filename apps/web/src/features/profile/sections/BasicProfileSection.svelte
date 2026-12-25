@@ -26,7 +26,7 @@
 
   const fields = $derived([
     { label: 'Nome completo', value: basic.fullName, icon: UserRound },
-    { label: 'Título / Headline', value: basic.headline, icon: Briefcase },
+    { label: 'Título profissional', value: basic.headline, icon: Briefcase },
     { label: 'E-mail', value: basic.email, icon: Mail, href: `mailto:${basic.email}` },
     { label: 'Telefone', value: basic.phone, icon: Phone },
     { label: 'Localização', value: basic.location, icon: MapPin }

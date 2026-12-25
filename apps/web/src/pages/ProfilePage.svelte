@@ -231,14 +231,14 @@
       description="Cadastre todas as suas experiências, projetos e habilidades. A IA escolhe e adapta apenas o que está aqui."
     >
       {#snippet actions()}
-        <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
-        <ProfileBackupControls />
         {#if !isEmpty || activeSection !== 'section-basic'}
           <Button variant="outline" size="sm" onclick={openImport}>
             <FileUp aria-hidden="true" />
             Importar currículo
           </Button>
         {/if}
+        <!-- TEMPORARY: profile backup for the SQLite -> Postgres migration. -->
+        <ProfileBackupControls />
       {/snippet}
     </PageHeader>
   </div>

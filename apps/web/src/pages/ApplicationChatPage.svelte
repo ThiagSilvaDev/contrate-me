@@ -525,6 +525,7 @@
                 onchange={(next) => (session.model = next)}
                 disabled={session.running}
                 ariaLabel="Modelo e raciocínio da IA"
+                prefix="IA: "
                 class="text-muted-foreground hover:text-foreground -mr-2 ml-auto h-8 min-w-0 border-0 bg-transparent px-2 text-xs font-normal shadow-none dark:bg-transparent"
               />
             </div>

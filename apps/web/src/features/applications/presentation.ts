@@ -100,16 +100,16 @@ export function getMatchPresentation(score: number) {
 
 export interface ApplicationStatusPresentation {
   label: string;
-  ctaLabel: string;
   tone: Tone;
 }
 
 export const STATUS_PRESENTATION: Record<ApplicationStatus, ApplicationStatusPresentation> = {
-  generated: { label: 'Pronta para enviar', ctaLabel: 'Abrir', tone: TONES.success },
-  reviewing: { label: 'Em revisão', ctaLabel: 'Continuar revisão', tone: TONES.primary },
-  analyzed: { label: 'Analisada', ctaLabel: 'Ver diagnóstico', tone: TONES.info },
-  failed: { label: 'Falha na geração', ctaLabel: 'Revisar currículo', tone: TONES.danger },
-  draft: { label: 'Rascunho', ctaLabel: 'Continuar', tone: TONES.neutral }
+  generated: { label: 'Pronta para enviar', tone: TONES.success },
+  reviewing: { label: 'Em revisão', tone: TONES.primary },
+  analyzed: { label: 'Analisada', tone: TONES.info },
+  failed: { label: 'Falha na geração', tone: TONES.danger },
+  // "Rascunho" is the résumé the AI wrote, which this one does not have yet.
+  draft: { label: 'Vaga salva', tone: TONES.neutral }
 };
 
 /** One entry per stage of the lifecycle: preparation, tracking after sending, and outcomes. */
@@ -119,14 +119,14 @@ export const STAGE_PRESENTATION: Record<ApplicationStage, ApplicationStatusPrese
   reviewing: STATUS_PRESENTATION.reviewing,
   failed: STATUS_PRESENTATION.failed,
   ready: STATUS_PRESENTATION.generated,
-  submitted: { label: 'Enviada', ctaLabel: 'Abrir', tone: TONES.info },
-  responded: { label: 'Resposta recebida', ctaLabel: 'Abrir', tone: TONES.primary },
-  interview: { label: 'Entrevista', ctaLabel: 'Abrir', tone: TONES.success },
-  offer: { label: 'Oferta', ctaLabel: 'Abrir', tone: TONES.success },
-  accepted: { label: 'Oferta aceita', ctaLabel: 'Abrir', tone: TONES.success },
-  rejected: { label: 'Recusada', ctaLabel: 'Abrir', tone: TONES.danger },
-  no_response: { label: 'Sem retorno', ctaLabel: 'Abrir', tone: TONES.neutral },
-  withdrawn: { label: 'Desistiu', ctaLabel: 'Abrir', tone: TONES.neutral }
+  submitted: { label: 'Enviada', tone: TONES.info },
+  responded: { label: 'Resposta recebida', tone: TONES.primary },
+  interview: { label: 'Entrevista', tone: TONES.success },
+  offer: { label: 'Oferta', tone: TONES.success },
+  accepted: { label: 'Oferta aceita', tone: TONES.success },
+  rejected: { label: 'Recusada', tone: TONES.danger },
+  no_response: { label: 'Sem retorno', tone: TONES.neutral },
+  withdrawn: { label: 'Desistiu', tone: TONES.neutral }
 };
 
 export const NEUTRAL_TONE = TONES.neutral;
