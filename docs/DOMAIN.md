@@ -145,6 +145,7 @@ An **Application** is one attempt to apply to one job. It aggregates, as JSON co
 | `modelUsed`, `reasoningUsed`, `densityPreset`, `status` | workflow                                   | enums                 |
 | `instructionSkillsJson`                                 | `createApplication` (snapshot, see §2.4)   | `[{id, name, body}]`  |
 | `source`                                                | user, optional (§4.11)                     | enum / null           |
+| `submittedAt` … `outcomeAt` (`tracking`)                | user, after the résumé is ready (§3.1)     | dates / enum / null   |
 
 ### 2.3 Tailoring Plan
 
@@ -242,7 +243,7 @@ Preconditions enforced by `ApplicationService`:
 
 | Operation           | Requires                                                                                   | Error     |
 | ------------------- | ------------------------------------------------------------------------------------------ | --------- |
-| Create              | `rawJobText` ≥ 40 chars, not a bare link                                                   | 400       |
+| Create              | `rawJobText` ≥ 40 chars, without counting links                                            | 400       |
 | Replace job text    | Text ≥ 40 chars                                                                            | 400       |
 | Evidence questions  | Job analysis **and** a stored diagnosis                                                    | 400       |
 | Answer / add answer | A stored question with that id; for add, an existing experience, project or skill category | 404       |
@@ -256,6 +257,35 @@ Model selection: when an application is **created**, it takes the global default
 Density on generate: a request `densityPreset` wins. Otherwise the résumé is rendered in `normal` and, when the PDF has more than one page, rendered again in `compact`, whatever its page count then. Without a PDF page count (export failed or unknown), `estimateResumePages` decides. Each generation decides again, so a shorter résumé returns to `normal`.
 
 Section order precedence: `plan.sectionOrder` ▸ global default (settings) ▸ `DEFAULT_RESUME_SECTION_ORDER`. `normalizeSectionOrder` drops unknown/duplicate keys and appends missing ones, so an order is always a full permutation.
+
+### 3.1 After the résumé is ready (tracking)
+
+What happens outside the app is registered by the user, apart from `status`. `applicationStage` reads both: an outcome wins, then the latest step, then the `status`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ready: status generated
+    ready --> submitted
+    submitted --> responded
+    responded --> interview
+    interview --> offer
+    offer --> accepted
+    submitted --> rejected
+    submitted --> no_response
+    ready --> withdrawn
+    submitted --> withdrawn
+    accepted --> [*]
+    rejected --> [*]
+    no_response --> [*]
+    withdrawn --> [*]
+```
+
+- **Steps** (`submittedAt`, `respondedAt`, `interviewAt`, `offerAt`) hold the moment each one was registered. Moving to a step fills the earlier ones, clears the later ones and reopens a closed application. The first submission needs a generated résumé.
+- **Outcomes** (`outcome`, `outcomeAt`) close the application and keep its steps. `accepted` also fills the offer. `withdrawn` needs nothing before it, so a job the user gave up on leaves the next actions without being deleted. The others need the submission.
+- **`interviewDate`** is when the interview takes place, which `interviewAt` does not say. It may be unknown, ahead or in the past, and is replaced each time the interview is registered.
+- **`followedUpAt`** is the last time the user asked the company for news. **`remindAt`** is a day chosen by the user before which the application is not among the next actions; any new step clears it.
+- Every change can be taken back: `PUT …/tracking` stores what the application had before it.
+- None of it changes `updatedAt`, which says how long a résumé has been waiting.
 
 ---
 
@@ -333,7 +363,7 @@ The materialized content includes edits made for this application. A successful 
 
 - Pasted text is the only input.
 - One limit applies everywhere: `MAX_JOB_TEXT_LENGTH` (20 000 chars). Pasted text above it is rejected by validation, and the AI never sees more.
-- Job text is always pasted by the user. The system never opens job links; a bare link is rejected with a request to paste the text.
+- Job text is always pasted by the user. The system never opens job links: a link alone, or with only the few words a phone shares along with it, is rejected with a request to paste the text. `jobTextError` in the shared package decides it for the web, which says it next to the field before sending, and for the API.
 - The user can replace the job text later (`reanalyze` in the chat). The analysis and the diagnosis are redone, keeping the focus of unchanged requirements; the tailoring plan is not changed.
 
 ### 4.7 Settings
@@ -384,20 +414,33 @@ The materialized content includes edits made for this application. A successful 
 - Only sent applications (`submittedAt`) enter a denominator, and each one counts in every stage it ever reached, even if it was rejected later.
 - Counts are always shown. A percentage needs at least 10 applications in its denominator (`MIN_RATE_SAMPLE`).
 - A period is the last 30 or 90 local days by send date, today included, or everything.
-- The dates are when the user registered each step, so the UI says "registrado" where that matters. A wait is shown in local calendar days: something from last night is one day old.
+- The dates are when the user registered each step, so the UI says "registrado" where that matters. Only `interviewDate` is the date of the event itself. A wait is shown in local calendar days: something from last night is one day old.
 
-| Metric                | Definition                                                                                                                                                                                           | Where                        |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Next actions          | In this order, longest wait first within each: interview registered at least 1 full day ago, résumé generated but not sent, sent more than 7 days ago without a reply, draft to review, job to draft | Início                       |
-| Sent / waiting        | Sent in the period / of those, without a reply and not closed                                                                                                                                        | Início (30 days), Desempenho |
-| Replies, interviews   | Applications that got a reply / reached an interview, over those sent in the period                                                                                                                  | Início (30 days), Desempenho |
-| Offers                | Applications sent in the period that reached an offer                                                                                                                                                | Desempenho                   |
-| Stage conversion      | Interviews over replies, offers over interviews                                                                                                                                                      | Desempenho                   |
-| Time to first reply   | Median days from send to reply. Skips pairs with the same instant (a move straight to a later stage fills both) and needs 3 valid ones                                                               | Desempenho                   |
-| Trend                 | Difference in percentage points from the previous period of the same length, only when both have at least 10 sent applications                                                                       | Desempenho                   |
-| Results by source     | Sent, replies and interviews per source, applications without one last                                                                                                                               | Desempenho                   |
-| Recurring gaps        | Assessed jobs, of any date, where a requirement is `missing` or `partial`, over all assessed jobs. Repeated ones first, then those most often required                                               | Desempenho                   |
-| Replies by match tier | Replies over sent applications with a score, of any date, per tier (§4.2). It shows what happened and claims no cause                                                                                | Desempenho                   |
+| Metric                | Definition                                                                                                                                             | Where                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| Next actions          | What needs the user now, by the rules below                                                                                                            | Início, Candidaturas         |
+| Sent / waiting        | Sent in the period / of those, without a reply and not closed                                                                                          | Início (30 days), Desempenho |
+| Replies, interviews   | Applications that got a reply / reached an interview, over those sent in the period                                                                    | Início (30 days), Desempenho |
+| Offers                | Applications sent in the period that reached an offer                                                                                                  | Desempenho                   |
+| Stage conversion      | Interviews over replies, offers over interviews                                                                                                        | Desempenho                   |
+| Time to first reply   | Median days from send to reply. Skips pairs with the same instant (a move straight to a later stage fills both) and needs 3 valid ones                 | Desempenho                   |
+| Trend                 | Difference in percentage points from the previous period of the same length, only when both have at least 10 sent applications                         | Desempenho                   |
+| Results by source     | Sent, replies and interviews per source, applications without one last                                                                                 | Desempenho                   |
+| Recurring gaps        | Assessed jobs, of any date, where a requirement is `missing` or `partial`, over all assessed jobs. Repeated ones first, then those most often required | Desempenho                   |
+| Replies by match tier | Replies over sent applications with a score, of any date, per tier (§4.2). It shows what happened and claims no cause                                  | Desempenho                   |
+
+**Next actions** (`nextActions`), in this order. All waits are in local calendar days, the longest first within each kind:
+
+| Kind                  | When                                                                                  | What it leads to                               |
+| --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `interview`           | An interview with a date ahead, the nearest first                                     | Preparing for it in the chat                   |
+| `interview-follow-up` | From the day after the interview, or after it was registered when its date is unknown | Telling how it went, or a thank-you message    |
+| `submit`              | Résumé generated, not sent                                                            | Registering the submission                     |
+| `follow-up`           | From 7 days after the send, without a reply                                           | A message that asks the company for news       |
+| `check-in`            | From 7 days after a reply, an offer or the last request for news, with nothing new    | Telling what happened, asking again or closing |
+| `review`, `generate`  | A draft to review; a job without a draft                                              | The chat                                       |
+
+A request for news starts the wait again and `remindAt` postpones it, so each item can always be answered with the truth. Closed applications never appear.
 
 ### 4.12 CV import
 
@@ -414,7 +457,9 @@ The materialized content includes edits made for this application. A successful 
 - **Who sees the welcome**: someone who has not seen it (`welcomeSeenAt` is null), whose profile has no items and who has no applications. A profile with only a name still counts as empty. It opens in place of Início and never in place of another address, so a deep link opens what was asked. When the settings are the first page, it comes after they are closed. If this cannot be decided (a failed or slow request, an older server), Início opens.
 - **Seen once**: skipping it and reaching its end both record it. If that cannot be saved, the person goes on and may see it again on the next visit. **Configurações → Geral** opens it again.
 - **It never erases**: it writes to the profile only what the person confirmed. A field left empty or untouched keeps what is stored, and an import follows §4.12.
-- **First steps** (Início): a name in the profile, an experience or project, a first application and a first generated résumé. Each one is read from real data, never recorded. A step that needs the AI follows the chat's rule for blocking itself: it leads to the settings when another model can run, and only says so when the server has no provider key. Generating a written draft needs no AI. The list is gone when all are done or when the person dismisses it (`firstStepsDismissedAt`).
+- **The page beside it is a preview**: it shows what the profile has with what is typed or still under review, by the same rules the save uses. Nothing on it is stored before the person saves. Checking every part is optional, and all of it can be saved at any point.
+- **First steps** (Início): a name in the profile, an experience or project, a first application and a first generated résumé. Each one is read from real data, never recorded. A step that needs the AI follows the chat's rule for blocking itself: it leads to the settings when another model can run, and only says so when the server has no provider key. Generating a written draft needs no AI. The job field of the page is the third step itself, so a newcomer sees it only when there is a profile to compare and a model that can run. The list is gone when all are done or when the person dismisses it (`firstStepsDismissedAt`).
+- **No job before a profile**: until the profile has a name and an experience or project, a new application asks for them, by import or by hand, instead of asking for the job. A job text already typed there waits. The profile page says what is still missing until the first application exists.
 
 ---
 
@@ -455,10 +500,11 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Dates written as free text            | `packages/shared/src/domain/resume-date.ts`                                            |
 | Who sees the welcome                  | `apps/web/src/features/welcome/needs-welcome.ts`                                       |
 | First steps                           | `apps/web/src/features/welcome/first-steps.ts`                                         |
+| Minimum profile for an application    | `missingForApplications` in `apps/web/src/lib/readiness.ts`                            |
 | Score & gap derivation                | `apps/api/src/services/ai/requirement-scoring.ts`                                      |
 | Text resolution                       | `packages/shared/src/domain/proposal.ts`                                               |
 | Plan → resume materialization         | `packages/shared/src/domain/resume-builder.ts`                                         |
-| Pasted-text-only policy               | `assertJobText` in `apps/api/src/services/application-service.ts`                      |
+| Pasted-text-only policy               | `jobTextError` in `packages/shared/src/domain/job-text.ts`                             |
 | SKILL.md parsing & limits             | `packages/shared/src/domain/skill-markdown.ts`                                         |
 | Skill selection & snapshot            | `apps/api/src/services/application-service.ts` (`chooseInstructionSkills`)             |
 | AI cost estimation & pricing          | `packages/shared/src/domain/ai-pricing.ts` (`MODEL_PRICING`, `estimateCostMicros`)     |
@@ -466,6 +512,7 @@ Labels (pt-BR): _Resumo Profissional, Experiência Profissional, Projetos, Habil
 | Non-blocking AI call persistence      | `apps/api/src/services/ai-usage-recorder.ts`                                           |
 | Monthly AI caps (user and app)        | `apps/api/src/services/ai/budget-guard.ts`                                             |
 | Search metrics and next actions       | `packages/shared/src/domain/application-metrics.ts`                                    |
+| Tracking moves                        | `apps/api/src/services/tracking.ts`                                                    |
 | Session, admin and same-origin checks | `apps/api/src/routes/access-guard.ts`                                                  |
 | Invite required to sign in            | `databaseHooks` in `apps/api/src/services/auth-service.ts`                             |
 | Ownership of every record             | `userId` filters in `apps/api/src/repositories/*`; `isolation.routes.test.ts`          |

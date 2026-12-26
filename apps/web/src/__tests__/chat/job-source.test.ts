@@ -14,6 +14,7 @@ import { router } from '../../lib/router.svelte.js';
 import { toast } from '../../lib/toast.svelte.js';
 import ApplicationChatPage from '../../pages/ApplicationChatPage.svelte';
 import { buildApplicationDetail } from '../fixtures.js';
+import { stubScreen } from '../screen.js';
 import { chooseOption, stubMenuApis } from '../select-option.js';
 
 // Where the job was found, set on the chat page: with a new job and in the job tab.
@@ -42,6 +43,7 @@ const profile = {
 let component: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
+  stubScreen();
   stubMenuApis();
   localStorage.clear();
   sessionStorage.clear();

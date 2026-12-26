@@ -99,6 +99,12 @@ const EDIT_HELP =
 const QUESTION_HELP =
   'Modo de teste: nenhuma IA foi chamada. Em "Fazer uma pergunta", experimente pedir um ajuste ("oculte um item") para ver o botão de aplicar, ou perguntar sobre futebol para ver uma recusa. Para simular problemas, use /erro, /invalido ou /lento.';
 
+const INTERVIEW_HELP = `Modo de teste: nenhuma IA foi chamada. A resposta de verdade usa a vaga e o seu currículo, por exemplo:
+
+1. Prepare uma história para cada requisito obrigatório: o problema, o que você fez e o resultado.
+2. Releia os números do seu currículo e saiba explicar como você chegou a eles.
+3. Pense no que dizer sobre os requisitos sem evidência, sem afirmar o que você ainda não fez.`;
+
 function analyzeJob({ jobDescription }: Payload) {
   const lines = jobDescription
     .split('\n')
@@ -410,6 +416,7 @@ function chatQuestion(payload: Payload) {
       suggestedEdit: null
     };
   }
+  if (/entrevista/i.test(message)) return { reply: INTERVIEW_HELP, suggestedEdit: null };
   if (edit(payload, message)) {
     return {
       reply: 'Não alterei nada. Use o botão abaixo para aplicar este ajuste (modo de teste).',

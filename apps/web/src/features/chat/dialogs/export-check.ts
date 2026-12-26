@@ -25,6 +25,14 @@ export function resumeView(
   };
 }
 
+/** Pages of the résumé as it is now: the PDF's own count, or an estimate while there is none. */
+export function resumePages(application: ApplicationDetail, profile: FullProfile): number | null {
+  if (application.pageCount && !documentsStale(application)) return application.pageCount;
+  if (!application.tailoringPlan) return null;
+  const data = buildResumeDataFromPlan(profile, application.tailoringPlan);
+  return estimateResumePages(data, application.densityPreset) || null;
+}
+
 export type ExportCheckId =
   | 'contact'
   | 'pages'

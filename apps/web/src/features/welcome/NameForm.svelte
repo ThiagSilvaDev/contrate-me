@@ -15,19 +15,23 @@
 
   interface Props {
     profile: FullProfile;
+    /** What is typed, kept by the page: it shows on the résumé and survives a look at the import. */
+    name: string | undefined;
+    role: string | undefined;
+    /** The main thing to do on the screen, instead of the import. */
+    primary: boolean;
     onSaved: () => void;
-    onBack: () => void;
   }
 
-  let { profile, onSaved, onBack }: Props = $props();
+  let { profile, name = $bindable(), role = $bindable(), primary, onSaved }: Props = $props();
 
   /** What the fields open with: what the profile has, or the name of the account. */
   const initial = untrack(() => ({
     name: profile.basics.fullName || (session.user?.name ?? ''),
     role: profile.basics.headline
   }));
-  let name = $state(initial.name);
-  let role = $state(initial.role);
+  name ??= initial.name;
+  role ??= initial.role;
   let nameField = $state<HTMLInputElement | null>(null);
   let nameError = $state('');
   let saveError = $state('');
@@ -59,7 +63,8 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (saving) return;
-    if (!name.trim()) {
+    const typed = { name: (name ?? '').trim(), role: (role ?? '').trim() };
+    if (!typed.name) {
       nameError = 'Escreva seu nome para continuar.';
       nameField?.focus();
       return;
@@ -69,8 +74,8 @@
     try {
       // Read again: saving sends all the basic data, and another tab may have changed it.
       const { basics } = await appState.loadProfile();
-      const fullName = chosen(name.trim(), initial.name, basics.fullName);
-      const headline = chosen(role.trim(), initial.role, basics.headline);
+      const fullName = chosen(typed.name, initial.name, basics.fullName);
+      const headline = chosen(typed.role, initial.role, basics.headline);
       if (fullName !== basics.fullName || headline !== basics.headline) {
         const input = { ...toBasicProfileForm(basics), fullName, headline };
         appState.setProfile(await api.updateProfile(input));
@@ -91,7 +96,10 @@
 
   onMount(() => {
     const unregister = registerUnsavedGuard({
-      isDirty: () => saving || (!saved && (name !== initial.name || role !== initial.role)),
+      // Inside the welcome nothing typed is lost.
+      isDirty: (to) =>
+        saving ||
+        (!saved && to?.name !== 'welcome' && (name !== initial.name || role !== initial.role)),
       confirm: () => (saving ? savingOptions : discardOptions)
     });
     return () => {
@@ -101,8 +109,8 @@
   });
 </script>
 
-<form novalidate class="space-y-6" onsubmit={save}>
-  <div class="panel space-y-5 p-5">
+<form novalidate class="space-y-5" onsubmit={save}>
+  <div class="space-y-4">
     <div class="space-y-2">
       <Label for="welcome-name">Seu nome</Label>
       <Input
@@ -142,7 +150,13 @@
     <ErrorAlert title="Não foi possível salvar" message={saveError} />
   {/if}
   <div class="flex flex-wrap items-center gap-2">
-    <Button type="submit" size="lg" class="h-10 px-5" aria-busy={saving}>
+    <Button
+      type="submit"
+      variant={primary ? 'default' : 'outline'}
+      size="lg"
+      class="h-10 px-5"
+      aria-busy={saving}
+    >
       {#if saving}
         <LoaderCircle class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
         Salvando…
@@ -150,6 +164,5 @@
         Salvar e continuar
       {/if}
     </Button>
-    <Button variant="ghost" size="lg" class="h-10 px-4" onclick={onBack}>Voltar</Button>
   </div>
 </form>

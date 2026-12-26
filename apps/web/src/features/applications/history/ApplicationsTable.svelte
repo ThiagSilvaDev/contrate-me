@@ -1,13 +1,10 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/svelte';
-  import type {
-    ApplicationSource,
-    ApplicationSummary,
-    ApplicationTrackingStatus
-  } from '@vitfolio/shared';
+  import type { ApplicationSource, ApplicationSummary } from '@vitfolio/shared';
   import * as Select from '$lib/components/ui/select/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
   import { IsMobile } from '$lib/hooks/is-mobile.svelte.js';
+  import type { TrackingController } from '../tracking/tracking.svelte.js';
   import ApplicationCard from './ApplicationCard.svelte';
   import ApplicationRow from './ApplicationRow.svelte';
   import {
@@ -17,27 +14,37 @@
   } from './application-status.js';
 
   interface Props {
-    /** `preparation` rows carry their next step; `sent` rows are driven by the status menu. */
+    /** What the date column shows: the last change to a résumé, or when it was sent. */
     variant: 'preparation' | 'sent';
     caption: string;
     items: readonly ApplicationSummary[];
+    /** The order the person picked; null for the usual one of the list. */
+    chosenSort: ApplicationSort | null;
+    tracking: TrackingController;
     onOpen: (id: string) => void;
-    onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
     onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, caption, items, onOpen, onTrack, onSource, onDelete }: Props = $props();
+  let {
+    variant,
+    caption,
+    items,
+    chosenSort = $bindable(),
+    tracking,
+    onOpen,
+    onSource,
+    onDelete
+  }: Props = $props();
 
   const isMobile = new IsMobile();
 
-  type Column = { key: ApplicationSortKey | null; label: string; hidden?: boolean };
+  type Column = { key: ApplicationSortKey | null; label: string };
 
   const defaultSort = $derived<ApplicationSort>({
     key: variant === 'sent' ? 'submittedAt' : 'updatedAt',
     direction: 'desc'
   });
-  let chosenSort = $state<ApplicationSort | null>(null);
   /** A choice by date keeps its direction in the other list, but follows the date shown there. */
   const sort = $derived<ApplicationSort>(
     chosenSort && chosenSort.key !== 'matchScore'
@@ -53,7 +60,7 @@
     variant === 'sent'
       ? { key: 'submittedAt', label: 'Enviada em' }
       : { key: 'updatedAt', label: 'Atualizada' },
-    { key: null, label: 'Ações', hidden: variant === 'sent' }
+    { key: null, label: 'Ações' }
   ]);
 
   /** The table sorts by its headers; the cards of a phone have none, so a menu does it. */
@@ -115,7 +122,7 @@
   {/if}
   <ul class="panel divide-border divide-y" aria-label={caption}>
     {#each sortedItems as item (item.id)}
-      <ApplicationCard {item} {variant} {onOpen} {onTrack} {onSource} {onDelete} />
+      <ApplicationCard {item} {variant} {tracking} {onOpen} {onSource} {onDelete} />
     {/each}
   </ul>
 {:else}
@@ -129,9 +136,7 @@
               aria-sort={ariaSort(column.key)}
               class={column.label === 'Ações' ? 'text-right' : ''}
             >
-              {#if column.hidden}
-                <span class="sr-only">{column.label}</span>
-              {:else if column.key}
+              {#if column.key}
                 {@const key = column.key}
                 <button
                   type="button"
@@ -156,7 +161,7 @@
       </Table.Header>
       <Table.Body>
         {#each sortedItems as item (item.id)}
-          <ApplicationRow {item} {variant} {onOpen} {onTrack} {onSource} {onDelete} />
+          <ApplicationRow {item} {variant} {tracking} {onOpen} {onSource} {onDelete} />
         {/each}
       </Table.Body>
     </Table.Root>

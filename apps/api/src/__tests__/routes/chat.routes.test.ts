@@ -613,13 +613,18 @@ describe('Chat routes', () => {
     const detail = async () => (await ctx.app.inject({ method: 'GET', url })).json();
     const before = await detail();
 
-    const short = await ctx.app.inject({
-      method: 'POST',
-      url: `${url}/chat`,
-      payload: { command: 'reanalyze', jobText: 'curto' }
-    });
-    expect(short.statusCode).toBe(400);
-    expect(short.json().error).toContain('muito curto');
+    for (const [jobText, problem] of [
+      ['curto', 'muito curto'],
+      ['https://www.linkedin.com/jobs/view/4012345678', 'não abre links']
+    ]) {
+      const refused = await ctx.app.inject({
+        method: 'POST',
+        url: `${url}/chat`,
+        payload: { command: 'reanalyze', jobText }
+      });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toContain(problem);
+    }
 
     const analysis = await vi.mocked(ctx.ai.analyzeJob).getMockImplementation()!('', {
       model: 'deepseek-flash',
@@ -878,7 +883,7 @@ describe('Chat service', () => {
       );
       expect(events.at(-1)).toMatchObject({
         type: 'error',
-        message: expect.stringContaining('Cole o texto')
+        message: expect.stringContaining('copie a descrição')
       });
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(ctx.ai.analyzeJob).not.toHaveBeenCalled();

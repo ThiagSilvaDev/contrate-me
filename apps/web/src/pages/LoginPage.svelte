@@ -30,11 +30,19 @@
   const waitingFor = codeSentTo();
   let step = $state<'email' | 'code'>(waitingFor ? 'code' : 'email');
   let email = $state(waitingFor ?? '');
+  let emailError = $state('');
   let code = $state('');
+  let codeError = $state('');
   let busy = $state(false);
   let googleEnabled = $state(false);
   let error = $state(arrivalError(params.get('error')));
   let notice = $state('');
+
+  /** Where the person types in the step on screen. */
+  function field() {
+    const id = step === 'email' ? 'login-email' : 'login-code';
+    return document.getElementById(id) as HTMLInputElement | null;
+  }
 
   /** Runs one request at a time, showing why it failed. */
   async function run(task: () => Promise<void>) {
@@ -54,10 +62,18 @@
   function sendCode(event?: SubmitEvent) {
     event?.preventDefault();
     const again = step === 'code';
+    if (!again && !field()?.validity.valid) {
+      emailError = email.trim()
+        ? 'Este e-mail parece incompleto. Confira se não faltou nada.'
+        : 'Digite seu e-mail para receber o código.';
+      field()?.focus();
+      return;
+    }
     void run(async () => {
       await api.sendSignInCode(email.trim());
       rememberCodeSent(email.trim());
       code = '';
+      codeError = '';
       step = 'code';
       if (again) notice = 'Pedimos um novo código. O anterior não vale mais.';
     });
@@ -65,7 +81,11 @@
 
   function verify(event?: SubmitEvent) {
     event?.preventDefault();
-    if (code.length !== SIGN_IN_CODE_LENGTH) return;
+    if (code.length !== SIGN_IN_CODE_LENGTH) {
+      codeError = `Digite os ${SIGN_IN_CODE_LENGTH} números do código.`;
+      field()?.focus();
+      return;
+    }
     void run(async () => {
       try {
         await api.signInWithCode(email.trim(), code);
@@ -91,13 +111,14 @@
     rememberCodeSent(null);
     step = 'email';
     code = '';
+    codeError = '';
     error = '';
     notice = '';
   }
 
   // Puts the cursor where the person types next, also after a refused code.
   $effect(() => {
-    if (!busy) document.getElementById(step === 'email' ? 'login-email' : 'login-code')?.focus();
+    if (!busy) field()?.focus();
   });
 
   onMount(() => {
@@ -130,7 +151,7 @@
         {/if}
 
         {#if step === 'email'}
-          <form onsubmit={sendCode} class="space-y-4">
+          <form onsubmit={sendCode} novalidate class="space-y-4">
             <div class="space-y-2">
               <Label for="login-email">E-mail</Label>
               <Input
@@ -144,9 +165,15 @@
                 bind:value={email}
                 disabled={busy}
                 class="h-10"
+                oninput={() => (emailError = '')}
+                aria-invalid={emailError ? 'true' : undefined}
+                aria-describedby={emailError ? 'login-email-error' : undefined}
               />
+              {#if emailError}
+                <p id="login-email-error" role="alert" class="text-danger text-sm">{emailError}</p>
+              {/if}
             </div>
-            <Button type="submit" class="h-10 w-full" disabled={busy || !email.trim()}>
+            <Button type="submit" class="h-10 w-full" disabled={busy}>
               {#if busy}<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{/if}
               Receber código por e-mail
             </Button>
@@ -185,7 +212,7 @@
             O acesso é só para quem recebeu um convite.
           </p>
         {:else}
-          <form onsubmit={verify} class="space-y-4">
+          <form onsubmit={verify} novalidate class="space-y-4">
             <div>
               <h2 class="text-base font-semibold">Digite o código</h2>
               <p class="text-muted-foreground mt-1 text-sm">
@@ -194,31 +221,41 @@
                 minutos.
               </p>
             </div>
+            <!-- The room it keeps for a password manager would push the card sideways. -->
             <InputOTP.Root
               inputId="login-code"
               maxlength={SIGN_IN_CODE_LENGTH}
               bind:value={code}
+              onValueChange={() => (codeError = '')}
               onComplete={() => verify()}
               disabled={busy}
               pattern="^\d+$"
               inputmode="numeric"
               autocomplete="one-time-code"
+              pushPasswordManagerStrategy="none"
               aria-label="Código de acesso"
+              aria-invalid={codeError ? 'true' : undefined}
+              aria-describedby={codeError ? 'login-code-error' : undefined}
               class="justify-center"
             >
               {#snippet children({ cells })}
                 <InputOTP.Group>
                   {#each cells as cell, index (index)}
-                    <InputOTP.Slot {cell} class="size-11 text-lg" />
+                    <InputOTP.Slot
+                      {cell}
+                      class="size-11 text-lg"
+                      aria-invalid={codeError ? 'true' : undefined}
+                    />
                   {/each}
                 </InputOTP.Group>
               {/snippet}
             </InputOTP.Root>
-            <Button
-              type="submit"
-              class="h-10 w-full"
-              disabled={busy || code.length !== SIGN_IN_CODE_LENGTH}
-            >
+            {#if codeError}
+              <p id="login-code-error" role="alert" class="text-danger text-center text-sm">
+                {codeError}
+              </p>
+            {/if}
+            <Button type="submit" class="h-10 w-full" disabled={busy}>
               {#if busy}<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{/if}
               Entrar
             </Button>

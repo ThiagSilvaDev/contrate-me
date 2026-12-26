@@ -147,6 +147,15 @@ export class CvImport {
     delete this.errors[key];
   }
 
+  /** Whether the fields `isMine` picks have no error; the focus goes to the first that has. */
+  check(isMine: (errorKey: string) => boolean): boolean {
+    if (!this.review || !this.profile) return false;
+    this.errors = findReviewErrors(this.review, this.profile);
+    const mine = this.#errorsInOrder().find(isMine);
+    if (mine) this.view.focusField(mine);
+    return !mine;
+  }
+
   /** Saves what was kept. Returns the new profile, or null when something needs attention. */
   async save(): Promise<FullProfile | null> {
     if (!this.review || !this.profile || this.saving) return null;

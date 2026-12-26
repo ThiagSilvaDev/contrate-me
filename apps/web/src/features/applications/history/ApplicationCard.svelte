@@ -1,28 +1,31 @@
 <script lang="ts">
-  import type {
-    ApplicationSource,
-    ApplicationSummary,
-    ApplicationTrackingStatus
-  } from '@vitfolio/shared';
+  import { nextActions, type ApplicationSource, type ApplicationSummary } from '@vitfolio/shared';
   import { formatShortDate } from '$lib/format.js';
   import ApplicationStatusMenu from '../ApplicationStatusMenu.svelte';
   import MatchMeter from '../MatchMeter.svelte';
   import { sourceLabel } from '../presentation.js';
+  import { trackingDetail } from '../tracking/next-actions.js';
+  import type { TrackingController } from '../tracking/tracking.svelte.js';
   import ApplicationActions from './ApplicationActions.svelte';
   import { formatRelativeTime } from './application-status.js';
 
   interface Props {
     variant: 'preparation' | 'sent';
     item: ApplicationSummary;
+    tracking: TrackingController;
     onOpen: (id: string) => void;
-    onTrack: (id: string, status: ApplicationTrackingStatus) => Promise<void>;
     onSource: (id: string, source: ApplicationSource | null) => Promise<void>;
     onDelete: (item: ApplicationSummary) => void;
   }
 
-  let { variant, item, onOpen, onTrack, onSource, onDelete }: Props = $props();
+  let { variant, item, tracking, onOpen, onSource, onDelete }: Props = $props();
 
   const date = $derived(variant === 'sent' ? item.tracking.submittedAt : item.updatedAt);
+  const detail = $derived(trackingDetail(item, new Date()));
+  /** With a button of its own, the row of actions goes below; the menu alone fits at the top. */
+  const hasAction = $derived(
+    variant === 'preparation' || nextActions([item], new Date()).length > 0
+  );
 </script>
 
 <!-- An application on a phone, where the table's columns do not fit. -->
@@ -43,23 +46,28 @@
           {variant === 'sent' ? 'Enviada' : 'Atualizada'}
           <time datetime={date} title={formatShortDate(date)}>{formatRelativeTime(date)}</time>
         {:else}
-          Data não registrada
+          Não enviada
         {/if}
       </p>
     </div>
-    {#if variant === 'sent'}
-      <ApplicationActions {variant} {item} {onOpen} {onTrack} {onDelete} class="-mt-2 -mr-2" />
+    {#if !hasAction}
+      <ApplicationActions {item} {tracking} {onOpen} {onDelete} class="-mt-2 -mr-2" />
     {/if}
   </div>
   <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-    <ApplicationStatusMenu
-      {item}
-      onTrack={(status) => onTrack(item.id, status)}
-      onSource={(source) => onSource(item.id, source)}
-    />
+    <div>
+      <ApplicationStatusMenu
+        {item}
+        onTrack={(status) => tracking.choose(item, status)}
+        onSource={(source) => onSource(item.id, source)}
+      />
+      {#if detail}
+        <p class="text-muted-foreground text-xs">{detail}</p>
+      {/if}
+    </div>
     <MatchMeter score={item.matchScore} />
   </div>
-  {#if variant === 'preparation'}
-    <ApplicationActions {variant} {item} {onOpen} {onTrack} {onDelete} />
+  {#if hasAction}
+    <ApplicationActions {item} {tracking} {onOpen} {onDelete} />
   {/if}
 </li>

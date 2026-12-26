@@ -1,6 +1,6 @@
 import type { ApplicationSummary } from '../schemas/application.js';
 import type { ApplicationSource, ApplicationTracking } from '../schemas/tracking.js';
-import { applicationStage } from './application-stage.js';
+import { applicationStage, type ApplicationStage } from './application-stage.js';
 import { matchTier, type MatchTier } from './match.js';
 
 /**
@@ -15,10 +15,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const MIN_RATE_SAMPLE = 10;
 /** Replies with a usable time needed before the median is shown. */
 export const MIN_MEDIAN_SAMPLE = 3;
-/** An application sent more than this many days ago without a reply deserves a follow-up. */
+/** Local days after the send, without a reply, before it is time to ask the company for news. */
 export const FOLLOW_UP_AFTER_DAYS = 7;
-/** Full days after an interview was registered before asking about the next steps. */
+/** Local days after an interview before asking how it went, while a thank-you is still timely. */
 export const INTERVIEW_FOLLOW_UP_AFTER_DAYS = 1;
+/** Local days without news, since a reply, an offer or the last time the user asked for some. */
+export const CHECK_IN_AFTER_DAYS = 7;
 
 /** A period of whole days that ends today; null is everything. */
 export type MetricPeriod = 30 | 90 | null;
@@ -212,11 +214,14 @@ export function weeklyActivity(
 
 /** What the user can do about an application now, from what matters most to least. */
 const NEXT_ACTIONS = [
-  // The closest to an offer.
+  // It has a date, and nothing brings an offer closer.
+  'interview',
   'interview-follow-up',
   // Ready, and worth nothing until it is sent.
   'submit',
   'follow-up',
+  // Nothing new for a while: the user tells what happened, or gives up.
+  'check-in',
   'review',
   'generate'
 ] as const;
@@ -225,47 +230,86 @@ export type NextActionKind = (typeof NEXT_ACTIONS)[number];
 export interface NextAction<T> {
   kind: NextActionKind;
   item: T;
-  /** Local calendar days waiting; 0 is today. */
+  /** The date the wait counts from, or the one of an interview ahead. */
+  at: string;
+  /** Local calendar days since `at`, or until an interview ahead; 0 is today. */
   days: number;
 }
 
 type Actionable = Pick<ApplicationSummary, 'status' | 'tracking' | 'updatedAt'>;
 
-function actionOf(item: Actionable): { kind: NextActionKind; since: string } | null {
-  const { tracking, updatedAt } = item;
-  switch (applicationStage(item)) {
-    case 'interview':
-      return { kind: 'interview-follow-up', since: tracking.interviewAt! };
-    case 'submitted':
-      return { kind: 'follow-up', since: tracking.submittedAt! };
-    // Tracking moves do not touch `updatedAt`, so for a résumé it is the last change made to it.
-    case 'ready':
-      return { kind: 'submit', since: updatedAt };
-    case 'reviewing':
-      return { kind: 'review', since: updatedAt };
-    case 'analyzed':
-      return { kind: 'generate', since: updatedAt };
-    default:
-      return null;
-  }
+/** What each step waits for, and for how many local days before the user is asked about it. */
+const WAITS: Partial<Record<ApplicationStage, { kind: NextActionKind; days: number }>> = {
+  submitted: { kind: 'follow-up', days: FOLLOW_UP_AFTER_DAYS },
+  responded: { kind: 'check-in', days: CHECK_IN_AFTER_DAYS },
+  interview: { kind: 'interview-follow-up', days: INTERVIEW_FOLLOW_UP_AFTER_DAYS },
+  offer: { kind: 'check-in', days: CHECK_IN_AFTER_DAYS }
+};
+
+/** The date of the step a sent application is at: the day of the interview, when it is known. */
+function stepDate(tracking: ApplicationTracking): string {
+  const { submittedAt, respondedAt, interviewAt, interviewDate, offerAt } = tracking;
+  return offerAt ?? (interviewAt && interviewDate) ?? interviewAt ?? respondedAt ?? submittedAt!;
 }
+
+export interface TrackingReminder {
+  kind: NextActionKind;
+  /** The date the wait counts from, or the one of an interview ahead. */
+  at: string;
+  /** From when the application is among the next actions. */
+  from: Date;
+}
+
+/**
+ * What a sent application asks of the user next, while nothing new is registered; null when
+ * it was not sent or is closed. An interview ahead is there all along.
+ */
+export function trackingReminder(
+  item: Pick<ApplicationSummary, 'status' | 'tracking'>,
+  now: Date
+): TrackingReminder | null {
+  const { interviewDate, followedUpAt, remindAt } = item.tracking;
+  const stage = applicationStage(item);
+  const wait = WAITS[stage];
+  if (!wait) return null;
+  if (stage === 'interview' && interviewDate && new Date(interviewDate) > now) {
+    return { kind: 'interview', at: interviewDate, from: now };
+  }
+  let { kind, days } = wait;
+  let at = stepDate(item.tracking);
+  // The user asked for news since then, so the wait starts again.
+  if (followedUpAt && new Date(followedUpAt) >= new Date(at)) {
+    [kind, days, at] = ['check-in', CHECK_IN_AFTER_DAYS, followedUpAt];
+  }
+  const day = localDay(new Date(at), days);
+  const postponed = remindAt ? new Date(remindAt) : day;
+  return { kind, at, from: postponed > day ? postponed : day };
+}
+
+/** Tracking moves do not touch `updatedAt`, so for a résumé it is the last change made to it. */
+const PREPARATION_ACTIONS: Partial<Record<ApplicationStage, NextActionKind>> = {
+  ready: 'submit',
+  reviewing: 'review',
+  analyzed: 'generate'
+};
 
 /** The applications that need the user, the longest wait first within each kind of action. */
 export function nextActions<T extends Actionable>(items: readonly T[], now: Date): NextAction<T>[] {
   return items
     .flatMap((item) => {
-      const action = actionOf(item);
-      if (!action) return [];
-      const since = new Date(action.since);
-      const elapsed = (now.getTime() - since.getTime()) / DAY_MS;
-      if (action.kind === 'follow-up' && !(elapsed > FOLLOW_UP_AFTER_DAYS)) return [];
-      if (action.kind === 'interview-follow-up' && !(elapsed >= INTERVIEW_FOLLOW_UP_AFTER_DAYS)) {
-        return [];
-      }
-      return [{ kind: action.kind, item, days: calendarDays(since, now), elapsed }];
+      const preparing = PREPARATION_ACTIONS[applicationStage(item)];
+      const action = preparing
+        ? { kind: preparing, at: item.updatedAt, from: now }
+        : trackingReminder(item, now);
+      if (!action || action.from > now) return [];
+      const { kind, at } = action;
+      const [start, end] = kind === 'interview' ? [now, new Date(at)] : [new Date(at), now];
+      return [{ kind, item, at, days: calendarDays(start, end) }];
     })
     .sort(
-      (a, b) => NEXT_ACTIONS.indexOf(a.kind) - NEXT_ACTIONS.indexOf(b.kind) || b.elapsed - a.elapsed
-    )
-    .map(({ kind, item, days }) => ({ kind, item, days }));
+      // The oldest date first also puts the nearest interview first.
+      (a, b) =>
+        NEXT_ACTIONS.indexOf(a.kind) - NEXT_ACTIONS.indexOf(b.kind) ||
+        Date.parse(a.at) - Date.parse(b.at)
+    );
 }

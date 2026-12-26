@@ -1,4 +1,5 @@
 import type { ApplicationSource } from '@vitfolio/shared';
+import type { ChatActionId } from './chat-model.js';
 
 /** A job typed outside the chat, and where it was found when the user said so. */
 export interface PendingChatStart {
@@ -20,6 +21,19 @@ export function takePendingChatStart(): PendingChatStart | null {
   const start = pending;
   pending = null;
   return start;
+}
+
+/** An action chosen outside the chat, for the conversation that opens next. */
+let pendingAction: { applicationId: string; action: ChatActionId } | null = null;
+
+export function setPendingChatAction(applicationId: string, action: ChatActionId): void {
+  pendingAction = { applicationId, action };
+}
+
+export function takePendingChatAction(applicationId: string): ChatActionId | null {
+  const chosen = pendingAction;
+  pendingAction = null;
+  return chosen?.applicationId === applicationId ? chosen.action : null;
 }
 
 /**

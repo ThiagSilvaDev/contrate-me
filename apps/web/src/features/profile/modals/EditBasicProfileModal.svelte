@@ -67,7 +67,7 @@
         <ProfileTextField
           id="modal-headline"
           bind:value={draft.headline}
-          label="Título / Headline"
+          label="Título profissional"
           icon={Briefcase}
         />
         <ProfileTextField id="modal-email" bind:value={draft.email} label="E-mail" icon={Mail} />

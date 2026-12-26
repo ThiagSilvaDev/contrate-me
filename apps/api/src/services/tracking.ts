@@ -1,8 +1,9 @@
 import {
   canBeSubmitted,
+  EMPTY_TRACKING,
   type ApplicationStatus,
   type ApplicationTracking,
-  type ApplicationTrackingStatus
+  type ApplicationTrackingInput
 } from '@vitfolio/shared';
 import { HttpError } from '../lib/http-error.js';
 
@@ -13,15 +14,7 @@ const MILESTONE_COLUMNS = {
   interview: 'interviewAt',
   offer: 'offerAt'
 } as const;
-
-export const EMPTY_TRACKING: ApplicationTracking = {
-  submittedAt: null,
-  respondedAt: null,
-  interviewAt: null,
-  offerAt: null,
-  outcome: null,
-  outcomeAt: null
-};
+type Milestone = (typeof TRACKING_MILESTONES)[number];
 
 /** What the tracking state machine needs to know about an application. */
 export interface TrackingSubject {
@@ -31,42 +24,59 @@ export interface TrackingSubject {
   tracking: ApplicationTracking;
 }
 
+/** Moves to a milestone: fills the earlier ones, clears the later ones and reopens it. */
+function reach(current: ApplicationTracking, milestone: Milestone, now: string) {
+  const reached = TRACKING_MILESTONES.indexOf(milestone);
+  const next = { ...EMPTY_TRACKING, followedUpAt: current.followedUpAt };
+  TRACKING_MILESTONES.forEach((step, index) => {
+    const column = MILESTONE_COLUMNS[step];
+    next[column] = index <= reached ? (current[column] ?? now) : null;
+  });
+  next.interviewDate = next.interviewAt && current.interviewDate;
+  return next;
+}
+
 /**
- * The tracking an application gets when the user moves it to `status` at `now`.
- * Pure: it reads only its arguments and throws a 409 for a move that is not allowed.
+ * The tracking an application gets when the user registers something about it at `now`.
+ * Pure: it reads only its arguments and throws a 409 for what is not allowed.
  */
 export function nextTracking(
   subject: TrackingSubject,
-  status: ApplicationTrackingStatus,
+  input: ApplicationTrackingInput,
   now: string
 ): ApplicationTracking {
-  if (status === 'untracked') {
-    return { ...EMPTY_TRACKING };
+  const current = subject.tracking;
+  const requireSubmission = (message: string) => {
+    if (!current.submittedAt) throw new HttpError(409, message);
+  };
+
+  if (!('status' in input)) {
+    requireSubmission('Registre o envio da candidatura antes de acompanhar a resposta.');
+    return 'followedUp' in input
+      ? { ...current, followedUpAt: now, remindAt: null }
+      : { ...current, remindAt: input.remindAt };
   }
 
-  const current = subject.tracking;
+  const { status, interviewDate = null } = input;
+  if (status === 'untracked') return { ...EMPTY_TRACKING };
+
+  const outcomeAt = current.outcome === status ? (current.outcomeAt ?? now) : now;
+  // Giving up needs nothing: the user may do it before the résumé exists.
+  if (status === 'withdrawn') {
+    return { ...current, remindAt: null, outcome: status, outcomeAt };
+  }
   if (!current.submittedAt && !canBeSubmitted(subject)) {
     throw new HttpError(409, 'Gere o currículo antes de registrar o envio da candidatura.');
   }
 
   // Outcomes close the application and keep the milestones reached so far.
-  if (status === 'rejected' || status === 'no_response' || status === 'withdrawn') {
-    if (!current.submittedAt) {
-      throw new HttpError(409, 'Registre o envio da candidatura antes de informar um desfecho.');
-    }
-    return {
-      ...current,
-      outcome: status,
-      outcomeAt: current.outcome === status ? (current.outcomeAt ?? now) : now
-    };
+  if (status === 'rejected' || status === 'no_response' || status === 'accepted') {
+    requireSubmission('Registre o envio da candidatura antes de informar um desfecho.');
+    // Only who got an offer can take it.
+    const reached = status === 'accepted' ? reach(current, 'offer', now) : current;
+    return { ...reached, remindAt: null, outcome: status, outcomeAt };
   }
 
-  // Moving to a milestone fills the earlier ones, clears the later ones and reopens it.
-  const reached = TRACKING_MILESTONES.indexOf(status);
-  const next = { ...EMPTY_TRACKING };
-  TRACKING_MILESTONES.forEach((milestone, index) => {
-    const column = MILESTONE_COLUMNS[milestone];
-    next[column] = index <= reached ? (current[column] ?? now) : null;
-  });
-  return next;
+  const next = reach(current, status, now);
+  return status === 'interview' ? { ...next, interviewDate } : next;
 }

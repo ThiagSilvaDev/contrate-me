@@ -17,6 +17,7 @@ import type {
   ApplicationDetail,
   ApplicationOutcome,
   ApplicationSource,
+  ApplicationTracking,
   FitAssessment,
   ApplicationStatus,
   ApplicationSummary,
@@ -140,6 +141,9 @@ const summarySelect = {
   respondedAt: true,
   interviewAt: true,
   offerAt: true,
+  interviewDate: true,
+  followedUpAt: true,
+  remindAt: true,
   outcome: true,
   outcomeAt: true,
   source: true,
@@ -148,6 +152,21 @@ const summarySelect = {
 } as const satisfies Prisma.ApplicationSelect;
 
 type SummaryRow = Pick<ApplicationRow, keyof typeof summarySelect>;
+
+/** What the user registered about the application since it was ready to send. */
+export function rowTracking(row: SummaryRow): ApplicationTracking {
+  return {
+    submittedAt: row.submittedAt,
+    respondedAt: row.respondedAt,
+    interviewAt: row.interviewAt,
+    offerAt: row.offerAt,
+    interviewDate: row.interviewDate,
+    followedUpAt: row.followedUpAt,
+    remindAt: row.remindAt,
+    outcome: parseOutcome(row.outcome),
+    outcomeAt: row.outcomeAt
+  };
+}
 
 export function toSummary(row: SummaryRow): ApplicationSummary {
   const model = rowModelChoice(row);
@@ -164,14 +183,7 @@ export function toSummary(row: SummaryRow): ApplicationSummary {
     status: (row.status as ApplicationStatus) || 'draft',
     hasPdf: Boolean(row.pdfPath),
     hasDocx: Boolean(row.docxPath),
-    tracking: {
-      submittedAt: row.submittedAt,
-      respondedAt: row.respondedAt,
-      interviewAt: row.interviewAt,
-      offerAt: row.offerAt,
-      outcome: parseOutcome(row.outcome),
-      outcomeAt: row.outcomeAt
-    },
+    tracking: rowTracking(row),
     source: parseSource(row.source),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt

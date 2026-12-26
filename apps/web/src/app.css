@@ -157,6 +157,11 @@
   @apply font-display text-foreground text-base font-bold tracking-[-0.015em];
 }
 
+/* A form with the résumé page beside it, or above it when there is no room. */
+@utility page-beside {
+  @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,29rem)] lg:gap-12;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -226,6 +231,17 @@
     [data-slot='tabs-list'] {
       min-height: 2.875rem;
     }
+  }
+}
+
+/*
+ * iPhones zoom the page into a field with text under 16px. Outside the layers, so that it wins
+ * over the smaller sizes fields take on wide screens, which a phone on its side also gets.
+ */
+@media (pointer: coarse) {
+  [data-slot='input'],
+  [data-slot='textarea'] {
+    font-size: 1rem;
   }
 }
 

@@ -1,7 +1,5 @@
 /** Tells the user that a turn ended while they were looking at something else. */
 
-const APP_TITLE = 'Vitfolio — Currículos sob medida em Word e PDF';
-
 export type TurnOutcome = 'done' | 'failed';
 
 /** The tab's title: what the AI is doing matters more than the app's name. */
@@ -18,10 +16,6 @@ export function chatTitle(
         ? '! Não terminou'
         : '';
   return [state, jobTitle || 'Nova candidatura', 'Vitfolio'].filter(Boolean).join(' · ');
-}
-
-export function resetTitle(): void {
-  document.title = APP_TITLE;
 }
 
 export function canAskToNotify(): boolean {

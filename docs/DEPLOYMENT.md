@@ -83,7 +83,7 @@ GitHub never shows a secret again.
 
 1. Run the first deploy (below) and sign in with `ADMIN_EMAIL`.
 2. In **Administração**, set the app's monthly AI budget and the default limit of each person. **There is no limit until you do.** Set a spending limit at DeepSeek and OpenAI too: theirs holds even if this app has a bug.
-3. To bring your profile from your computer, use **Exportar perfil** there and import the file here.
+3. To bring your profile from your computer, use **Exportar perfil** there and **Restaurar perfil exportado** here, both in the menu of **Perfil mestre**.
 4. Set up the [monitoring](./OBSERVABILITY.md#setup) and copy the [backups](#backups) somewhere else.
 
 ## Deploying

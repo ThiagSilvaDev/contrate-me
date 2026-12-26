@@ -1,10 +1,21 @@
 <script lang="ts">
-  import { Download, FileDown, PencilLine, Play, Square } from '@lucide/svelte';
+  import {
+    CalendarClock,
+    Download,
+    FileDown,
+    MessageCircle,
+    PencilLine,
+    Play,
+    Send,
+    Square
+  } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import { needsAi, type ChatAction, type ChatActionId } from '../state/chat-model.js';
 
   interface Props {
     actions: ChatAction[];
+    /** What the main action is for, when the conversation does not say it. */
+    note: string | null;
     /** A turn is running: the only action is "Parar". */
     running: boolean;
     /** Why the AI cannot run (missing API key or profile); null when it can. */
@@ -13,7 +24,7 @@
     onStop: () => void;
   }
 
-  let { actions, running, blockedReason, onAction, onStop }: Props = $props();
+  let { actions, note, running, blockedReason, onAction, onStop }: Props = $props();
 
   let bar = $state<HTMLDivElement | null>(null);
 
@@ -22,7 +33,10 @@
     continue: Play,
     write_draft: PencilLine,
     generate: FileDown,
-    download: Download
+    download: Download,
+    mark_sent: Send,
+    follow_up: MessageCircle,
+    interview: CalendarClock
   };
 
   /** Gives the keyboard back to an action, or to the first one when it is gone. */
@@ -46,6 +60,11 @@
       Parar
     </Button>
   {:else}
+    {#if note}
+      <p class="text-muted-foreground col-span-2 basis-full px-2 pt-0.5 text-center text-[13px]">
+        {note}
+      </p>
+    {/if}
     {#each actions as action (action.id)}
       {@const Icon = action.primary ? ICONS[action.id] : undefined}
       <Button

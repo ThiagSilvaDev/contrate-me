@@ -3,7 +3,6 @@ import type { z } from 'zod';
 import {
   normalizeModelChoice,
   MAX_INSTRUCTION_SKILLS_PER_APPLICATION,
-  MIN_JOB_TEXT_LENGTH,
   type AppliedInstructionSkillSnapshot,
   type ApplicationDetail,
   type ApplicationSource,
@@ -11,7 +10,7 @@ import {
   type ApplicationStatus,
   type ApplicationSummary,
   type ApplicationTracking,
-  type ApplicationTrackingStatus,
+  type ApplicationTrackingInput,
   type AddEvidenceAnswerInput,
   type CreateApplicationInputSchema,
   type EvidenceAnswerAddedResult,
@@ -24,6 +23,7 @@ import {
   type RequirementFocus,
   type TailoringPlan,
   fitFromPlan,
+  jobTextError,
   normalizeLookupKey,
   requirementQuestion
 } from '@vitfolio/shared';
@@ -212,22 +212,10 @@ function carryQuestions(
   return [...carried, ...declared];
 }
 
-/** Links are never opened: the user pastes the text of the posting. */
-const URL_ONLY = /^https?:\/\/\S+$/i;
-
+/** Refuses a text the analysis can do nothing with, such as a link alone. */
 export function assertJobText(text: string): void {
-  if (URL_ONLY.test(text.trim())) {
-    throw new HttpError(
-      400,
-      'Não é possível ler vagas a partir de um link. Cole o texto da descrição da vaga.'
-    );
-  }
-  if (text.trim().length < MIN_JOB_TEXT_LENGTH) {
-    throw new HttpError(
-      400,
-      'O texto da vaga está muito curto. Cole a descrição completa da vaga.'
-    );
-  }
+  const problem = jobTextError(text);
+  if (problem) throw new HttpError(400, problem);
 }
 
 /** Ends the work of a chat turn the user stopped; requests outside the chat have no signal. */
@@ -276,30 +264,23 @@ export class ApplicationService {
     return applicationAnalytics(this.deps.db, this.deps.userId);
   }
 
-  async updateTracking(
-    id: string,
-    status: ApplicationTrackingStatus
-  ): Promise<ApplicationTracking> {
+  async updateTracking(id: string, input: ApplicationTrackingInput): Promise<ApplicationTracking> {
     const row = await this.requireRow(id);
-    const tracking = nextTracking(
-      {
-        status: row.status as ApplicationStatus,
-        hasPdf: Boolean(row.pdfPath),
-        hasDocx: Boolean(row.docxPath),
-        tracking: {
-          submittedAt: row.submittedAt,
-          respondedAt: row.respondedAt,
-          interviewAt: row.interviewAt,
-          offerAt: row.offerAt,
-          outcome: (row.outcome as ApplicationTracking['outcome']) ?? null,
-          outcomeAt: row.outcomeAt
-        }
-      },
-      status,
-      new Date().toISOString()
-    );
-    await applicationRepo.updateById(this.deps.db, this.deps.userId, id, tracking);
-    return tracking;
+    const subject = {
+      status: row.status as ApplicationStatus,
+      hasPdf: Boolean(row.pdfPath),
+      hasDocx: Boolean(row.docxPath),
+      tracking: applicationRepo.rowTracking(row)
+    };
+    return this.saveTracking(id, nextTracking(subject, input, new Date().toISOString()));
+  }
+
+  /** Puts back what the application had before a change the user takes back. */
+  async saveTracking(id: string, tracking: ApplicationTracking): Promise<ApplicationTracking> {
+    const { db, userId } = this.deps;
+    const updated = await applicationRepo.updateById(db, userId, id, tracking);
+    if (!updated) throw new HttpError(404, APPLICATION_NOT_FOUND_MESSAGE);
+    return applicationRepo.rowTracking(updated);
   }
 
   /**

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import type { ApplicationSummary } from '@vitfolio/shared';
+import { EMPTY_TRACKING, type ApplicationSummary } from '@vitfolio/shared';
 import ApplicationRow from '../../features/applications/history/ApplicationRow.svelte';
+import { TrackingController } from '../../features/applications/tracking/tracking.svelte.js';
 
 function createSummary(overrides: Partial<ApplicationSummary> = {}): ApplicationSummary {
   return {
@@ -18,14 +19,7 @@ function createSummary(overrides: Partial<ApplicationSummary> = {}): Application
     status: 'generated',
     hasPdf: true,
     hasDocx: true,
-    tracking: {
-      submittedAt: null,
-      respondedAt: null,
-      interviewAt: null,
-      offerAt: null,
-      outcome: null,
-      outcomeAt: null
-    },
+    tracking: EMPTY_TRACKING,
     source: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -37,7 +31,8 @@ let component: ReturnType<typeof mount> | null = null;
 
 function renderRow(overrides: Partial<ApplicationSummary> = {}) {
   const onOpen = vi.fn();
-  const onTrack = vi.fn(async () => {});
+  const tracking = new TrackingController();
+  const run = vi.spyOn(tracking, 'run').mockResolvedValue();
   const onSource = vi.fn(async () => {});
   const onDelete = vi.fn();
   const table = document.createElement('table');
@@ -50,7 +45,7 @@ function renderRow(overrides: Partial<ApplicationSummary> = {}) {
       variant: 'preparation',
       item: createSummary(overrides),
       onOpen,
-      onTrack,
+      tracking,
       onSource,
       onDelete
     }
@@ -58,7 +53,7 @@ function renderRow(overrides: Partial<ApplicationSummary> = {}) {
   flushSync();
   const row = tbody.querySelector('tr');
   if (!row) throw new Error('row not rendered');
-  return { row, onOpen, onTrack };
+  return { row, onOpen, run };
 }
 
 function getButton(row: HTMLElement, name: RegExp): HTMLButtonElement {
@@ -91,10 +86,22 @@ describe('ApplicationRow click behaviour', () => {
   });
 
   it('does not open the application from the primary action button', () => {
-    const { row, onOpen, onTrack } = renderRow();
+    const { row, onOpen, run } = renderRow();
     getButton(row, /Marcar como enviada/).click();
-    expect(onTrack).toHaveBeenCalledWith('app-1', 'submitted');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ kind: 'submit' }));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('gives a ready résumé its file, and a sent one only what is due', () => {
+    const { row } = renderRow();
+    const file = row.querySelector('a[aria-label^="Baixar PDF"]')!;
+    expect(file.getAttribute('href')).toContain('/app-1/');
+
+    void unmount(component!);
+    const submittedAt = new Date().toISOString();
+    const sent = renderRow({ tracking: { ...EMPTY_TRACKING, submittedAt } }).row;
+    expect(sent.querySelector('a[aria-label^="Baixar"]')).toBeNull();
+    expect(sent.textContent).not.toContain('Pedir retorno');
   });
 
   it('does not open the application from the status menu or the "···" trigger', () => {

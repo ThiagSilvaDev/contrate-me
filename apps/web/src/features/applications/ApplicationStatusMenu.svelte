@@ -7,6 +7,7 @@
     CircleX,
     Clock,
     Eye,
+    Handshake,
     MessageCircle,
     Pencil,
     Search,
@@ -41,18 +42,9 @@
     quiet?: boolean;
     /** The files no longer match the résumé, so it is not ready to send. */
     outdated?: boolean;
-    /** Only the icon on narrow screens; the name stays for screen readers. */
-    compact?: boolean;
   }
 
-  let {
-    item,
-    onTrack,
-    onSource,
-    quiet = false,
-    outdated = false,
-    compact = false
-  }: Props = $props();
+  let { item, onTrack, onSource, quiet = false, outdated = false }: Props = $props();
 
   const stageIcons: Record<ApplicationStage, typeof Pencil> = {
     draft: Pencil,
@@ -64,6 +56,7 @@
     responded: MessageCircle,
     interview: Users,
     offer: Award,
+    accepted: Handshake,
     rejected: CircleX,
     no_response: Clock,
     withdrawn: Ban
@@ -95,7 +88,7 @@
       const destination = target === 'untracked' ? 'ready' : target;
       const confirmed = await confirmDialog.ask({
         title: `Voltar para "${STAGE_PRESENTATION[destination].label}"`,
-        message: `Isso remove o registro de: ${lost.join(', ')}. Esta ação não pode ser desfeita.`,
+        message: `Isso remove o registro de: ${lost.join(', ')}.`,
         confirmLabel: 'Continuar',
         variant: 'warning'
       });
@@ -116,80 +109,68 @@
   }
 </script>
 
-{#if model.interactive}
-  <DropdownMenu.Root
-    onOpenChange={() => (overlapSourceList = window.matchMedia?.(NARROW_TOUCH).matches ?? false)}
+<DropdownMenu.Root
+  onOpenChange={() => (overlapSourceList = window.matchMedia?.(NARROW_TOUCH).matches ?? false)}
+>
+  <DropdownMenu.Trigger
+    class="hover:bg-muted -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 disabled:opacity-60"
+    disabled={busy}
+    aria-label={`Status: ${label}. Alterar status`}
   >
-    <DropdownMenu.Trigger
-      class="hover:bg-muted -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 disabled:opacity-60"
-      disabled={busy}
-      aria-label={`Status: ${label}. Alterar status`}
-    >
-      <span class={labelClass}>
-        <Icon class="size-4 shrink-0" aria-hidden="true" />
-        <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
-      </span>
-      <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="start" class="w-auto min-w-52">
-      {#each model.groups as group, index (group.id)}
-        {#if index > 0}
-          <DropdownMenu.Separator />
-        {/if}
-        <DropdownMenu.Group>
-          <DropdownMenu.GroupHeading>{group.label}</DropdownMenu.GroupHeading>
-          <DropdownMenu.RadioGroup
-            value={group.current ?? ''}
-            onValueChange={(value) => {
-              if (value && value !== group.current) void choose(value as ApplicationTrackingStatus);
-            }}
-          >
-            {#each group.options as option (option.value)}
-              <DropdownMenu.RadioItem
-                value={option.value}
-                disabled={option.disabled}
-                title={option.disabledReason}
-                closeOnSelect
-              >
-                {option.label}
-              </DropdownMenu.RadioItem>
-            {/each}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Group>
-      {/each}
-      <DropdownMenu.Separator />
-      <DropdownMenu.Sub>
-        <DropdownMenu.SubTrigger>
-          {item.source ? `Origem: ${sourceLabel(item.source)}` : 'Onde encontrou a vaga?'}
-        </DropdownMenu.SubTrigger>
-        <DropdownMenu.SubContent
-          class="max-h-(--bits-dropdown-menu-content-available-height) min-w-44 overflow-y-auto"
-          sideOffset={overlapSourceList ? -SOURCE_LIST_OVERLAP_PX : 0}
-          collisionPadding={8}
-        >
-          <DropdownMenu.RadioGroup
-            value={item.source ?? NO_SOURCE}
-            onValueChange={(value) => void save(() => onSource(sourceFromValue(value)))}
-          >
-            {#each SOURCE_OPTIONS as option (option.value)}
-              <DropdownMenu.RadioItem value={option.value} closeOnSelect>
-                {option.label}
-              </DropdownMenu.RadioItem>
-            {/each}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.SubContent>
-      </DropdownMenu.Sub>
-      {#if model.canReset}
+    <span class={labelClass}>
+      <Icon class="size-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+    <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
+  </DropdownMenu.Trigger>
+  <DropdownMenu.Content align="start" collisionPadding={8} class="w-auto min-w-52">
+    {#each model.groups as group, index (group.id)}
+      {#if index > 0}
         <DropdownMenu.Separator />
-        <DropdownMenu.Item onSelect={() => void choose('untracked')}>
-          Voltar para pronta
-        </DropdownMenu.Item>
       {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{:else}
-  <span class={labelClass}>
-    <Icon class="size-4 shrink-0" aria-hidden="true" />
-    <span class={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
-  </span>
-{/if}
+      <DropdownMenu.Group>
+        <DropdownMenu.GroupHeading>{group.label}</DropdownMenu.GroupHeading>
+        <DropdownMenu.RadioGroup
+          value={group.current ?? ''}
+          onValueChange={(value) => {
+            if (value && value !== group.current) void choose(value as ApplicationTrackingStatus);
+          }}
+        >
+          {#each group.options as option (option.value)}
+            <DropdownMenu.RadioItem value={option.value} closeOnSelect>
+              {option.label}
+            </DropdownMenu.RadioItem>
+          {/each}
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.Group>
+    {/each}
+    <DropdownMenu.Separator />
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger>
+        {item.source ? `Origem: ${sourceLabel(item.source)}` : 'Onde encontrou a vaga?'}
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.SubContent
+        class="max-h-(--bits-dropdown-menu-content-available-height) min-w-44 overflow-y-auto"
+        sideOffset={overlapSourceList ? -SOURCE_LIST_OVERLAP_PX : 0}
+        collisionPadding={8}
+      >
+        <DropdownMenu.RadioGroup
+          value={item.source ?? NO_SOURCE}
+          onValueChange={(value) => void save(() => onSource(sourceFromValue(value)))}
+        >
+          {#each SOURCE_OPTIONS as option (option.value)}
+            <DropdownMenu.RadioItem value={option.value} closeOnSelect>
+              {option.label}
+            </DropdownMenu.RadioItem>
+          {/each}
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.SubContent>
+    </DropdownMenu.Sub>
+    {#if model.canReset}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item onSelect={() => void choose('untracked')}>
+        Voltar para a preparação
+      </DropdownMenu.Item>
+    {/if}
+  </DropdownMenu.Content>
+</DropdownMenu.Root>

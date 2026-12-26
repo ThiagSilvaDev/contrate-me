@@ -1,4 +1,5 @@
 import type {
+  ApplicationOutcome,
   ApplicationSource,
   ApplicationSummary,
   ChatTurnEvent,
@@ -8,6 +9,7 @@ import type { AppDatabase, DatabaseHandle } from '../db/client.js';
 import type { ApiClient } from './sign-in.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const INTERVIEW_HOUR = 14;
 
 const DRAFT = { command: 'proceed' } as const;
 const FILES = { command: 'generate' } as const;
@@ -21,13 +23,14 @@ interface Sample {
   source?: ApplicationSource;
   /** Chat turns after the job is analyzed. */
   turns: Partial<ChatTurnInput>[];
-  /** All dates are counted in days before today. */
+  /** All dates are counted in days before today, so an interview ahead has a negative one. */
   created: number;
   submitted?: number;
   responded?: number;
   interview?: number;
+  interviewDate?: number;
   offer?: number;
-  outcome?: { result: 'rejected' | 'no_response' | 'withdrawn'; at: number };
+  outcome?: { result: ApplicationOutcome; at: number };
 }
 
 /** Fictional postings, at least one for each stage the applications list shows. */
@@ -115,7 +118,8 @@ const SAMPLES: Sample[] = [
     created: 27,
     submitted: 26,
     responded: 18,
-    interview: 5
+    interview: 5,
+    interviewDate: -2
   },
   {
     title: 'Especialista Full-Stack',
@@ -168,6 +172,21 @@ const SAMPLES: Sample[] = [
     responded: 36,
     interview: 30,
     outcome: { result: 'withdrawn', at: 28 }
+  },
+  {
+    title: 'Desenvolvimento Full-Stack (temporário)',
+    company: 'Festival Girassol',
+    location: 'Remoto',
+    about: 'Venda de ingressos e programação de um festival de música.',
+    requirements: 'TypeScript, React, Node.js e PostgreSQL',
+    source: 'referral',
+    turns: [DRAFT, FILES],
+    created: 130,
+    submitted: 128,
+    responded: 121,
+    interview: 118,
+    offer: 110,
+    outcome: { result: 'accepted', at: 108 }
   }
 ];
 
@@ -232,10 +251,18 @@ export async function seedApplications(
   }
 }
 
+/** Interviews are not booked for 7:22. */
+function atHour(iso: string, hour: number): string {
+  const moment = new Date(iso);
+  moment.setHours(hour, 0, 0, 0);
+  return moment.toISOString();
+}
+
 async function moveToPast(db: AppDatabase, id: string, sample: Sample): Promise<void> {
   const { created, submitted, responded, interview, offer, outcome } = sample;
   const date = (days: number | undefined) =>
     days === undefined ? null : new Date(Date.now() - days * DAY_MS).toISOString();
+  const interviewDate = date(sample.interviewDate);
   const latest = Math.min(
     ...[created, submitted, responded, interview, offer, outcome?.at].filter(
       (days) => days !== undefined
@@ -249,6 +276,7 @@ async function moveToPast(db: AppDatabase, id: string, sample: Sample): Promise<
       submittedAt: date(submitted),
       respondedAt: date(responded),
       interviewAt: date(interview),
+      interviewDate: interviewDate && atHour(interviewDate, INTERVIEW_HOUR),
       offerAt: date(offer),
       outcome: outcome?.result ?? null,
       outcomeAt: date(outcome?.at)

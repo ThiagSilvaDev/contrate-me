@@ -18,10 +18,12 @@ import { router } from '../../lib/router.svelte.js';
 import { toast } from '../../lib/toast.svelte.js';
 import ApplicationChatPage from '../../pages/ApplicationChatPage.svelte';
 import OverviewPage from '../../pages/OverviewPage.svelte';
+import { stubScreen } from '../screen.js';
 
 let component: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
+  stubScreen();
   Element.prototype.getAnimations ??= () => [];
   Element.prototype.scrollTo ??= () => {};
   globalThis.ResizeObserver ??= class {
@@ -66,7 +68,7 @@ describe('Overview next actions', () => {
     await settle();
 
     [...document.querySelectorAll('button')]
-      .find((item) => item.textContent?.trim().startsWith('Gerar currículo'))!
+      .find((item) => item.textContent?.trim().startsWith('Continuar'))!
       .click();
     await settle();
     expect(navigate).toHaveBeenCalledWith('/applications/app');

@@ -50,7 +50,9 @@ src/
 ├── pages/                # Route-level screens: layout and wiring
 ├── layout/               # App shell: sidebar, mobile header, page header, page loading state
 ├── features/             # Feature-specific components and logic
-│   ├── applications/     # History, status menu, résumé preview
+│   ├── applications/     # Résumé preview, status menu
+│   │   ├── history/      # Lists of applications
+│   │   └── tracking/     # What happens after sending: next action texts, controller, dialog
 │   ├── chat/             # Application chat
 │   │   ├── state/        # ChatSession controller (*.svelte.ts) and pure chat model
 │   │   ├── thread/       # Messages, composer, action bar, progress

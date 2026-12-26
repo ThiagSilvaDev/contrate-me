@@ -67,6 +67,7 @@
     /** Shows, hides or moves items by hand. */
     onItems: (input: ChatManualItemsInput) => void;
     onGenerate: () => void;
+    onDownload: () => void;
     onFocus: (requirementId: string, focus: RequirementFocus) => void;
     prioritiesPending: boolean;
     onApplyPriorities: () => void;
@@ -100,6 +101,7 @@
     onRestore,
     onItems,
     onGenerate,
+    onDownload,
     onFocus,
     prioritiesPending,
     onApplyPriorities,
@@ -193,6 +195,7 @@
           })}
           href={api.getDocxDownloadUrl(application.id)}
           download
+          onclick={onDownload}
           aria-label="Baixar em Word"
           title="Baixar em Word"
         >
@@ -209,6 +212,7 @@
           })}
           href={api.getPdfDownloadUrl(application.id)}
           download
+          onclick={onDownload}
           aria-label="Baixar em PDF"
           title="Baixar em PDF"
         >

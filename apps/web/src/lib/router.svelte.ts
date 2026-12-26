@@ -9,18 +9,13 @@ export function historyPath(tab?: HistoryTab | null): string {
 }
 
 /** Screens of the welcome, each at its own URL so that the back button walks through them. */
-export type WelcomeStep = 'hello' | 'start' | 'import' | 'paste' | 'profile' | 'ready';
-const WELCOME_STEPS: readonly WelcomeStep[] = [
-  'hello',
-  'start',
-  'import',
-  'paste',
-  'profile',
-  'ready'
-];
+export type WelcomeStep = 'start' | 'import' | 'paste' | 'ready';
+const WELCOME_STEPS: readonly WelcomeStep[] = ['start', 'import', 'paste', 'ready'];
+/** Addresses the welcome had before the first screen did all of this. */
+const OLD_WELCOME_PATHS = ['/welcome/start', '/welcome/profile'];
 
-export function welcomePath(step: WelcomeStep = 'hello'): string {
-  return step === 'hello' ? '/welcome' : `/welcome/${step}`;
+export function welcomePath(step: WelcomeStep = 'start'): string {
+  return step === 'start' ? '/welcome' : `/welcome/${step}`;
 }
 
 export type RouteMatch =
@@ -64,6 +59,9 @@ function parsePath(path: string): RouteMatch {
   const step = WELCOME_STEPS.find((candidate) => clean === welcomePath(candidate));
   if (step) {
     return { name: 'welcome', step };
+  }
+  if (OLD_WELCOME_PATHS.includes(clean)) {
+    return { name: 'welcome', step: 'start' };
   }
   if (clean === '/applications') {
     return { name: 'history' };
@@ -141,6 +139,7 @@ class RouterState {
   private guards = new Set<NavigationGuard>();
   private checkingGuard = false;
   private position = historyPosition(window.history.state) ?? 0;
+  private cameBack = false;
   private pendingPop: { path: string; position: number } | null = null;
   private restoring = false;
   private restorationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -160,11 +159,27 @@ class RouterState {
     };
   }
 
+  /** The place of the entry on screen in the history. */
+  get entry(): number {
+    return this.position;
+  }
+
+  /** The person came back to the entry on screen, and expects its page as it was left. */
+  get returned(): boolean {
+    return this.cameBack;
+  }
+
   /** The path one step back in the history, when this entry was opened from inside the app. */
   get previousPath(): string | null {
+    void this.path; // The browser's state is the one of the entry on screen, and does not react.
     const state = window.history.state as Record<string, unknown> | null;
     const from = state?.[HISTORY_FROM];
     return typeof from === 'string' ? from : null;
+  }
+
+  get previousRoute(): RouteMatch | null {
+    const path = this.previousPath;
+    return path === null ? null : parsePath(path);
   }
 
   /** Asks about unsaved changes, for leaving the app without a navigation (sign-out). */
@@ -230,9 +245,7 @@ class RouterState {
     }
 
     if (targetPath === this.path || this.guards.size === 0) {
-      this.position = targetPosition;
-      this.path = targetPath;
-      this.current = parsePath(targetPath);
+      this.traverse(targetPath, targetPosition);
       return;
     }
 
@@ -251,10 +264,16 @@ class RouterState {
       return;
     }
 
-    this.position = target.position;
-    this.path = target.path;
-    this.current = parsePath(target.path);
+    this.traverse(target.path, target.position);
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  /** Shows an entry that was already in the history. */
+  private traverse(path: string, position: number): void {
+    this.cameBack = position < this.position;
+    this.position = position;
+    this.path = path;
+    this.current = parsePath(path);
   }
 
   async navigate(path: string, replace = false): Promise<boolean> {
@@ -282,6 +301,7 @@ class RouterState {
       const state = { ...stateAt(this.position), [HISTORY_FROM]: this.path };
       window.history.pushState(state, '', targetPath);
     }
+    this.cameBack = false;
     this.path = targetPath;
     this.current = parsePath(targetPath);
     window.scrollTo({ top: 0, behavior: 'instant' });

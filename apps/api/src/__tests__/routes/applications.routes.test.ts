@@ -2,6 +2,8 @@ import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApplicationAnalyticsSchema,
+  EMPTY_TRACKING,
+  type ApplicationDetail,
   type ResumeSectionKey,
   type TailoringPlan
 } from '@vitfolio/shared';
@@ -94,16 +96,8 @@ describe('Applications routes', () => {
     target.application = generated.application;
 
     // tracking.test.ts covers the transitions; here each change must reach the database.
-    const empty = {
-      submittedAt: null,
-      respondedAt: null,
-      interviewAt: null,
-      offerAt: null,
-      outcome: null,
-      outcomeAt: null
-    };
     const submitted = (await setStatus('submitted')).json();
-    expect(submitted).toEqual({ ...empty, submittedAt: expect.any(String) });
+    expect(submitted).toEqual({ ...EMPTY_TRACKING, submittedAt: expect.any(String) });
     expect((await setStatus('offer')).json()).toMatchObject({
       submittedAt: submitted.submittedAt,
       offerAt: expect.any(String)
@@ -128,7 +122,53 @@ describe('Applications routes', () => {
       tracking: expect.objectContaining({ interviewAt: expect.any(String), outcome: null }),
       updatedAt: target.application.updatedAt
     });
-    expect((await setStatus('untracked')).json()).toEqual(empty);
+    expect((await setStatus('untracked')).json()).toEqual(EMPTY_TRACKING);
+  });
+
+  it('registers what happened after the send, and puts back what was there before', async () => {
+    await populateTestProfile(ctx.app);
+    const created = await ctx.applications.createAndAnalyze({ rawJobText: JOB_TEXT });
+    const url = `/api/applications/${created.id}`;
+    const request = async (method: 'PATCH' | 'PUT', payload: object) => {
+      const res = await ctx.app.inject({ method, url: `${url}/tracking`, payload });
+      return [res.statusCode, res.json()];
+    };
+    const stored = async () =>
+      (await ctx.app.inject({ method: 'GET', url })).json<ApplicationDetail>().tracking;
+
+    expect(await request('PATCH', { followedUp: true })).toEqual([409, expect.anything()]);
+    const sent = { ...EMPTY_TRACKING, submittedAt: '2026-11-01T12:00:00.000Z' };
+    expect(await request('PUT', sent)).toEqual([200, sent]);
+
+    const [, asked] = await request('PATCH', { followedUp: true });
+    expect(asked).toEqual({ ...sent, followedUpAt: expect.any(String) });
+    const remindAt = '2026-12-20T03:00:00.000Z';
+    await request('PATCH', { remindAt });
+    const interviewDate = '2026-12-23T17:00:00.000Z';
+    await request('PATCH', { status: 'interview', interviewDate });
+    const interview = {
+      ...asked,
+      respondedAt: expect.any(String),
+      interviewAt: expect.any(String),
+      interviewDate
+    };
+    expect(await stored()).toEqual(interview);
+
+    await request('PATCH', { status: 'rejected' });
+    expect(await request('PUT', await stored())).toEqual([200, await stored()]);
+    expect(await request('PUT', asked)).toEqual([200, asked]);
+    expect(await stored()).toEqual(asked);
+
+    for (const [method, payload] of [
+      ['PATCH', { status: 'interview', interviewDate: 'amanhã' }],
+      ['PATCH', { remindAt: 'semana que vem' }],
+      ['PUT', { ...EMPTY_TRACKING, respondedAt: sent.submittedAt }],
+      ['PUT', { ...sent, outcome: 'accepted' }],
+      ['PUT', { submittedAt: sent.submittedAt }]
+    ] as const) {
+      expect([payload, (await request(method, payload))[0]]).toEqual([payload, 400]);
+    }
+    expect(await stored()).toEqual(asked);
   });
 
   it('saves, changes and clears where the job was found, and refuses anything else', async () => {

@@ -49,6 +49,8 @@
     id?: string;
     name?: string;
     ariaLabel?: string;
+    /** Shown before the choice where nothing near it says what it is about. */
+    prefix?: string;
     class?: string;
   }
 
@@ -60,6 +62,7 @@
     id,
     name = 'model',
     ariaLabel,
+    prefix = '',
     class: className = ''
   }: Props = $props();
 
@@ -86,10 +89,10 @@
     <Select.Trigger
       id={selectId}
       size="sm"
-      aria-label={ariaLabel ?? 'Modelo e raciocínio'}
+      aria-label={`${ariaLabel ?? 'Modelo e raciocínio'}: ${selectedLabel}`}
       class={cn('bg-card text-foreground min-w-[150px] text-xs font-medium', triggerClass)}
     >
-      <span class="truncate">{selectedLabel}</span>
+      <span class="truncate">{prefix}{selectedLabel}</span>
     </Select.Trigger>
     <Select.Content>
       <Select.Item value={AUTO.value} label={AUTO.label} class="text-xs">{AUTO.label}</Select.Item>

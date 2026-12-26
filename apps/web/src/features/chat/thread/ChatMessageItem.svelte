@@ -37,6 +37,7 @@
     onOpenPanel: (tab: SideTab) => void;
     onShowChanges: (itemIds: string[]) => void;
     onGenerate: () => void;
+    onDownload: () => void;
     onProfileAdded: (application: ApplicationDetail, profile: FullProfile) => void;
   }
 
@@ -61,6 +62,7 @@
     onOpenPanel,
     onShowChanges,
     onGenerate,
+    onDownload,
     onProfileAdded
   }: Props = $props();
 
@@ -103,6 +105,7 @@
       {onOpenPanel}
       {onShowChanges}
       {onGenerate}
+      {onDownload}
       {onProfileAdded}
     />
   {/each}

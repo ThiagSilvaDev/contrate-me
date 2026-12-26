@@ -17,13 +17,14 @@ class ToastStore {
     return sonnerToast.info(text, { duration: durationMs });
   }
 
-  /** A message that stays longer and leads somewhere. */
+  /** A message that stays longer and leads somewhere, with a second line when it needs one. */
   withAction(
     text: string,
     kind: ToastMessage['kind'],
-    action: { label: string; onClick: () => void }
+    action: { label: string; onClick: () => void },
+    description?: string
   ): string | number {
-    return sonnerToast[kind](text, { duration: 10_000, action });
+    return sonnerToast[kind](text, { duration: 10_000, action, description });
   }
 
   success(text: string): string | number {

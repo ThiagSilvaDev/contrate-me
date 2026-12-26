@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { formatNumber } from '$lib/format.js';
   import { untrack } from 'svelte';
-  import { MAX_JOB_TEXT_LENGTH, MIN_JOB_TEXT_LENGTH } from '@vitfolio/shared';
+  import { jobTextError } from '@vitfolio/shared';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
@@ -21,15 +20,7 @@
   let draft = $state('');
   const text = $derived(draft.trim());
   const changed = $derived(text !== jobText.trim());
-  const problem = $derived.by(() => {
-    if (text.length < MIN_JOB_TEXT_LENGTH) {
-      return `Cole pelo menos ${MIN_JOB_TEXT_LENGTH} caracteres da descrição da vaga.`;
-    }
-    if (text.length > MAX_JOB_TEXT_LENGTH) {
-      return `O texto tem ${formatNumber(text.length)} caracteres; o limite é ${formatNumber(MAX_JOB_TEXT_LENGTH)}.`;
-    }
-    return null;
-  });
+  const problem = $derived(jobTextError(text));
 
   // Every opening starts from the stored text.
   $effect(() => {

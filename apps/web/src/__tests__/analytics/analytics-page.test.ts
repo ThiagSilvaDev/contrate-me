@@ -7,9 +7,11 @@ import type {
   ApplicationTracking
 } from '@vitfolio/shared';
 import { api } from '../../lib/api/index.js';
+import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';
 import AnalyticsPage from '../../pages/AnalyticsPage.svelte';
 import { buildApplicationDetail } from '../fixtures.js';
+import { buildFilledProfile } from '../profile/import/import-fixtures.js';
 
 // The chart library reads it while it loads, and jsdom has none.
 vi.hoisted(() => {
@@ -205,7 +207,17 @@ describe('AnalyticsPage', () => {
     expect(text()).toContain('Aparece em 1 de 12 vagas');
 
     button('Adicionar ao perfil : Kafka').click();
-    expect(navigate).toHaveBeenCalledWith('/profile/evidence/Kafka');
+    expect(navigate).toHaveBeenCalledWith('/profile/evidence/Kafka?secao=experiencias');
+
+    // Those jobs are not compared again, so the list says what the profile has by now.
+    const profile = buildFilledProfile();
+    profile.skillCategories[0]!.skills = ['Kafka', 'Scrum'];
+    appState.profile = profile;
+    await settle();
+    expect(text()).toContain('Já está no seu perfil');
+    expect(button('Adicionar ao perfil : Kafka')).toBeUndefined();
+    expect(button('Adicionar ao perfil : Scrum')).toBeDefined();
+    appState.profile = null;
   });
 
   it('explains each number on a click, which touch screens also have', async () => {

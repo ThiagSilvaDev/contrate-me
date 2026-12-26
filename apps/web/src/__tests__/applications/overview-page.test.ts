@@ -6,7 +6,8 @@ import { takePendingChatStart } from '../../features/chat/state/chat-launch.js';
 import { appState } from '../../lib/app-state.svelte.js';
 import { router } from '../../lib/router.svelte.js';
 import OverviewPage from '../../pages/OverviewPage.svelte';
-import { buildApplicationDetail } from '../fixtures.js';
+import { buildApplicationDetail, buildSettings } from '../fixtures.js';
+import { buildFilledProfile, buildProfile } from '../profile/import/import-fixtures.js';
 import { chooseOption, stubMenuApis } from '../select-option.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -127,5 +128,73 @@ describe('OverviewPage', () => {
     expect(text(trigger)).toContain('Gupy');
     await start();
     expect(takePendingChatStart()).toEqual({ text: job, source: 'gupy' });
+  });
+
+  it('says what is wrong with the job next to the field, without leaving the page', async () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    await render([application('a')]);
+    const field = document.querySelector<HTMLTextAreaElement>('#quick-start')!;
+    field.value = 'https://www.linkedin.com/jobs/view/4012345678';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('form')!.requestSubmit();
+    await settle();
+    expect(text(document.querySelector('#quick-start-error')!)).toContain('não abre links');
+    expect(document.activeElement).toBe(field);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('offers a new application at the top, once there is something else on the page', async () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const shortcut = () =>
+      [...document.querySelectorAll('header button')].find(
+        (item) => text(item) === 'Nova candidatura'
+      ) as HTMLButtonElement | undefined;
+
+    await render([application('a')]);
+    shortcut()!.click();
+    expect(navigate).toHaveBeenCalledWith('/applications/new');
+
+    await unmount(component!);
+    await render([]);
+    expect(shortcut()).toBeUndefined();
+  });
+});
+
+describe('OverviewPage of a newcomer', () => {
+  const steps = () => document.querySelector('section[aria-labelledby="first-steps"]')!;
+
+  beforeEach(() => {
+    appState.settings = buildSettings();
+  });
+
+  afterEach(() => {
+    appState.settings = null;
+    appState.profile = null;
+  });
+
+  it('asks for a job only when there is a profile to adapt', async () => {
+    appState.profile = buildProfile();
+    await render([]);
+    expect(text(steps())).toContain('0 de 4 concluídos');
+    expect(document.querySelector('form')).toBeNull();
+
+    appState.profile = buildFilledProfile();
+    await settle();
+    expect(text(steps())).toContain('Cole o texto da vaga no campo abaixo');
+    expect(document.querySelector('form #quick-start')).not.toBeNull();
+  });
+
+  it('shows the only application once, as the step it is in', async () => {
+    appState.profile = buildFilledProfile();
+    await render([application('first', {}, { status: 'reviewing', hasPdf: false })]);
+    expect(text(steps())).toContain('Vaga first · Empresa');
+    expect(section('next-actions')).toBeNull();
+
+    appState.applications = [
+      ...appState.applications,
+      application('second', {}, { status: 'analyzed', hasPdf: false })
+    ];
+    await settle();
+    expect(section('next-actions').querySelectorAll('li')).toHaveLength(2);
   });
 });

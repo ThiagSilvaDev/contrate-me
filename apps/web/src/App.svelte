@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import MobileHeader from './layout/MobileHeader.svelte';
   import Sidebar from './layout/Sidebar.svelte';
   import ConfirmDialog from '$lib/components/composed/ConfirmDialog.svelte';
@@ -9,6 +9,7 @@
   import { appState } from './lib/app-state.svelte.js';
   import { session } from './lib/session.svelte.js';
   import { router, welcomePath, type RouteMatch } from './lib/router.svelte.js';
+  import { IsMobile } from './lib/hooks/is-mobile.svelte.js';
   import { LazyComponent } from './lib/lazy-component.svelte.js';
   import { pageTitle } from './lib/page-title.js';
   import PageLoading from './layout/PageLoading.svelte';
@@ -28,6 +29,9 @@
   };
 
   type BackgroundRoute = Exclude<RouteMatch, { name: 'settings' }>;
+
+  /** Where a message at the bottom would cover the actions of the page. */
+  const phone = new IsMobile(640);
 
   let main = $state<HTMLElement>();
   let backgroundRoute = $state<BackgroundRoute>(
@@ -49,6 +53,10 @@
     void router.navigate(backgroundPath);
   }
 
+  /** How far down each page was left, by its entry in the history. */
+  const scrolls: number[] = [];
+  let entry = router.entry;
+
   $effect.pre(() => {
     const route = router.current;
     const currentPath = router.path;
@@ -57,8 +65,13 @@
       backgroundRoute = route;
       backgroundPath = currentPath;
       if (pathChanged) {
+        scrolls[entry] = main?.scrollTop ?? 0;
+        const top = router.returned ? scrolls[router.entry] : 0;
         main?.scrollTo({ top: 0, behavior: 'instant' });
+        // Going back finds the page where it was left, once it is on screen again.
+        if (top) void tick().then(() => main?.scrollTo({ top, behavior: 'instant' }));
       }
+      entry = router.entry;
     }
   });
 
@@ -138,7 +151,10 @@
   $effect(() => {
     if (backgroundPage === focusedPage) return;
     focusedPage = backgroundPage;
-    if (!main?.contains(document.activeElement)) main?.focus({ preventScroll: true });
+    // The page being left may still be on screen here, with the control that was just used.
+    void tick().then(() => {
+      if (!main?.contains(document.activeElement)) main?.focus({ preventScroll: true });
+    });
   });
 
   const showSidebar = $derived(
@@ -216,4 +232,9 @@
 {/if}
 
 <ConfirmDialog />
-<Toaster position="bottom-right" richColors closeButton />
+<Toaster
+  position={phone.current ? 'top-center' : 'bottom-right'}
+  mobileOffset={{ top: '5.5rem' }}
+  richColors
+  closeButton
+/>

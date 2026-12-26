@@ -4,9 +4,10 @@
   once the migration is done.
 -->
 <script lang="ts">
-  import { Download, Upload } from '@lucide/svelte';
+  import { Download, Ellipsis, Upload } from '@lucide/svelte';
   import { ProfileBackupSchema } from '@vitfolio/shared';
-  import { Button } from '$lib/components/ui/button/index.js';
+  import { buttonVariants } from '$lib/components/ui/button/index.js';
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
   import { api } from '$lib/api/index.js';
   import { appState } from '$lib/app-state.svelte.js';
   import { confirmDialog } from '$lib/confirm.svelte.js';
@@ -28,7 +29,7 @@
       parsed = null;
     }
     if (!parsed?.success) {
-      toast.error('Arquivo de backup do perfil inválido.');
+      toast.error('Este arquivo não é um perfil exportado daqui.');
       return;
     }
 
@@ -44,41 +45,44 @@
     appState.profileMutating = true;
     try {
       appState.setProfile(await api.restoreProfileBackup(parsed.data));
-      toast.success('Perfil importado!');
+      toast.success('Perfil restaurado!');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao importar perfil');
+      toast.error(err instanceof Error ? err.message : 'Erro ao restaurar o perfil');
     } finally {
       appState.profileMutating = false;
     }
   }
 </script>
 
-<div class="flex flex-wrap items-center justify-end gap-1">
-  <Button
-    variant="ghost"
-    size="sm"
-    href={api.profileBackupUrl}
-    download
-    class="text-muted-foreground"
+<DropdownMenu.Root>
+  <DropdownMenu.Trigger
+    class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+    aria-label="Mais ações do perfil"
+    title="Mais ações do perfil"
   >
-    <Download />
-    Exportar perfil
-  </Button>
-  <Button
-    variant="ghost"
-    size="sm"
-    class="text-muted-foreground"
-    disabled={busy}
-    onclick={() => fileInput?.click()}
-  >
-    <Upload />
-    Importar perfil
-  </Button>
-  <input
-    bind:this={fileInput}
-    type="file"
-    accept="application/json,.json"
-    class="hidden"
-    onchange={handleFile}
-  />
-</div>
+    <Ellipsis aria-hidden="true" />
+  </DropdownMenu.Trigger>
+  <DropdownMenu.Content align="end" collisionPadding={8} class="w-auto min-w-52">
+    <DropdownMenu.Item>
+      {#snippet child({ props })}
+        <a {...props} href={api.profileBackupUrl} download>
+          <Download aria-hidden="true" />
+          Exportar perfil
+        </a>
+      {/snippet}
+    </DropdownMenu.Item>
+    <DropdownMenu.Item disabled={busy} onSelect={() => fileInput?.click()}>
+      <Upload aria-hidden="true" />
+      Restaurar perfil exportado
+    </DropdownMenu.Item>
+  </DropdownMenu.Content>
+</DropdownMenu.Root>
+<input
+  bind:this={fileInput}
+  type="file"
+  accept="application/json,.json"
+  class="hidden"
+  tabindex="-1"
+  aria-label="Arquivo do perfil exportado"
+  onchange={handleFile}
+/>

@@ -1,11 +1,14 @@
+<script module lang="ts">
+  import type { ApplicationSort } from './application-status.js';
+
+  /** The search and the order each list was left with, by its entry in the history. */
+  const left: { search: string; sort: ApplicationSort | null }[] = [];
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Plus, Search, SearchX, TriangleAlert, X } from '@lucide/svelte';
-  import type {
-    ApplicationSource,
-    ApplicationSummary,
-    ApplicationTrackingStatus
-  } from '@vitfolio/shared';
+  import type { ApplicationSource, ApplicationSummary } from '@vitfolio/shared';
   import ApplicationsTable from './ApplicationsTable.svelte';
   import EmptyHistoryState from './EmptyHistoryState.svelte';
   import ErrorAlert from '$lib/components/composed/ErrorAlert.svelte';
@@ -19,18 +22,26 @@
     computeHistoryStats,
     defaultHistoryTab,
     filterApplications,
+    LIST_LABEL,
     type ApplicationFilterTab
   } from './application-status.js';
   import { api } from '../../../lib/api/index.js';
   import { appState } from '../../../lib/app-state.svelte.js';
   import { confirmDialog } from '../../../lib/confirm.svelte.js';
+  import { applicationPath } from '../../../lib/paths.js';
   import { historyPath, router, type HistoryTab } from '../../../lib/router.svelte.js';
   import { toast } from '../../../lib/toast.svelte.js';
+  import TrackingDialog from '../tracking/TrackingDialog.svelte';
+  import { TrackingController } from '../tracking/tracking.svelte.js';
 
   const items = $derived(appState.applications);
+  const tracking = new TrackingController();
   let loading = $state(true);
   let loadError = $state('');
-  let searchQuery = $state('');
+  // Whoever opens an application from here and comes back goes on from the same rows.
+  const before = router.returned ? left[router.entry] : undefined;
+  let searchQuery = $state(before?.search ?? '');
+  let sort = $state(before?.sort ?? null);
   let { tab }: { tab: HistoryTab | null } = $props();
 
   const isSetupComplete = $derived(
@@ -50,23 +61,21 @@
       description: 'Cole uma vaga para adaptar seu currículo a ela.'
     },
     tracking: {
-      title: 'Nenhuma candidatura em acompanhamento',
+      title: 'Nenhuma candidatura enviada',
       description: 'Ao marcar uma candidatura como enviada, ela passa para esta lista.'
     },
     closed: {
       title: 'Nenhuma candidatura encerrada',
-      description: 'Recusas, desistências e vagas sem retorno ficam guardadas aqui.'
+      description:
+        'Ofertas aceitas, recusas, desistências e vagas sem retorno ficam guardadas aqui.'
     },
     attention: { title: 'Nenhuma pendência', description: 'Nada precisa da sua atenção agora.' }
   };
 
   const tabs = $derived(
-    [
-      { id: 'preparation' as const, label: 'Preparação', count: stats.preparation },
-      { id: 'tracking' as const, label: 'Em acompanhamento', count: stats.tracking },
-      { id: 'closed' as const, label: 'Encerradas', count: stats.closed },
-      { id: 'attention' as const, label: 'Pendências', count: stats.attention }
-    ].filter(({ id, count }) => id !== 'attention' || count > 0 || statusFilter === 'attention')
+    (['preparation', 'tracking', 'closed', 'attention'] as const)
+      .map((id) => ({ id, label: LIST_LABEL[id], count: stats[id] }))
+      .filter(({ id, count }) => id !== 'attention' || count > 0 || statusFilter === 'attention')
   );
   /** Other lists where the search has results, so an empty tab is not a dead end. */
   const matchesElsewhere = $derived(
@@ -102,15 +111,6 @@
     }
   }
 
-  async function updateTracking(id: string, status: ApplicationTrackingStatus) {
-    try {
-      await appState.updateApplicationTracking(id, status);
-      toast.success('Acompanhamento atualizado.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao atualizar acompanhamento');
-    }
-  }
-
   async function updateSource(id: string, source: ApplicationSource | null) {
     try {
       await appState.updateApplicationSource(id, source);
@@ -139,6 +139,11 @@
       toast.error(err instanceof Error ? err.message : 'Erro ao remover candidatura');
     }
   }
+
+  $effect(() => {
+    void router.path; // Each tab is an entry of its own.
+    left[router.entry] = { search: searchQuery, sort };
+  });
 
   onMount(load);
 </script>
@@ -301,9 +306,10 @@
             variant={tableVariant}
             caption="Lista de candidaturas"
             items={filteredItems}
-            onOpen={(id) => router.navigate(`/applications/${id}`)}
+            bind:chosenSort={sort}
+            onOpen={(id) => router.navigate(applicationPath(id))}
+            {tracking}
             onDelete={removeItem}
-            onTrack={updateTracking}
             onSource={updateSource}
           />
         {/if}
@@ -311,3 +317,5 @@
     </Tabs.Root>
   {/if}
 </section>
+
+<TrackingDialog {tracking} />

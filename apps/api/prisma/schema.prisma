@@ -327,6 +327,12 @@ model Application {
   respondedAt           String? @map("responded_at")
   interviewAt           String? @map("interview_at")
   offerAt               String? @map("offer_at")
+  /// When the interview takes place; `interviewAt` is when the user registered it.
+  interviewDate         String? @map("interview_date")
+  /// The last time the user asked the company for news.
+  followedUpAt          String? @map("followed_up_at")
+  /// The user chose not to be reminded of it before this day.
+  remindAt              String? @map("remind_at")
   outcome               String?
   outcomeAt             String? @map("outcome_at")
   /// Where the user found the job (`ApplicationSource`); null when they did not say.

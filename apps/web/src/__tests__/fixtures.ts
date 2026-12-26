@@ -1,6 +1,7 @@
 import {
   DEFAULT_MODEL_CHOICE,
   DEFAULT_RESUME_SECTION_ORDER,
+  EMPTY_TRACKING,
   type ApplicationDetail,
   type SettingsResponse,
   type TailoringPlan
@@ -53,14 +54,7 @@ export function buildApplicationDetail(
     reasoningUsed: DEFAULT_MODEL_CHOICE.reasoning,
     status: 'analyzed',
     hasPdf: false,
-    tracking: {
-      submittedAt: null,
-      respondedAt: null,
-      interviewAt: null,
-      offerAt: null,
-      outcome: null,
-      outcomeAt: null
-    },
+    tracking: EMPTY_TRACKING,
     source: null,
     createdAt: '2026-12-15T10:00:00.000Z',
     updatedAt: '2026-12-15T10:00:00.000Z',

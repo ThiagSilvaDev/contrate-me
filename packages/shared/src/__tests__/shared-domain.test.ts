@@ -6,6 +6,7 @@ import {
   canBeSubmitted,
   DEFAULT_RESUME_SECTION_ORDER,
   CreateApplicationInputSchema,
+  EMPTY_TRACKING,
   formatPeriod,
   ImportInstructionSkillInputSchema,
   matchTier,
@@ -42,14 +43,7 @@ const planText = (value: string, included = true) => ({
 });
 
 describe('application stage', () => {
-  const none = {
-    submittedAt: null,
-    respondedAt: null,
-    interviewAt: null,
-    offerAt: null,
-    outcome: null,
-    outcomeAt: null
-  };
+  const none = EMPTY_TRACKING;
   const at = '2026-01-01T00:00:00.000Z';
 
   it('reads generation status before sending and tracking milestones after', () => {
@@ -73,6 +67,12 @@ describe('application stage', () => {
       'tracking'
     );
     expect(applicationPhase({ status: 'draft', tracking: none })).toBe('preparation');
+    // Taking the job is the happy end, and giving up before sending is an end too.
+    const accepted = { ...tracking, offerAt: at, outcome: 'accepted' as const };
+    expect(applicationStage({ status: 'generated', tracking: accepted })).toBe('accepted');
+    expect(applicationPhase({ status: 'generated', tracking: accepted })).toBe('closed');
+    const givenUp = { ...none, outcome: 'withdrawn' as const, outcomeAt: at };
+    expect(applicationPhase({ status: 'reviewing', tracking: givenUp })).toBe('closed');
   });
 
   it('allows sending only when a résumé exists', () => {

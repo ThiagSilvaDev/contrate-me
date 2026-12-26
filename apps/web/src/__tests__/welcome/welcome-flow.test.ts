@@ -87,8 +87,11 @@ async function open(path = '/') {
   await settle();
 }
 
-const HELLO = /que bom ter você aqui/i;
-const START = 'Como você quer começar?';
+const START = 'Seu currículo começa aqui';
+const IMPORT = 'Use o que você já tem';
+const PASTE = /^Colar o texto do currículo/;
+/** The page beside the form. */
+const page = () => label(document.querySelector('[aria-label="Prévia do currículo"]')!);
 
 beforeEach(() => {
   stubMenuApis();
@@ -139,9 +142,9 @@ afterEach(async () => {
 describe('who sees the welcome', () => {
   it('opens instead of Início for a new person, with nothing before it', async () => {
     await open();
-    await waitForTitle(HELLO);
+    await waitForTitle(START);
     expect(router.path).toBe('/welcome');
-    expect(titles).toEqual(['Olá, que bom ter você aqui.']);
+    expect(titles).toEqual([START]);
     expect(document.activeElement?.tagName).toBe('H1');
     expect(button('Nova candidatura')).toBeUndefined();
   });
@@ -159,7 +162,7 @@ describe('who sees the welcome', () => {
     await waitForTitle('Candidaturas');
     expect(router.path).toBe('/applications');
     await press(/^Início$/);
-    await waitForTitle(HELLO);
+    await waitForTitle(START);
     expect(titles).not.toContain('Início');
   });
 
@@ -170,7 +173,7 @@ describe('who sees the welcome', () => {
     expect.soft(titles).not.toContain('Início');
     expect(router.path).toBe('/settings');
     await press('Fechar configurações');
-    await waitForTitle(HELLO);
+    await waitForTitle(START);
     expect(router.path).toBe('/welcome');
     expect(titles).not.toContain('Início');
   });
@@ -196,9 +199,9 @@ describe('who sees the welcome', () => {
 describe('leaving the welcome', () => {
   it('skips from any step, once and for all', async () => {
     await open();
-    await waitForTitle(HELLO);
-    await press('Começar');
     await waitForTitle(START);
+    await press(PASTE);
+    await waitForTitle(IMPORT);
     await press('Pular as boas-vindas');
     await waitForTitle('Início');
     expect(api.updateSettings).toHaveBeenCalledExactlyOnceWith({ welcomeSeen: true });
@@ -211,7 +214,7 @@ describe('leaving the welcome', () => {
   it('goes on when the server cannot record it, and does not come back in this visit', async () => {
     vi.mocked(api.updateSettings).mockRejectedValue(new Error('offline'));
     await open();
-    await waitForTitle(HELLO);
+    await waitForTitle(START);
     await press('Pular as boas-vindas');
     await waitForTitle('Início');
     await router.navigate('/profile');
@@ -222,16 +225,17 @@ describe('leaving the welcome', () => {
     expect(text()).not.toContain('offline');
   });
 
-  it('goes back to the previous step with the browser and with "Voltar"', async () => {
+  it('goes back to the first screen with the browser and with "Voltar"', async () => {
     await open();
-    await waitForTitle(HELLO);
-    await press('Começar');
-    await press(/^Começar do zero/);
-    await waitForTitle('Vamos começar pelo seu nome');
+    await waitForTitle(START);
+    await press(PASTE);
+    await waitForTitle(IMPORT);
     window.history.back();
     await waitForTitle(START);
+    await press(PASTE);
+    await waitForTitle(IMPORT);
     await press('Voltar');
-    await waitForTitle(HELLO);
+    await waitForTitle(START);
     expect(router.path).toBe('/welcome');
   });
 });
@@ -239,23 +243,82 @@ describe('leaving the welcome', () => {
 describe('going back after a reload', () => {
   it('leaves each step in the history once', async () => {
     await open();
-    await waitForTitle(HELLO);
-    await press('Começar');
-    await press(/^Começar do zero/);
-    await waitForTitle('Vamos começar pelo seu nome');
+    await waitForTitle(START);
+    await press(PASTE);
+    await waitForTitle(IMPORT);
     await reload();
-    await waitForTitle('Vamos começar pelo seu nome');
+    await waitForTitle(IMPORT);
     await press('Voltar');
     await waitForTitle(START);
-    window.history.back();
-    await waitForTitle(HELLO);
   });
 
-  it('goes to the previous step when the address was opened by hand', async () => {
-    await open('/welcome/profile');
-    await waitForTitle('Vamos começar pelo seu nome');
+  it('goes to the first screen when the address was opened by hand', async () => {
+    await open('/welcome/paste');
+    await waitForTitle(IMPORT);
     await press('Voltar');
     await waitForTitle(START);
+  });
+
+  it.each(['/welcome/start', '/welcome/profile'])(
+    'still opens the old address %s',
+    async (path) => {
+      await open(path);
+      await waitForTitle(START);
+      expect(field('welcome-name')).not.toBeNull();
+    }
+  );
+});
+
+describe('the page beside the form', () => {
+  it('follows what is typed, and keeps it through a look at the import', async () => {
+    await open('/welcome');
+    await waitForTitle(START);
+    expect(page()).toContain('Seu nome');
+    await type('welcome-name', 'Ana Souza');
+    await type('welcome-role', 'Analista de dados');
+    expect(page()).toContain('Ana Souza');
+    expect(page()).toContain('Analista de dados');
+    expect(api.updateProfile).not.toHaveBeenCalled();
+
+    const ask = vi.spyOn(confirmDialog, 'ask');
+    await press(PASTE);
+    await waitForTitle(IMPORT);
+    expect(page()).toContain('Ana Souza');
+    await press('Voltar');
+    await waitForTitle(START);
+    expect(field('welcome-name').value).toBe('Ana Souza');
+    expect(ask).not.toHaveBeenCalled();
+
+    ask.mockResolvedValue(false);
+    await press('Pular as boas-vindas');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(router.path).toBe('/welcome');
+  });
+
+  it('opens the part of the import that is clicked, and shows what is corrected', async () => {
+    vi.spyOn(api, 'draftProfileImport').mockResolvedValue(buildDraft());
+    const save = vi.spyOn(api, 'saveProfileImport');
+    await open('/welcome/paste');
+    await waitForTitle(IMPORT);
+    await type('cv-import-text', SOURCE_TEXT);
+    await press('Organizar meu currículo');
+    await vi.waitFor(() => expect(text()).toContain('0 de 4 partes conferidas'));
+    expect(page()).toContain('Acme Tech');
+    await press('Está certo');
+    expect(text()).toContain('1 de 4 partes conferidas');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Acme Tech');
+
+    document.querySelector<HTMLElement>('[data-preview-part="languages"]')!.click();
+    await settle();
+    const language = [...document.querySelectorAll('input')].find(
+      ({ value }) => value === 'Inglês'
+    )!;
+    language.value = 'Espanhol';
+    language.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(page()).toContain('Espanhol');
+    expect(page()).not.toContain('Inglês');
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
@@ -266,8 +329,8 @@ describe('leaving while the name is being saved', () => {
   async function saveSlowly() {
     save = pending<FullProfile>();
     vi.mocked(api.updateProfile).mockReturnValue(save.promise);
-    await open('/welcome/start');
-    await press(/^Começar do zero/);
+    await open('/welcome');
+    await waitForTitle(START);
     await type('welcome-name', 'Ana Souza');
     await press('Salvar e continuar');
   }
@@ -278,8 +341,7 @@ describe('leaving while the name is being saved', () => {
 
   it.each([
     ['Pular', () => press('Pular as boas-vindas'), '/', 'Início'],
-    ['Voltar', () => press('Voltar'), '/welcome/start', START],
-    ['the browser', () => window.history.back(), '/welcome/start', START]
+    ['the import', () => press(PASTE), '/welcome/paste', IMPORT]
   ] as const)('stays where %s led when the save ends later', async (_way, leave, path, heading) => {
     await saveSlowly();
     await leave();
@@ -312,15 +374,15 @@ describe('leaving while the name is being saved', () => {
     save.reject(new ApiError('Servidor fora do ar.', 500));
     await vi.waitFor(() => expect(text()).toContain('Servidor fora do ar.'));
     await vi.waitFor(() => expect(text()).not.toContain(STILL_SAVING));
-    expect(router.path).toBe('/welcome/profile');
+    expect(router.path).toBe('/welcome');
     expect(field('welcome-name').value).toBe('Ana Souza');
   });
 });
 
 describe('the ways to start', () => {
   it('saves only a name and a role when starting from zero', async () => {
-    await open('/welcome/start');
-    await press(/^Começar do zero/);
+    await open('/welcome');
+    await waitForTitle(START);
     expect(text()).not.toContain('Se ficar em branco');
     await press('Salvar e continuar');
     expect(text()).toContain('Escreva seu nome para continuar.');
@@ -338,8 +400,6 @@ describe('the ways to start', () => {
       })
     );
     expect(api.updateSettings).toHaveBeenCalledExactlyOnceWith({ welcomeSeen: true });
-    // The name step keeps its heading while the profile stops being empty.
-    expect(titles).toEqual([START, 'Vamos começar pelo seu nome', 'Bom começo, Ana.']);
     expect(text()).not.toContain('Melhorar com IA');
     await press('Adicionar uma experiência');
     expect(router.path).toBe('/profile?secao=experiencias');
@@ -348,9 +408,7 @@ describe('the ways to start', () => {
   it('offers the name of the account, and saves it only when confirmed', async () => {
     session.user = { ...session.user!, name: 'Ana Souza' };
     await open('/welcome');
-    await waitForTitle('Olá, Ana. Que bom ter você aqui.');
-    await router.navigate('/welcome/profile');
-    await waitForTitle('Vamos começar pelo seu nome');
+    await waitForTitle('Olá, Ana. Seu currículo começa aqui.');
     expect(field('welcome-name').value).toBe('Ana Souza');
     expect(api.updateProfile).not.toHaveBeenCalled();
     await press('Salvar e continuar');
@@ -360,8 +418,8 @@ describe('the ways to start', () => {
 
   it('says why the name was not saved and lets the person try again or leave', async () => {
     vi.mocked(api.updateProfile).mockRejectedValueOnce(new ApiError('Servidor fora do ar.', 500));
-    await open('/welcome/profile');
-    await waitForTitle('Vamos começar pelo seu nome');
+    await open('/welcome');
+    await waitForTitle(START);
     await type('welcome-name', 'Ana');
     await press('Salvar e continuar');
     expect(text()).toContain('Servidor fora do ar.');
@@ -377,16 +435,17 @@ describe('the ways to start', () => {
       profile = buildFilledProfile();
       return profile;
     });
-    await open('/welcome/start');
-    await press(/^Colar um texto/);
+    await open('/welcome');
+    await press(PASTE);
     await waitForTitle('Use o que você já tem');
     await type('cv-import-text', SOURCE_TEXT);
     await press('Organizar meu currículo');
+    await vi.waitFor(() => expect(button('Salvar tudo agora')).toBeDefined());
     const ask = vi.spyOn(confirmDialog, 'ask').mockResolvedValue(false);
     await press('Pular as boas-vindas');
     expect(ask).toHaveBeenCalledTimes(1);
     expect(router.path).toBe('/welcome/paste');
-    await press('Salvar no perfil');
+    await press('Salvar tudo agora');
     await waitForTitle('Pronto, Bruno. Já dá para criar um currículo.');
     expect(text()).toContain('1 experiência');
     expect(text()).toContain('Melhorar com IA');
@@ -402,8 +461,8 @@ describe('the ways to start', () => {
       profile = { ...profile, basics: { ...profile.basics, email: 'bruno@exemplo.com' } };
       return profile;
     });
-    await open('/welcome/start');
-    await press(/^Colar um texto/);
+    await open('/welcome');
+    await press(PASTE);
     await type('cv-import-text', SOURCE_TEXT);
     await press('Organizar meu currículo');
     await press('Salvar no perfil');
@@ -417,7 +476,7 @@ describe('the ways to start', () => {
 
   it('offers another model when only the chosen one is out of reach', async () => {
     settings.providers = { deepseek: true, openai: false };
-    await open('/welcome/start');
+    await open('/welcome');
     await vi.waitFor(() => expect(text()).toContain('o modelo escolhido não está disponível'));
     expect(text()).not.toContain('ainda não está ligada');
     await press('Escolher outro modelo');
@@ -427,12 +486,12 @@ describe('the ways to start', () => {
   it('explains when there is no AI and still offers to start from zero', async () => {
     settings.providers = { deepseek: false, openai: false };
     await open();
-    await waitForTitle(HELLO);
-    await press('Começar');
+    await waitForTitle(START);
     expect(text()).toContain('ela ainda não está ligada por aqui');
-    expect(button(/^Importar um currículo/)).toBeUndefined();
-    await press('Começar do zero');
-    await waitForTitle('Vamos começar pelo seu nome');
+    expect(button('Escolher arquivo')).toBeUndefined();
+    await type('welcome-name', 'Ana');
+    await press('Salvar e continuar');
+    await waitForTitle('Bom começo, Ana.');
   });
 });
 
@@ -446,11 +505,9 @@ describe('opening the welcome again', () => {
   it('opens from the settings and keeps what the profile has', async () => {
     await open('/settings');
     await press('Abrir as boas-vindas');
-    await waitForTitle('Olá, Bruno. Que bom ter você aqui.');
-    await press('Começar');
+    await waitForTitle('Olá, Bruno. Seu currículo começa aqui.');
     expect(text()).toContain('O que já está lá continua como está.');
-    await press(/^Preencher à mão/);
-    await waitForTitle('Confira o seu nome');
+    expect(text()).toContain('Ou confira o seu nome');
     expect(field('welcome-name').value).toBe('Bruno Castro');
     expect(label(document.getElementById('welcome-role-hint')!)).toContain(
       'Se ficar em branco, o cargo atual continua no perfil.'
@@ -465,8 +522,8 @@ describe('opening the welcome again', () => {
   });
 
   it('does not bring back an old value that another tab has changed', async () => {
-    await open('/welcome/profile');
-    await waitForTitle('Confira o seu nome');
+    await open('/welcome');
+    await waitForTitle(/^Olá, Bruno/);
     profile = {
       ...profile,
       basics: { ...profile.basics, fullName: 'Bruno Lima Castro', phone: '(11) 90000-0000' }
@@ -531,7 +588,7 @@ describe('the first steps on Início', () => {
     settings.providers = { deepseek: true, openai: false };
     await openInicio();
     expect(label(steps()!)).toContain('O modelo de IA escolhido não está disponível.');
-    expect(label(steps()!)).not.toContain('Colar uma vaga');
+    expect(document.querySelector('form')).toBeNull();
     await press(/^Escolher outro modelo/);
     expect(router.path).toBe('/settings/ai');
   });

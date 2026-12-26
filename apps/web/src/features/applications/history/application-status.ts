@@ -3,24 +3,23 @@ import {
   applicationPhase,
   applicationStage,
   canBeSubmitted,
-  stagePhase,
   type ApplicationSummary,
   type ApplicationTracking,
   type ApplicationTrackingStatus
 } from '@vitfolio/shared';
-import { STAGE_PRESENTATION, STATUS_PRESENTATION } from '../presentation.js';
+import { STAGE_PRESENTATION } from '../presentation.js';
 import { formatRelative } from '$lib/format.js';
 
 /** One tab per list: three phases plus failures, which sit inside preparation. */
 export type ApplicationFilterTab = HistoryTab;
 
-export interface ApplicationStatusMeta {
-  label: string;
-  cls: string;
-  ctaLabel: string;
-  accentBorder: string;
-  iconBg: string;
-}
+/** The name of each list, the same in the menu and in the tabs. */
+export const LIST_LABEL: Record<ApplicationFilterTab, string> = {
+  preparation: 'Preparação',
+  tracking: 'Enviadas',
+  closed: 'Encerradas',
+  attention: 'Pendências'
+};
 
 export interface HistoryStats {
   total: number;
@@ -33,19 +32,6 @@ export interface HistoryStats {
 /** Failed generations are the only thing in preparation that needs the user's attention. */
 export function needsAttention(item: ApplicationSummary): boolean {
   return applicationStage(item) === 'failed';
-}
-
-export function getApplicationStatusMeta(
-  status: ApplicationSummary['status']
-): ApplicationStatusMeta {
-  const { label, ctaLabel, tone } = STATUS_PRESENTATION[status] ?? STATUS_PRESENTATION.draft;
-  return {
-    label,
-    ctaLabel,
-    cls: tone.badge,
-    accentBorder: tone.accentBorder,
-    iconBg: tone.iconBg
-  };
 }
 
 /** The tab shown when none was picked: the first list that has applications. */
@@ -143,7 +129,7 @@ export function sortApplications(
 }
 
 const MILESTONES = ['submitted', 'responded', 'interview', 'offer'] as const;
-const OUTCOMES = ['rejected', 'no_response', 'withdrawn'] as const;
+const OUTCOMES = ['accepted', 'rejected', 'no_response', 'withdrawn'] as const;
 type Milestone = (typeof MILESTONES)[number];
 
 const MILESTONE_COLUMN = {
@@ -153,70 +139,48 @@ const MILESTONE_COLUMN = {
   offer: 'offerAt'
 } as const satisfies Record<Milestone, keyof ApplicationTracking>;
 
-export interface StatusMenuOption {
-  value: ApplicationTrackingStatus;
-  label: string;
-  disabled: boolean;
-  disabledReason?: string;
-}
-
 export interface StatusMenuGroup {
   id: 'progress' | 'close';
   label: string;
   /** The option that matches the current stage, if it belongs to this group. */
   current: ApplicationTrackingStatus | null;
-  options: StatusMenuOption[];
+  options: { value: ApplicationTrackingStatus; label: string }[];
 }
 
 export interface StatusMenuModel {
-  /** Statuses before "ready" follow the résumé flow, so they are not picked by hand. */
-  interactive: boolean;
   groups: StatusMenuGroup[];
-  /** Back to "ready" (removes the tracking record). Only once it was sent. */
+  /** Back to preparation, which removes the tracking record. Only once there is one. */
   canReset: boolean;
 }
 
 type StatusMenuItem = Pick<ApplicationSummary, 'status' | 'tracking' | 'hasPdf' | 'hasDocx'>;
 
+/**
+ * What the user can register from the status. The steps need a résumé to send and the
+ * outcomes a submission, except giving up, which gets a job out of the way at any point.
+ */
 export function statusMenuModel(item: StatusMenuItem): StatusMenuModel {
   const stage = applicationStage(item);
-  const phase = stagePhase(stage);
-  const sent = Boolean(item.tracking.submittedAt);
-  // A failed generation that still has a file can be sent; the rest of preparation can't.
-  const interactive =
-    stage === 'ready' || phase !== 'preparation' || (stage === 'failed' && canBeSubmitted(item));
-
-  if (!interactive) return { interactive, groups: [], canReset: false };
-
-  const isMilestone = (value: string): value is Milestone =>
-    (MILESTONES as readonly string[]).includes(value);
-
+  const { submittedAt, outcome } = item.tracking;
+  const option = (value: Milestone | (typeof OUTCOMES)[number]) => ({
+    value,
+    label: STAGE_PRESENTATION[value].label
+  });
+  const progress: StatusMenuGroup = {
+    id: 'progress',
+    label: outcome ? 'Reabrir em' : 'Andamento',
+    current: MILESTONES.find((value) => value === stage) ?? null,
+    options: MILESTONES.map(option)
+  };
+  const close: StatusMenuGroup = {
+    id: 'close',
+    label: 'Encerrar',
+    current: outcome,
+    options: (submittedAt ? OUTCOMES : (['withdrawn'] as const)).map(option)
+  };
   return {
-    interactive,
-    canReset: sent,
-    groups: [
-      {
-        id: 'progress',
-        label: phase === 'closed' ? 'Reabrir em' : 'Andamento',
-        current: isMilestone(stage) ? stage : null,
-        options: MILESTONES.map((value) => ({
-          value,
-          label: STAGE_PRESENTATION[value].label,
-          disabled: false
-        }))
-      },
-      {
-        id: 'close',
-        label: 'Encerrar',
-        current: item.tracking.outcome,
-        options: OUTCOMES.map((value) => ({
-          value,
-          label: STAGE_PRESENTATION[value].label,
-          disabled: !sent,
-          disabledReason: sent ? undefined : 'Registre o envio antes de encerrar.'
-        }))
-      }
-    ]
+    groups: submittedAt || canBeSubmitted(item) ? [progress, close] : [close],
+    canReset: Boolean(submittedAt || outcome)
   };
 }
 
@@ -228,7 +192,8 @@ export function trackingChangeLoss(
   tracking: ApplicationTracking,
   target: ApplicationTrackingStatus
 ): string[] {
-  if ((OUTCOMES as readonly string[]).includes(target)) return [];
+  // Giving up before the submission leaves nothing behind it to lose.
+  if ((OUTCOMES as readonly string[]).includes(target) || !tracking.submittedAt) return [];
 
   const kept = target === 'untracked' ? -1 : MILESTONES.indexOf(target as Milestone);
   const lost: string[] = MILESTONES.filter(
